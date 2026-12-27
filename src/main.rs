@@ -18,7 +18,7 @@ mod view;
 mod voice;
 
 use avian3d::prelude::PhysicsPlugins;
-use bevy::prelude::*;
+use bevy::{prelude::*, window::RawHandleWrapperHolder};
 use controls::{Actions, Menu};
 use movement::Journey;
 use settings::Profiles;
@@ -73,5 +73,15 @@ fn main() {
             playtest::inspect_room.before(TransformSystems::Propagate),
         );
     }
+    // Bevy drops its window references in no fixed order on exit. If the render
+    // thread releases the last one, winit closes the window via the main thread,
+    // which is itself waiting for the render thread. Keep one until both are done.
+    let window = app
+        .world_mut()
+        .query::<&RawHandleWrapperHolder>()
+        .single(app.world())
+        .expect("WindowPlugin creates the primary window")
+        .clone();
     app.run();
+    drop(window);
 }
