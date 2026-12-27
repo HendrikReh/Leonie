@@ -1,0 +1,265 @@
+//! Light, haze and sky of every place. The sky is painted by
+//! assets/shaders/himmel.wesl on a sphere that travels with the camera.
+use crate::{movement::Journey, view::Presenting};
+use bevy::{
+    camera::visibility::NoFrustumCulling,
+    light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver},
+    post_process::bloom::{Bloom, BloomPrefilter},
+    prelude::*,
+    render::{
+        render_resource::{AsBindGroup, ShaderType},
+        view::ColorGrading,
+    },
+    shader::ShaderRef,
+};
+
+pub struct Skies;
+impl Plugin for Skies {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<Sky>::default())
+            .add_systems(PostStartup, hang)
+            .add_systems(Update, light.after(Presenting))
+            .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+    }
+}
+
+/// See assets/shaders/himmel.wesl for the components.
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default)]
+struct Paint {
+    scene: Vec4,
+    lamp: Vec4,
+}
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+struct Sky {
+    #[uniform(0)]
+    paint: Paint,
+}
+impl Material for Sky {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/himmel.wesl".into()
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
+#[derive(Component)]
+struct Dome;
+
+/// A second light without shadows that traces hair, plush and leaves.
+#[derive(Component)]
+struct Rim;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    Room,
+    Garden,
+    Tunnel,
+    Island,
+}
+impl Place {
+    pub fn of(game: &Journey) -> Self {
+        if !game.outside() {
+            Self::Room
+        } else if game.in_tunnel() {
+            Self::Tunnel
+        } else if game.at_tree() {
+            Self::Island
+        } else {
+            Self::Garden
+        }
+    }
+}
+
+struct Mood {
+    sun: (Vec3, [f32; 3], f32),
+    rim: (Vec3, [f32; 3], f32),
+    ambient: ([f32; 3], f32),
+    /// Colour, start and end in metres
+    haze: Option<([f32; 3], f32, f32)>,
+    bloom: f32,
+    /// Steps of the shadows and how far they reach
+    shadow: (usize, f32),
+}
+
+/// Where the moon stands above the island
+const MOON: Vec3 = Vec3::new(0.30, 0.045, -1.);
+const SUN: Vec3 = Vec3::new(-0.62, 0.40, -1.);
+
+fn mood(place: Place) -> Mood {
+    match place {
+        Place::Room => Mood {
+            sun: (vec3(2.7, 9., 4.7), [1.0, 0.87, 0.72], 4900.),
+            rim: (vec3(-3., 4., -5.), [0.84, 0.88, 1.0], 1100.),
+            ambient: ([0.96, 0.93, 1.0], 540.),
+            haze: None,
+            bloom: 0.10,
+            shadow: (2, 24.),
+        },
+        Place::Garden => Mood {
+            sun: (vec3(-3.6, 6.4, 5.2), [1.0, 0.86, 0.66], 6100.),
+            rim: (vec3(3.8, 4.2, -6.), [1.0, 0.78, 0.52], 3000.),
+            ambient: ([0.80, 0.90, 1.0], 620.),
+            haze: Some(([0.66, 0.82, 0.98], 20., 125.)),
+            bloom: 0.14,
+            shadow: (3, 46.),
+        },
+        Place::Tunnel => Mood {
+            sun: (vec3(-2., 3., 5.), [0.90, 0.84, 1.0], 3000.),
+            rim: (vec3(1., 2., -5.), [1.0, 0.62, 0.86], 5200.),
+            ambient: ([0.66, 0.62, 1.0], 800.),
+            haze: None,
+            bloom: 0.16,
+            shadow: (2, 30.),
+        },
+        Place::Island => Mood {
+            sun: (vec3(-3.8, 6., 5.4), [1.0, 0.84, 0.90], 3300.),
+            rim: (vec3(3.4, 3.4, -6.), [0.74, 0.72, 1.0], 4800.),
+            ambient: ([0.70, 0.62, 1.0], 760.),
+            haze: Some(([0.58, 0.34, 0.74], 18., 85.)),
+            bloom: 0.16,
+            shadow: (2, 30.),
+        },
+    }
+}
+
+fn hang(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut skies: ResMut<Assets<Sky>>,
+    camera: Single<Entity, With<Camera3d>>,
+) {
+    let mut ball = Sphere::new(700.).mesh().ico(3).expect("few faces");
+    ball.invert_winding().expect("a triangle list");
+    commands.spawn((
+        Dome,
+        Mesh3d(meshes.add(ball)),
+        MeshMaterial3d(skies.add(Sky::default())),
+        Visibility::Hidden,
+        NotShadowCaster,
+        NotShadowReceiver,
+        NoFrustumCulling,
+    ));
+    commands.spawn((Rim, DirectionalLight::default(), Transform::default()));
+    let mut grading = ColorGrading::default();
+    grading.global.post_saturation = 1.20;
+    grading.midtones.contrast = 1.08;
+    commands.entity(*camera).insert(grading);
+    commands.entity(*camera).insert(Bloom {
+        intensity: 0.1,
+        prefilter: BloomPrefilter {
+            threshold: 0.9,
+            threshold_softness: 0.4,
+        },
+        ..Bloom::OLD_SCHOOL
+    });
+}
+
+fn light(
+    mut commands: Commands,
+    game: Res<Journey>,
+    mut place: Local<Option<Place>>,
+    mut suns: Query<(Entity, &mut DirectionalLight, &mut Transform, Has<Rim>)>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    mut camera: Single<(Entity, &mut Bloom), With<Camera3d>>,
+) {
+    let now = Place::of(&game);
+    if *place == Some(now) {
+        return;
+    }
+    *place = Some(now);
+    let m = mood(now);
+    for (entity, mut lamp, mut t, rim) in &mut suns {
+        if !rim {
+            // Most of the picture lies between six and twenty metres.
+            let (num_cascades, maximum_distance) = m.shadow;
+            commands.entity(entity).insert(
+                CascadeShadowConfigBuilder {
+                    num_cascades,
+                    first_cascade_far_bound: 9.,
+                    maximum_distance,
+                    ..default()
+                }
+                .build(),
+            );
+        }
+        let (from, [r, g, b], power) = if rim { m.rim } else { m.sun };
+        lamp.color = Color::srgb(r, g, b);
+        lamp.illuminance = power;
+        *t = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
+    }
+    let ([r, g, b], power) = m.ambient;
+    ambient.color = Color::srgb(r, g, b);
+    ambient.brightness = power;
+    let (entity, bloom) = &mut *camera;
+    bloom.intensity = m.bloom;
+    let mut camera = commands.entity(*entity);
+    match m.haze {
+        Some(([r, g, b], start, end)) => camera.insert(DistanceFog {
+            color: Color::linear_rgb(r, g, b),
+            falloff: FogFalloff::Linear { start, end },
+            ..default()
+        }),
+        None => camera.remove::<DistanceFog>(),
+    };
+}
+
+fn follow(
+    game: Res<Journey>,
+    fixed: Res<Time<Fixed>>,
+    camera: Single<&Transform, (With<Camera3d>, Without<Dome>)>,
+    mut dome: Single<(&mut Transform, &mut Visibility, &MeshMaterial3d<Sky>), With<Dome>>,
+    mut skies: ResMut<Assets<Sky>>,
+) {
+    let (place, visible, paint) = &mut *dome;
+    let (scene, lamp) = match Place::of(&game) {
+        Place::Room => {
+            visible.set_if_neq(Visibility::Hidden);
+            return;
+        }
+        Place::Garden => (0., SUN),
+        Place::Tunnel => (1., SUN),
+        Place::Island => (2., MOON),
+    };
+    visible.set_if_neq(Visibility::Inherited);
+    place.translation = camera.translation;
+    let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
+    let flight = game.travel_time().map_or(0., |t| {
+        use crate::portal::{DESCEND, FLY};
+        (t.saturating_sub(FLY) as f32 / (DESCEND - FLY) as f32).min(1.)
+    });
+    let bloom = match (game.passage.bloomed, game.passage.first_bloom) {
+        (false, _) => 0.,
+        (true, None) => 1.,
+        (true, Some(start)) => ((game.tick - start) as f32 / 160.).min(1.),
+    };
+    if let Some(mut sky) = skies.get_mut(&paint.0) {
+        sky.paint = Paint {
+            scene: Vec4::new(scene, now, flight, bloom),
+            lamp: lamp.extend(0.),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_place_has_its_own_light() {
+        let mut j = Journey::default();
+        assert_eq!(Place::of(&j), Place::Room);
+        j = Journey::checkpoint(true);
+        assert_eq!(Place::of(&j), Place::Garden);
+        j.passage.start = Some(j.tick);
+        assert_eq!(Place::of(&j), Place::Garden);
+        j.tick += crate::portal::FLY;
+        assert_eq!(Place::of(&j), Place::Tunnel);
+        j.tick = j.passage.start.unwrap() + crate::portal::DESCEND;
+        assert_eq!(Place::of(&j), Place::Island);
+    }
+}

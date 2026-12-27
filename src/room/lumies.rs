@@ -3,12 +3,14 @@ use super::*;
 use crate::{
     enchantment::DOOR,
     garden::{POND, TREE},
+    glide,
     heart::ease,
     lumies::{BUBBLE, Lumie, Lumie::*, TRIO},
+    motes::{Halo, Soap},
+    props::Asleep,
 };
 
 const AQUA: u32 = 0x44e1fa;
-const LILAC: u32 = 0xb293ff;
 
 #[derive(Component)]
 pub(crate) enum Effect {
@@ -16,11 +18,13 @@ pub(crate) enum Effect {
     Glass,
     Ring,
     Friend(Lumie),
-    Eyes(Lumie),
     Glint(usize),
     Burst(Lumie, usize),
     Ripple(usize),
 }
+
+#[derive(Component)]
+pub(crate) struct Sleeper(Lumie);
 
 fn root(k: &mut Kit, at: Vec3, effect: Effect) -> Entity {
     let id = k.group("garden.lumies", at);
@@ -31,62 +35,36 @@ fn root(k: &mut Kit, at: Vec3, effect: Effect) -> Entity {
 pub(super) fn build(k: &mut Kit) {
     // The birdhouse is scenery outside the jumping lane.
     root(k, BUBBLE + vec3(0., 0.17, -0.87), Effect::House);
-    k.block(vec3(0., -0.91, 0.), vec3(0.13, 1.66, 0.14), 0x935434);
-    k.block(Vec3::ZERO, vec3(1.02, 1.07, 0.73), 0xffbd54);
-    k.block(vec3(0., -0.5, 0.15), vec3(1.3, 0.13, 1.16), 0x9b483b);
-    for s in [-1., 1.] {
-        k.form(
-            k.cube.clone(),
-            vec3(s * 0.34, 0.62, 0.),
-            vec3(0.88, 0.13, 1.07),
-            0x167695,
-            Quat::from_rotation_z(-s * 0.51),
-        );
-        k.round(vec3(s * 0.41, -0.28, 0.36), 0.11, WHITE);
-    }
-    k.round(Vec3::Y * 0.5, 0.73, GOLD);
-    k.oval(vec3(0., 0.11, 0.36), vec3(0.68, 0.68, 0.13), WHITE);
-    k.oval(vec3(0., 0.11, 0.405), vec3(0.55, 0.55, 0.12), INK);
-    k.heart(vec3(0., 0.64, 0.47), 0.29, PINK);
-
-    root(k, BUBBLE, Effect::Glass);
-    let glass = k.paints.add(StandardMaterial {
-        base_color: Color::srgba(0.62, 0.94, 1., 0.14),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.14,
-        ..default()
-    });
-    let shell = k.round(Vec3::ZERO, 1.34, WHITE);
-    k.commands
-        .entity(shell)
-        .insert((MeshMaterial3d(glass), bevy::light::NotShadowCaster));
-    k.roll(vec3(-0.31, 0.43, 0.39), vec3(0.28, 0.11, 0.08), WHITE, 0.53);
-    k.round(vec3(-0.49, 0.29, 0.35), 0.112, WHITE);
-    k.round(vec3(0.42, -0.22, 0.46), 0.083, WHITE);
+    k.prop("Vogelhaus", Transform::IDENTITY);
+    let shell = root(k, BUBBLE, Effect::Glass);
+    k.commands.entity(shell).insert(Soap(0.67));
     root(k, BUBBLE, Effect::Ring);
     for n in 0..18 {
         let a = TAU * n as f32 / 18.;
-        k.round(
+        let e = k.round(
             vec3(a.cos(), a.sin(), 0.) * 0.76,
-            if n % 3 == 0 { 0.12 } else { 0.064 },
-            if n % 2 == 0 { GOLD } else { WHITE },
+            if n % 3 == 0 { 0.09 } else { 0.05 },
+            GOLD,
         );
+        k.light(e, if n % 2 == 0 { GOLD } else { WHITE }, 2.2);
+        k.commands.entity(e).insert(Halo {
+            color: glide::GOLD,
+            size: 0.24,
+            strength: 0.5,
+        });
     }
     for i in 0..13 {
         root(k, TREE, Effect::Glint(i));
-        for a in [0., PI / 2.] {
-            k.roll(
-                Vec3::ZERO,
-                vec3(0.07, 0.27, 0.09),
-                if i % 2 == 0 { GOLD } else { WHITE },
-                a,
-            );
-        }
+        k.prop("Sternchen", Transform::from_scale(Vec3::splat(0.55)));
+        k.commands.entity(k.parent.unwrap()).insert(Halo {
+            color: glide::GOLD,
+            size: 0.45,
+            strength: 0.5,
+        });
     }
     for i in 0..3 {
         root(k, POND, Effect::Ripple(i));
-        k.round(Vec3::ZERO, 0.15, AQUA);
-        k.round(vec3(-0.03, 0.04, 0.053), 0.055, WHITE);
+        k.commands.entity(k.parent.unwrap()).insert(Soap(0.10));
     }
     for who in TRIO {
         sprite(k, who);
@@ -99,84 +77,29 @@ pub(super) fn build(k: &mut Kit) {
 }
 
 fn sprite(k: &mut Kit, who: Lumie) {
-    let body = root(k, Vec3::ZERO, Effect::Friend(who));
-    let c = match who {
-        Fips => GOLD,
-        Blubbi => AQUA,
-        Knoepfchen => LILAC,
+    root(k, Vec3::ZERO, Effect::Friend(who));
+    let name = match who {
+        Fips => "Fips",
+        Blubbi => "Blubbi",
+        Knoepfchen => "Knöpfchen",
     };
-    k.oval(Vec3::ZERO, vec3(0.64, 0.63, 0.53), c);
-    k.oval(vec3(0., -0.02, 0.102), vec3(0.56, 0.49, 0.37), WHITE);
-    for s in [-1., 1.] {
-        k.oval(
-            vec3(s * 0.167, -0.046, 0.25),
-            vec3(0.077, 0.047, 0.032),
-            PETAL,
-        );
-        k.oval(vec3(s * 0.116, -0.28, 0.063), vec3(0.16, 0.115, 0.18), c);
-        k.roll(
-            vec3(s * 0.327, 0.019, 0.),
-            vec3(0.215, 0.107, 0.128),
-            c,
-            s * 0.52,
-        );
-    }
-    k.oval(vec3(0., -0.083, 0.285), vec3(0.082, 0.048, 0.035), BERRY);
-    match who {
-        Fips => {
-            for i in 0..9 {
-                let a = TAU * i as f32 / 9.;
-                k.form(
-                    k.ball.clone(),
-                    vec3(a.cos() * 0.227, 0.26, a.sin() * 0.208),
-                    vec3(0.37, 0.114, 0.188),
-                    PINK,
-                    Quat::from_rotation_y(-a),
-                );
-            }
-            k.oval(Vec3::Y * 0.317, vec3(0.4, 0.17, 0.41), GOLD);
-            k.roll(vec3(0.088, 0.44, 0.), vec3(0.25, 0.103, 0.12), MINT, 0.58);
+    let body = k.prop(name, Transform::IDENTITY);
+    k.commands.entity(body).insert(Sleeper(who));
+}
+
+/// Fips dreams in the bubble until somebody wakes him.
+pub(crate) fn doze(
+    mut commands: Commands,
+    game: Res<Journey>,
+    sleepers: Query<(Entity, &Sleeper, Has<Asleep>)>,
+) {
+    for (entity, who, asleep) in &sleepers {
+        let wants = who.0 == Fips && !game.lumies.has(Fips);
+        if wants && !asleep {
+            commands.entity(entity).insert(Asleep);
+        } else if asleep && !wants {
+            commands.entity(entity).remove::<Asleep>();
         }
-        Blubbi => {
-            for s in [-1., 1.] {
-                k.roll(
-                    vec3(s * 0.081, 0.353, 0.),
-                    vec3(0.15, 0.27, 0.12),
-                    0x368fd8,
-                    -s * 0.75,
-                );
-                k.roll(
-                    vec3(s * 0.364, 0.08, -0.037),
-                    vec3(0.27, 0.12, 0.09),
-                    0x368fd8,
-                    s * 0.74,
-                );
-            }
-            k.round(vec3(-0.17, 0.41, 0.1), 0.096, WHITE);
-        }
-        Knoepfchen => {
-            for s in [-1., 1.] {
-                k.roll(
-                    vec3(s * 0.16, 0.291, 0.),
-                    vec3(0.183, 0.32, 0.14),
-                    LILAC,
-                    -s * 0.41,
-                );
-            }
-            k.oval(vec3(0., 0.255, 0.173), vec3(0.35, 0.35, 0.11), BERRY);
-            k.oval(vec3(0., 0.255, 0.201), vec3(0.29, 0.29, 0.1), PINK);
-            for s in [-1., 1.] {
-                for h in [-1., 1.] {
-                    k.round(vec3(s * 0.046, 0.255 + h * 0.046, 0.246), 0.042, INK);
-                }
-            }
-        }
-    }
-    let eyes = root(k, vec3(0., 0.032, 0.273), Effect::Eyes(who));
-    k.commands.entity(eyes).insert(ChildOf(body));
-    for s in [-1., 1.] {
-        k.oval(Vec3::X * s * 0.102, vec3(0.067, 0.104, 0.054), INK);
-        k.round(vec3(s * 0.102 - 0.011, 0.018, 0.024), 0.021, WHITE);
     }
 }
 
@@ -215,9 +138,7 @@ pub(crate) fn animate(
     for (effect, mut t, mut vis) in &mut items {
         *vis = Visibility::Hidden;
         if !game.enchanted()
-            && !(game.outside()
-                && game.awake()
-                && matches!(effect, Effect::Friend(_) | Effect::Eyes(_)))
+            && !(game.outside() && game.awake() && matches!(effect, Effect::Friend(_)))
         {
             continue;
         }
@@ -258,16 +179,6 @@ pub(crate) fn animate(
                 t.translation = TREE + vec3(1.89 * a.cos(), 0.53 + 2.06 * a.sin(), 1.19);
                 size = ease(age(Fips), 1.3, 2.4) * (0.98 + 0.54 * (now * 3.1 - a * 4.).sin());
                 t.rotation = Quat::from_rotation_z(now * 0.57 + a);
-            }
-            Effect::Eyes(who) => {
-                let asleep = who == Fips && !rescued.has(who);
-                t.scale.y = if asleep || (now + who as usize as f32 * 1.7) % 3.41 < 0.13 {
-                    0.13
-                } else {
-                    1.
-                };
-                *vis = Visibility::Inherited;
-                continue;
             }
             Effect::Burst(who, i) => {
                 // Reuse the rescue hearts for a single circle around all three friends.

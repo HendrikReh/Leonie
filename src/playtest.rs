@@ -112,7 +112,13 @@ pub(crate) fn prepare_capture(
     commands.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_secs_f64(1. / 60.),
     ));
-    let mut image = Image::new_target_texture(1280, 800, TextureFormat::Rgba8UnormSrgb, None);
+    // A window without focus would otherwise wait for the next 60th of a second.
+    commands.insert_resource(bevy::winit::WinitSettings::continuous());
+    let (width, height) = std::env::var("LEONIE_SIZE").map_or((1280, 800), |size| {
+        let (w, h) = size.split_once('x').expect("such as 2560x1600");
+        (w.parse().unwrap(), h.parse().unwrap())
+    });
+    let mut image = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let handle = images.add(image);
     commands.entity(*camera).insert((
@@ -165,7 +171,8 @@ pub(crate) fn drive(
 ) {
     let output =
         std::env::var("LEONIE_DATA_DIR").expect("Use a scratch LEONIE_DATA_DIR for playtest");
-    if std::env::var_os("LEONIE_ROOM_TEST").is_some() {
+    if std::env::var_os("LEONIE_ROOM_TEST").is_some() || std::env::var_os("LEONIE_VIEWS").is_some()
+    {
         return;
     }
     let r = &mut *run;
@@ -205,7 +212,8 @@ pub(crate) fn drive(
         let magic = std::env::var_os("LEONIE_MAGIC_TEST").is_some();
         let rescue = std::env::var_os("LEONIE_LUMIES_TEST").is_some();
         let portal = std::env::var_os("LEONIE_PORTAL_TEST").is_some();
-        if portal || rescue || magic || std::env::var_os("LEONIE_TOYS_TEST").is_some() {
+        let glide = std::env::var_os("LEONIE_GLIDE_TEST").is_some();
+        if glide || portal || rescue || magic || std::env::var_os("LEONIE_TOYS_TEST").is_some() {
             menu.open(Page::Playing);
             let slot = pointer.profiles.active;
             pointer.profiles.preferences[slot].device =
@@ -216,10 +224,12 @@ pub(crate) fn drive(
                 } else {
                     Device::Keyboard
                 };
-            r.step = if magic || rescue || portal {
+            r.step = if glide || magic || rescue || portal {
                 *game = Journey::checkpoint(true);
                 r.wait = 42;
-                if portal {
+                if glide {
+                    210
+                } else if portal {
                     180
                 } else if rescue {
                     150
@@ -633,6 +643,58 @@ pub(crate) fn drive(
                 "Portal passed ({device}), Fips alone, dust {}, island, bloom, resume and return",
                 game.passage.dust.count_ones()
             );
+            r.finished = true;
+            return;
+        }
+        // Hover on the spot first, then float in a curve through the garden.
+        210 | 214 => {
+            let start = if r.step == 210 {
+                vec3(1.5, 0., 3.6)
+            } else {
+                vec3(-3.4, 0., 4.2)
+            };
+            travel(&mut game, crate::garden::at(start.x, start.y, start.z));
+            r.wait = 40;
+        }
+        211 | 215 => {
+            press(Space, South);
+            r.wait = 20;
+        }
+        212 | 216 => {
+            assert!(!game.grounded);
+            press(Space, South);
+            r.holding = Some(Space);
+            r.film_frame = 0;
+            r.wait = 8;
+        }
+        213 | 217 => {
+            if !game.grounded {
+                let run = r.step == 217;
+                if run {
+                    if r.film_frame < 60 {
+                        press(KeyD, DPadRight);
+                    } else {
+                        press(KeyW, DPadUp);
+                    }
+                }
+                if r.film_frame.is_multiple_of(4) {
+                    let name = if run { "curve" } else { "hover" };
+                    shoot(&format!("{name}-{:03}", r.film_frame));
+                }
+                r.film_frame += 1;
+                return;
+            }
+            assert!(r.film_frame > 40, "floating ended early");
+            r.holding = None;
+            shoot(if r.step == 213 {
+                "touchdown"
+            } else {
+                "arrival"
+            });
+            r.wait = 60;
+        }
+        218 => {
+            println!("Glide passed ({device}), hover, curve and landing");
             r.finished = true;
             return;
         }
@@ -1618,7 +1680,7 @@ pub fn check_hug(
 }
 
 // Art review uses a scratch profile, never a new camera or light in normal play.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn inspect_room(
     mut commands: Commands,
     mut game: ResMut<Journey>,
@@ -1635,14 +1697,27 @@ pub(crate) fn inspect_room(
     surfaces: Query<(
         &bevy::gltf::GltfMaterialName,
         &Mesh3d,
-        &MeshMaterial3d<StandardMaterial>,
+        &MeshMaterial3d<crate::fabric::Fabric>,
     )>,
-    meshes: Res<Assets<Mesh>>,
-    materials: Res<Assets<StandardMaterial>>,
-    textures: Res<Assets<Image>>,
+    (meshes, materials, textures): (
+        Res<Assets<Mesh>>,
+        Res<Assets<crate::fabric::Fabric>>,
+        Res<Assets<Image>>,
+    ),
+    time: Res<Time<Real>>,
 ) {
     use crate::view::Part;
-    *frame += 1;
+    // Offscreen frames can pass faster than the figures load.
+    let dressed = ["Haut", "Flor"]
+        .iter()
+        .all(|key| surfaces.iter().any(|(n, _, _)| n.0 == *key));
+    if *frame < 40 || dressed {
+        *frame += 1;
+    }
+    assert!(
+        dressed || time.elapsed_secs() < 60.,
+        "Leonie or Ina did not load"
+    );
     for mut visibility in &mut ui {
         *visibility = Visibility::Hidden;
     }
@@ -1651,6 +1726,7 @@ pub(crate) fn inspect_room(
         ("gallery", vec3(-2.01, 2.67, 1.52), vec3(-6.48, 2.35, -0.23)),
         ("loft", vec3(-3.2, 3.85, 2.52), vec3(-3.84, 2.58, -3.)),
         ("hoodie", vec3(-3.65, 2.92, -1.16), vec3(-3.85, 2.72, -2.8)),
+        ("face", vec3(-3.62, 3.12, -1.86), vec3(-3.85, 3.02, -2.8)),
         ("tent", vec3(1.44, 3.33, 4.35), vec3(4.32, 2.26, -1.92)),
         ("teddy", vec3(2.87, 4.53, -1.29), vec3(3.21, 4.11, -3.74)),
         ("craft", vec3(1.19, 3.48, 1.69), vec3(7.08, 2.38, -0.18)),
@@ -1661,6 +1737,8 @@ pub(crate) fn inspect_room(
         ),
         ("witch", vec3(38.99, 1.04, 5.14), vec3(39.76, 0.77, 3.)),
         ("friends", vec3(40.48, 0.93, 5.34), vec3(40.06, 0.74, 3.)),
+        ("ina", vec3(40.86, 0.78, 4.35), vec3(40.52, 0.60, 3.04)),
+        ("witch-face", vec3(39.50, 1.12, 4.15), vec3(39.62, 1.05, 3.)),
         (
             "apple-garden",
             vec3(40., 2.34, 11.95),
@@ -1687,7 +1765,11 @@ pub(crate) fn inspect_room(
         }
         return;
     };
-    if matches!(name, "witch" | "friends" | "apple-garden") && !game.outside() {
+    if matches!(
+        name,
+        "witch" | "witch-face" | "friends" | "ina" | "apple-garden"
+    ) && !game.outside()
+    {
         *game = Journey::checkpoint(true);
         game.feet = crate::garden::at(-0.4, 0.01, 3.);
         game.previous = game.feet;
@@ -1718,11 +1800,11 @@ pub(crate) fn inspect_room(
             5
         );
         assert_eq!(parts.iter().filter(|p| matches!(p, Part::Roof)).count(), 3);
-        for key in ["Wolle", "Flor 0", "Himbeere", "Kakao"] {
+        for key in ["Haut", "Haar", "Fleece", "Filz", "Flor", "Fischgrat"] {
             let (_, mesh, paint) = surfaces
                 .iter()
                 .find(|(n, _, _)| n.0 == key)
-                .expect("character surface");
+                .unwrap_or_else(|| panic!("no surface {key} in view {name}"));
             assert!(
                 meshes
                     .get(&mesh.0)
@@ -1734,6 +1816,7 @@ pub(crate) fn inspect_room(
                 materials
                     .get(&paint.0)
                     .unwrap()
+                    .base
                     .base_color_texture
                     .as_ref()
                     .is_some_and(|handle| textures.contains(handle.id())),
@@ -1744,6 +1827,81 @@ pub(crate) fn inspect_room(
         capture(
             &mut commands,
             format!("{output}/{name}.png"),
+            4,
+            target.as_ref().map(|t| t.0.clone()),
+        );
+    }
+}
+
+/// Free views for art review: LEONIE_VIEWS="name@eye@focus@place;…" with three
+/// numbers each. The place is room, asleep, garden, tunnel, bare or island.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn gallery(
+    mut commands: Commands,
+    mut game: ResMut<Journey>,
+    mut frame: Local<usize>,
+    mut camera: Single<&mut Transform, With<Camera3d>>,
+    target: Option<Res<CaptureTarget>>,
+    mut exit: MessageWriter<AppExit>,
+    pending: Query<(), With<Screenshot>>,
+    mut ui: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+    surfaces: Query<&bevy::gltf::GltfMaterialName>,
+    time: Res<Time<Real>>,
+) {
+    // More frames per view turn the gallery into a measurement of the load.
+    let hold: usize = std::env::var("LEONIE_HOLD").map_or(40, |v| v.parse().unwrap());
+    let views = std::env::var("LEONIE_VIEWS").unwrap();
+    let views: Vec<Vec<&str>> = views.split(';').map(|v| v.split('@').collect()).collect();
+    let ready = ["Haut", "Flor", "Strick", "cloth"]
+        .iter()
+        .all(|key| surfaces.iter().any(|n| n.0.starts_with(key)));
+    if *frame < 40 || ready {
+        *frame += 1;
+    }
+    assert!(ready || time.elapsed_secs() < 60., "Models did not load");
+    for mut visibility in &mut ui {
+        *visibility = Visibility::Hidden;
+    }
+    let age = frame.saturating_sub(120);
+    let Some(view) = views.get(age / hold) else {
+        if pending.is_empty() {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    commands.insert_resource(GlobalVolume::new(bevy::audio::Volume::SILENT));
+    let point = |s: &str| {
+        let v: Vec<f32> = s.split(',').map(|n| n.trim().parse().unwrap()).collect();
+        vec3(v[0], v[1], v[2])
+    };
+    if age.is_multiple_of(hold) {
+        let place = view.get(3).copied().unwrap_or("room");
+        *game = Journey::checkpoint(!matches!(place, "room" | "asleep"));
+        match place {
+            "room" => *game = Journey::default(),
+            "asleep" => {}
+            "bare" | "island" => {
+                game.passage.island = true;
+                game.passage.bloomed = place == "island";
+                game.feet = crate::portal::LAND;
+            }
+            "tunnel" => {
+                game.passage.start = Some(game.tick.saturating_sub(1));
+            }
+            _ => game.feet = crate::garden::at(-0.4, 0.01, 3.),
+        }
+        if place == "tunnel" {
+            game.tick += crate::portal::FLY + 240;
+        }
+        game.previous = game.feet;
+        game.heart.companion = game.feet + vec3(0.92, 0.59, 0.04);
+    }
+    **camera = Transform::from_translation(point(view[1])).looking_at(point(view[2]), Vec3::Y);
+    if *frame > 120 && age % hold == hold - 12 {
+        let output = std::env::var("LEONIE_DATA_DIR").unwrap();
+        capture(
+            &mut commands,
+            format!("{output}/{}.png", view[0]),
             4,
             target.as_ref().map(|t| t.0.clone()),
         );

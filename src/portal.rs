@@ -11,6 +11,8 @@ pub const CENTER: Vec3 = Vec3::new(91., 0., 0.);
 pub const TREE: Vec3 = Vec3::new(91., 0., -2.25);
 pub const LAND: Vec3 = Vec3::new(91., 0.01, 2.4);
 pub const BACK: Vec3 = Vec3::new(87.55, 0.01, 2.65);
+/// From the point in view to the camera on the island
+pub const ISLAND_VIEW: Vec3 = Vec3::new(0., 4.05, 11.5);
 pub const FLY: u64 = 385;
 pub const DESCEND: u64 = FLY + 965;
 pub const ARRIVE: u64 = DESCEND + 280;
@@ -215,8 +217,8 @@ impl Journey {
         } else {
             let u = ease(t as f32, DESCEND as f32, ARRIVE as f32);
             (
-                CENTER + vec3(0., 1.97, 0.4),
-                vec3(0., 5.48, 11.05) + vec3(0., 1.12, 12.) * (1. - u),
+                CENTER + vec3(0., 2.32, 0.4),
+                ISLAND_VIEW + vec3(0., 1.12, 12.) * (1. - u),
             )
         }
     }

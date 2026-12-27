@@ -6,6 +6,7 @@ use crate::{
 };
 use crate::{
     garden,
+    glide::Flight,
     heart::{self, ease},
 };
 use bevy::prelude::*;
@@ -13,7 +14,7 @@ use bevy::prelude::*;
 pub struct Presentation;
 impl Plugin for Presentation {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<Flight>().add_systems(
             Update,
             (
                 crate::room::bind_bedroom,
@@ -21,10 +22,15 @@ impl Plugin for Presentation {
                 portrait_focus,
                 crate::room::lumies::animate,
             )
-                .chain(),
+                .chain()
+                .in_set(Presenting),
         );
     }
 }
+
+/// Effects that follow Leonie run after her body has moved.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Presenting;
 
 #[derive(Component)]
 pub enum Part {
@@ -41,6 +47,10 @@ pub enum Part {
     Tail,
     Pillow,
     Mattress,
+    /// Wing of the big felt butterfly on the wall, −1 left
+    WallWing(f32),
+    /// Something that hangs on a thread
+    Mobile(u8),
     BounceHeart(u8),
     Roof,
     Guide,
@@ -110,7 +120,9 @@ fn present(
     fixed: Res<Time<Fixed>>,
     mut parts: Query<(&Part, &mut Transform, &mut Visibility)>,
     mut selection: Local<Option<(Toy, u64)>>,
+    mut flight: ResMut<Flight>,
 ) {
+    flight.step(&game);
     let pos = game.previous.lerp(game.feet, fixed.overstep_fraction());
     let facing = Quat::from_rotation_y(game.yaw);
     let walk = game.speed.min(2.) * 0.5;
@@ -168,10 +180,10 @@ fn present(
                         center
                             + vec3(
                                 (pos.x - center.x) * 0.63,
-                                1.97 + pos.y * 0.36,
+                                2.32 + pos.y * 0.36,
                                 pos.z * 0.57 - 0.98,
                             ),
-                        vec3(0., 5.48, 11.05),
+                        crate::portal::ISLAND_VIEW,
                     )
                 } else if let Some(t) = game.scene() {
                     crate::heart::camera(t as f32 * 0.01)
@@ -183,8 +195,8 @@ fn present(
                 } else if game.outside() && !hug {
                     let x = garden::X + (pos.x - garden::X) * 0.81;
                     (
-                        Vec3::new(x, 1.17 + 0.3 * pos.y, pos.z * 0.77 - 1.24),
-                        Vec3::new(0., 5.94, 9.18),
+                        Vec3::new(x, 1.42 + 0.3 * pos.y, pos.z * 0.77 - 1.24),
+                        Vec3::new(0., 5.05, 9.62),
                     )
                 } else if hug {
                     (pos + Vec3::Y * 0.74, Vec3::new(0., 0.85, 3.62))
@@ -265,17 +277,17 @@ fn present(
                 t.scale = Vec3::splat(0.021 * fade * (1. + 0.26 * (a * 5. + s * 4.).sin()));
             }
             Part::Player => {
-                t.translation = pos + Vec3::Y * (0.006 + if game.grounded { spring } else { 0. });
+                let (offset, turn) = flight.body(facing);
+                t.translation =
+                    pos + offset + Vec3::Y * (0.006 + if game.grounded { spring } else { 0. });
                 let impact = game.magic.impact.map_or(0., |(start, _)| {
                     let u = ((game.tick - start) as f32 / 26.).min(1.);
                     0.17 * (u * std::f32::consts::PI).sin()
                 });
                 t.scale = Vec3::new(1. + impact * 0.42, 1. - impact, 1. + impact * 0.42);
-                t.rotation = facing
+                t.rotation = turn
                     * Quat::from_rotation_x(if hug {
                         0.12
-                    } else if game.in_tunnel() {
-                        0.58
                     } else if game.magic.slamming {
                         -0.21
                     } else {
@@ -431,6 +443,19 @@ fn present(
                 let angle = -0.48 - reaction(CAT).length() * 0.68;
                 t.rotation = Quat::from_rotation_z(angle);
                 t.translation = Vec3::new(0.16, 0.12, -0.09) + t.rotation * Vec3::Y * 0.29;
+            }
+            Part::WallWing(side) => {
+                // Slow breaths, and a flutter now and then
+                let calm = 0.10 + 0.09 * (now * 1.1).sin();
+                let burst = (now * 0.45).sin().max(0.).powi(12);
+                let angle = calm + 0.22 * burst * (0.5 + 0.5 * (now * 11.).sin());
+                t.rotation = Quat::from_rotation_y(-side * angle);
+            }
+            Part::Mobile(i) => {
+                let phase = f32::from(i) * 1.9;
+                t.rotation = Quat::from_rotation_z(0.035 * (now * 0.9 + phase).sin())
+                    * Quat::from_rotation_x(0.020 * (now * 0.7 + phase * 1.3).cos())
+                    * Quat::from_rotation_y(0.55 * (now * 0.38 + phase).sin());
             }
             Part::Mattress => {
                 t.scale.y = 1. + spring / 0.12;

@@ -1,10 +1,13 @@
 """Rebuild the bedroom with Blender -b --factory-startup --python art/zimmer/build.py.
 Authoring coordinates follow the Bevy room (y up, +z towards the player).
 Each furniture group becomes a multi-material mesh with a stable game_id.
+Cloth, plush, the wooden cat and the view from the window come from weich.py.
+The first word of a material names its surface, see src/world.rs.
 """
 
 import math
 import random
+import sys
 from math import cos, pi, sin, tau
 from pathlib import Path
 
@@ -13,6 +16,9 @@ import bpy
 from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import weich
+
 OUT = ROOT / "assets/zimmer"
 OUT.mkdir(exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -55,18 +61,23 @@ def linear(c):
 
 
 materials = {}
+# Surface of every colour that names none itself
+stuff = "anstrich"
 
 
 def paint(key):
     if key in materials:
         return materials[key]
-    c, kind = key if isinstance(key, tuple) else (key, "matte")
+    c, kind = key
     m = bpy.data.materials.new(f"{kind} {c:06x}")
     m.use_nodes = True
     shader = m.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Base Color"].default_value = m.diffuse_color = linear(c)
     shader.inputs["Roughness"].default_value = {
         "lacquer": 0.34,
+        "glasur": 0.2,
+        "lack": 0.25,
+        "anstrich": 0.45,
         "cloth": 0.94,
         "crystal": 0.24,
         "wood": 0.62,
@@ -85,19 +96,21 @@ def paint(key):
 groups = {}
 
 
-def group(name, at=(0, 0, 0), parent=None):
-    global current
-    current = name
-    groups[name] = [V(at), parent, [], [], [], []]
+def group(name, surface="anstrich", at=(0, 0, 0), parent=None):
+    global current, stuff
+    current, stuff = name, surface
+    groups[name] = [V(at), parent, [], [], [], [], []]
 
 
-def mesh(verts, faces, c, soft=False):
-    at, _, points, polys, colors, smooth = groups[current]
+def mesh(verts, faces, c, soft=False, normals=None):
+    at, _, points, polys, colors, smooth, bends = groups[current]
     start = len(points)
     points.extend(xyz(V(p) - at) for p in verts)
+    bends.extend([None] * len(verts) if normals is None else map(xyz, normals))
     for i, face in enumerate(faces):
         polys.append(tuple(start + index for index in face))
-        colors.append(c[i % len(c)] if isinstance(c, list) else c)
+        own = c[i % len(c)] if isinstance(c, list) else c
+        colors.append(own if isinstance(own, tuple) else (own, stuff))
         smooth.append(soft)
 
 
@@ -123,19 +136,34 @@ def box(p, d, c, r=0.018, a=0):
                 bm,
                 geom=bm.edges[:],
                 offset=r,
-                segments=3 if r > 0.03 else 2,
+                segments=4 if r > 0.03 else 2,
                 affect="EDGES",
                 profile=0.5,
             )
         bm.verts.index_update()
+        verts = [v.co.copy() for v in bm.verts]
+        # The sides stay flat and only the edges bend the light.
+        bends = None
+        if r > 0:
+            core = [size / 2 - r for size in d]
+            bends = [
+                V([x - max(-k, min(k, x)) for x, k in zip(v, core)]).normalized()
+                for v in verts
+            ]
         shapes[key] = (
-            [v.co.copy() for v in bm.verts],
+            verts,
             [[v.index for v in face.verts] for face in bm.faces],
+            bends,
         )
         bm.free()
-    verts, faces = shapes[key]
+    verts, faces, bends = shapes[key]
     R = rot(a)
-    mesh([V(p) + R @ v for v in verts], faces, c)
+    mesh(
+        [V(p) + R @ v for v in verts],
+        faces,
+        c,
+        normals=bends and [R @ n for n in bends],
+    )
 
 
 def rings(rows, c, soft=True, cap=True):
@@ -156,8 +184,10 @@ def rings(rows, c, soft=True, cap=True):
     mesh([p for row in rows for p in row], faces, c, soft)
 
 
-def oval(p, d, c, a=0, n=12, soft=True):
+def oval(p, d, c, a=0, n=None, soft=True):
     R = rot(a)
+    size = max(d)
+    n = n or (10 if size < 0.05 else 16 if size < 0.16 else 24 if size < 0.45 else 36)
     rows = []
     for j in range(n // 2 + 1):
         v = pi * (j / (n // 2) - 0.5)
@@ -204,7 +234,7 @@ def heart(x, y, z, s, c):
             (s * 0.59, s * 0.94, s * 0.24),
             c,
             -sign * 0.69,
-            16,
+            20,
         )
 
 
@@ -234,7 +264,8 @@ def arch(x, y, z, r, w):
                 for a in [pi * k / 28 for k in range(29)]
             ],
             w * 0.45,
-            c,
+            (c, "filz"),
+            10,
         )
     for side in (-1, 1):
         for j in (-1, 0, 1):
@@ -245,17 +276,25 @@ def arch(x, y, z, r, w):
                     z + w * 0.6,
                 ),
                 (w * 3, w * 2.2, w),
-                white,
+                (white, "filz"),
             )
 
 
 def paper(x, y, z, w, h, motif):
-    box((x, y, z), (w, h, 0.017), white, 0.005)
-    box((x, y + h / 2, z + 0.014), (w * 0.35, 0.063, 0.012), cream, 0, 0.08)
+    """A drawing with pieces of felt, fixed with a strip of tape"""
+    global stuff
+    before, stuff = stuff, "filz"
+    drawing(x, y, z, w, h, motif)
+    stuff = before
+
+
+def drawing(x, y, z, w, h, motif):
+    box((x, y, z), (w, h, 0.017), (white, "papier"), 0.005)
+    box((x, y + h / 2, z + 0.014), (w * 0.35, 0.063, 0.012), (cream, "papier"), 0, 0.08)
     z += 0.025
     s = min(w, h)
     if motif == "owl":
-        box((x, y, z), (w * 0.91, h * 0.93, 0.01), 0x302D46, 0)
+        box((x, y, z), (w * 0.91, h * 0.93, 0.01), (0x302D46, "papier"), 0)
         pipe(
             [
                 (x - s * 0.37, y - s * 0.34, z + 0.02),
@@ -365,138 +404,90 @@ def shell_room():
                             (start + r * length * 0.33, 0.001, a + 0.007 * sin(r * 6))
                             for r in [0, 0.28, 0.66, 1]
                         ],
-                        [0.001, 0.005, 0.004, 0.001],
-                        0xCF986C,
+                        [0.001, 0.004, 0.003, 0.001],
+                        (0xC58F63, "wood"),
                         5,
                     )
             x += length
-    group("Waende")
-    box((0.0, 7.48, -4.57), (15.2, 3.18, 0.15), 0xFFF6E8)
-    box((0.0, 5.847, -4.455), (15.16, 0.116, 0.107), milk)
+    group("Waende", "putz")
+    box((0.0, 7.48, -4.57), (15.2, 3.18, 0.15), 0xFFF3E2)
     for side in (-1, 1):
-        box((side * 7.58, 7.48, 0), (0.16, 3.18, 9.1), 0xFBEBE2)
-        box((side * 7.467, 5.847, 0), (0.107, 0.116, 9.1), milk)
-    box((0.0, -0.139, 5.7), (15.16, 0.215, 2.4), (0xE3B082, "wood"))
-
-    for side in [-1, 1]:
-        box((side * 7.58, 2.95, 0), (0.16, 5.9, 9.1), 0xFBEBE2, 0.018)
-        box((side * 7.45, 0.12, 0), (0.11, 0.24, 9), milk)
+        box((side * 7.58, 7.48, 0), (0.16, 3.18, 9.1), 0xFBE9DF)
+        box((side * 7.58, 2.95, 0), (0.16, 5.9, 9.1), 0xFBE9DF, 0.018)
     for left, right in [(-7.6, -1.34), (2.03, 7.6)]:
-        box(((left + right) / 2, 2.95, -4.57), (right - left, 5.9, 0.15), 0xFFF6E8)
-        box(((left + right) / 2, 0.1, -4.45), (right - left, 0.2, 0.1), milk)
-    box((0.345, 5.32, -4.57), (3.37, 1.16, 0.15), 0xFFF6E8)
-    group("Abendblau")
-    for w, h, l, c in [
-        (9.6, 0.01, 5.13, 0x12244C),
-        (9.52, 0.021, 5.05, 0x405987),
-        (9.46, 0.029, 4.99, 0x17345C),
-        (9.38, 0.035, 4.91, 0x1D3B64),
-    ]:
-        box((0, h, 1.25), (w, 0.023, l), (c, "cloth"), 0.01)
-    for sign in [-1, 1]:
-        for i in range(86):
-            box(
-                (-4.55 + i * 0.107, 0.0485, 1.25 + sign * 2.412),
-                (0.05, 0.005, 0.013),
-                0x6681A5,
-                0,
-            )
-        for i in range(45):
-            box(
-                (sign * 4.64, 0.0485, -1.12 + i * 0.107),
-                (0.013, 0.005, 0.05),
-                0x6681A5,
-                0,
-            )
-    for i in range(270):
-        x = rng.uniform(-4.56, 4.56)
-        z = rng.uniform(-1.1, 3.62)
-        box(
-            (x, 0.048, z),
-            (rng.uniform(0.016, 0.052), 0.003, 0.009),
-            rng.choice([0x274670, 0x153156]),
-            0,
-        )
+        box(((left + right) / 2, 2.95, -4.57), (right - left, 5.9, 0.15), 0xFFF3E2)
+    box((0.345, 5.32, -4.57), (3.37, 1.16, 0.15), 0xFFF3E2)
+    wallpaper()
+    group("Leisten")
+    box((0.0, -0.139, 5.7), (15.16, 0.215, 2.4), (0xE3B082, "wood"))
+    for y, h, d in [(5.847, 0.116, 0.107), (5.75, 0.05, 0.06)]:
+        box((0.0, y, -4.51 + d / 2), (15.16, h, d), milk, 0.03)
+        for side in (-1, 1):
+            box((side * (7.52 - d / 2), y, 0), (d, h, 9.1), milk, 0.03)
+    # Pink panelling with a white rail runs around the room.
+    for side in (-1, 1):
+        box((side * 7.485, 0.78, 0), (0.05, 1.56, 9.08), 0xFBC4D2, 0.01)
+        for i in range(25):
+            box((side * 7.45, 0.78, -4.36 + i * 0.363), (0.035, 1.40, 0.045), 0xFFD5DF, 0.016)
+        box((side * 7.435, 1.57, 0), (0.13, 0.075, 9.08), milk, 0.03)
+        box((side * 7.45, 0.12, 0), (0.11, 0.24, 9.08), milk, 0.03)
+    for left, right in [(-7.5, -1.42), (2.11, 7.5)]:
+        x, w = (left + right) / 2, right - left
+        box((x, 0.78, -4.475), (w, 1.56, 0.05), 0xFBC4D2, 0.01)
+        for i in range(int(w / 0.363)):
+            box((left + 0.2 + i * 0.363, 0.78, -4.44), (0.045, 1.40, 0.035), 0xFFD5DF, 0.016)
+        box((x, 1.57, -4.425), (w, 0.075, 0.13), milk, 0.03)
+        box((x, 0.12, -4.44), (w, 0.24, 0.11), milk, 0.03)
     group("Terrassentuer")
-    box((0.345, 2.4, -5.24), (4.55, 5.3, 0.09), (0xA6E3FC, "sky"))
-    oval((1.11, 3.65, -5.13), (0.67, 0.67, 0.085), (0xFFEDAB, "glow"), n=28)
-    for cx, cy in [(-0.55, 3.65), (0.58, 2.9), (1.72, 3.02)]:
-        for i in range(3):
-            oval(
-                (cx + 0.24 * i, cy + (i % 2) * 0.088, -5.11),
-                (0.6, 0.32, 0.09),
-                (white, "sky"),
-            )
-    for i in range(19):
-        x = -1.75 + i * 0.239
-        h = 1.2 + 0.65 * cos(x * 2.8) + rng.random() * 0.32
-        oval(
-            (x, 0.22, -4.97),
-            (0.97, h * 2, 0.24),
-            rng.choice([0x79C4A4, 0x98C47D, 0x60B58A]),
-            n=18,
-        )
-    for i in range(14):
-        box((-1.68 + 0.304 * i, 0.4, -4.72), (0.236, 0.92, 0.07), milk)
-    for y in [0.25, 0.69]:
-        box((0.35, y, -4.63), (4.4, 0.09, 0.07), milk)
     for x in [-1.34, 0.35, 2.04]:
-        box((x, 2.4, -4.37), (0.15, 4.8, 0.22), white, 0.027)
+        box((x, 2.4, -4.37), (0.15, 4.8, 0.22), white, 0.04)
     for y in [0.078, 4.72]:
-        box((0.35, y, -4.37), (3.5, 0.15, 0.22), milk)
-    for i in range(7):
-        box((0.35, 4.53 - i * 0.091, -4.55), (3.33, 0.072, 0.088), 0xD6E0E6, 0.016)
+        box((0.35, y, -4.37), (3.5, 0.15, 0.22), milk, 0.04)
+    for x in (-0.495, 1.195):
+        box((x, 1.02, -4.40), (1.56, 0.085, 0.10), white, 0.025)
+        box((x, 3.32, -4.40), (1.56, 0.055, 0.08), white, 0.02)
+        box((x, 0.58, -4.42), (1.56, 0.86, 0.06), white, 0.02)
+        box((x, 0.58, -4.385), (1.26, 0.58, 0.04), 0xFFE3E8, 0.018)
+        heart(x, 0.585, -4.36, 0.26, (pink, "filz"))
     for x in [0.21, 0.49]:
-        box((x, 1.68, -4.22), (0.059, 0.54, 0.092), honey)
-    heart(0.35, 1.73, -4.125, 0.37, pink)
+        box((x, 1.68, -4.22), (0.059, 0.54, 0.092), (honey, "wood"), 0.028)
+    heart(0.35, 1.73, -4.125, 0.37, (pink, "glasur"))
     for x, y, s in [
         (-0.91, 1.5, 0.16),
         (-0.78, 1.73, 0.11),
         (1.7, 2.11, 0.16),
         (1.46, 1.88, 0.085),
     ]:
-        star(x, y, -4.39, s, gold)
+        star(x, y, -4.39, s, (gold, "glasur"))
 
 
-def cushion(x, printed):
-    group("Kissen.Muster" if printed else "Kissen.Wolke", (x, 1.94, -3.77))
-    c = 0xFFEFDA if printed else 0xFFFCF6
+def wallpaper():
+    """Broad stripes and rows of pale butterflies, a few millimetres proud"""
 
-    def point(a, t):
-        u, v = cos(a), sin(a)
-        corner = 1 + 0.09 * sin(2 * a) ** 2 + 0.035 * sin(5 * a)
-        rho = (1 + cos(t)) / 2
-        return V(
-            (
-                x + u * (0.107 + 0.31 * rho * corner),
-                1.94 + 0.111 * sin(t),
-                -3.77 + v * (0.068 + 0.256 * rho * corner),
-            )
-        )
+    def lay(place, wide, taken):
+        for i in range(int(wide / 0.62)):
+            u = -wide / 2 + (i + 0.5) * 0.62
+            if i % 2 and not taken(u, 3):
+                mesh([place(u + a * 0.31, y, 0.002) for a, y in [(-1, 1.6), (1, 1.6), (1, 5.72), (-1, 5.72)]], [(0, 1, 2, 3)], 0xFFE9DE)
+            for j in range(7):
+                v = 1.98 + j * 0.62 + (0.31 if i % 2 else 0)
+                if v > 5.6 or taken(u, v):
+                    continue
+                lean = 0.22 * sin(i * 2.1 + j * 1.3)
+                for side in (-1, 1):
+                    for size, angle in [(0.115, 0.85), (0.082, 2.2)]:
+                        a = side * angle + lean
+                        m = (sin(a) * size * 0.62, cos(a) * size * 0.62)
+                        pts = []
+                        for k in range(14):
+                            t = tau * k / 14
+                            q, w = cos(t) * size * 0.60, sin(t) * size * 0.36
+                            pts.append(place(u + m[0] + q * sin(a) + w * cos(a), v + m[1] + q * cos(a) - w * sin(a), 0.004))
+                        mesh(pts, [tuple(range(14))], 0xFFD2D6 if size > 0.1 else 0xFFDFCB)
 
-    rows = [[point(tau * i / 48, tau * j / 16) for i in range(48)] for j in range(17)]
-    rings(rows, (c, "cloth"), True, False)
-    for t in (0, pi):
-        pipe(
-            [point(tau * i / 52, t) for i in range(53)],
-            0.009,
-            cream if printed else shell,
-            6,
-        )
-    if printed:
-        for i in range(16):
-            p = point(tau * i / 16, 1.57) + V((0, 0.001, 0))
-            if i % 4 == 0:
-                for j in range(5):
-                    oval(
-                        p + V((sin(j * tau / 5) * 0.032, 0, cos(j * tau / 5) * 0.032)),
-                        (0.043, 0.009, 0.038),
-                        0xDB987D,
-                        n=8,
-                    )
-                oval(p, (0.047, 0.015, 0.047), gold, n=8)
-            else:
-                oval(p, (0.026, 0.009, 0.026), 0xDCA098, n=8)
+    lay(lambda u, v, d: (u, v, -4.495 + d), 15.0, lambda u, v: -1.7 < u < 2.4)
+    for s in (-1, 1):
+        lay(lambda u, v, d: (s * (7.5 - d), v, -s * u), 9.0, lambda u, v: False)
 
 
 def loft():
@@ -519,32 +510,46 @@ def loft():
     arch(x, 1.94, -1.721, 0.201, 0.026)
     for dx in [-0.20, 0.17]:
         heart(x + dx, 2.14, -1.718, 0.068, rose)
-    group("Matratze", (x, 1.79, -3))
+    group("Matratze", "filz", (x, 1.79, -3))
     box((x, 1.79, -3), (4.49, 0.12, 2.32), (0xF5A8BD, "cloth"), 0.058)
     for z in [-1.87, -4.13]:
         pipe([(x - 2.18, 1.804, z), (x + 2.18, 1.804, z)], 0.012, blush)
     for i in range(31):
         box((x - 2.10 + 0.14 * i, 1.851, -2.015), (0.078, 0.005, 0.014), shell, 0)
-    cushion(-5.62, False)
-    cushion(-2.10, True)
     group("Leiter")
     for s in (-1, 1):
         box((-5.15 + s * 0.452, 1.09, -1.64), (0.11, 2.16, 0.22), milk, 0.041)
     for i in range(5):
         h = 0.23 + i * 0.37
         box((-5.15, h, -1.64), (0.89, 0.115, 0.26), white, 0.024)
-        box((-5.15, h + 0.058, -1.64), (0.78, 0.019, 0.213), 0x526078, 0.009)
+        box((-5.15, h + 0.058, -1.64), (0.78, 0.019, 0.213), (0x5C7FB5, "filz"), 0.009)
         for dx in [-0.45, 0.45]:
             oval((-5.15 + dx, h, -1.526), (0.035, 0.035, 0.01), oak)
     group("Rutsche")
     slope = Matrix.Rotation(math.atan2(1.85, 3.44), 3, "X")
     length = math.hypot(1.85, 3.44)
-    box((-2.45, 0.885, -0.08), (1.16, 0.1, length), (0xFFFBF4, "lacquer"), 0.035, slope)
+    box((-2.45, 0.885, -0.08), (1.16, 0.1, length), (0xFFF4F0, "lacquer"), 0.035, slope)
+    # Hearts and stars are printed below the varnish.
+    for i in range(7):
+        u = -length / 2 + 0.42 + i * 0.52
+        middle = V((-2.45, 0.885, -0.08)) + slope @ V((0.13 * (-1) ** i, 0.0507, u))
+        c = [0xFFB3C6, 0xFFD98C, 0xB9E6DA, 0xCBBCF3][i % 4]
+        outline = []
+        for k in range(30):
+            t = tau * k / 30
+            if i % 2:
+                r = 0.17 * float(weich.star_reach(t))
+                q = (sin(t) * r, cos(t) * r)
+            else:
+                y = 13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)
+                q = (0.15 * sin(t) ** 3, 0.0094 * y)
+            outline.append(middle + slope @ V((q[0], 0, -q[1])))
+        mesh(outline, [tuple(range(30))], (c, "lacquer"))
     for sign in (-1, 1):
         box(
             (-2.45 + sign * 0.57, 0.993, -0.06),
             (0.093, 0.265, length + 0.02),
-            milk,
+            0xFFB9CB,
             0.045,
             slope,
         )
@@ -555,15 +560,15 @@ def loft():
             0.007,
             slope,
         )
-    group("Hoehle")
+    group("Hoehle", "filz")
     box((x, 0.75, -4.29), (4.4, 1.5, 0.10), (0x53335F, "cloth"))
-    box((x, 0.018, -3), (4.29, 0.10, 2.24), (0x946789, "cloth"), 0.046)
+    box((x, 0.018, -3), (4.29, 0.10, 2.24), (0x946789, "plüsch"), 0.046)
     for s in (-1, 1):
         box((x + s * 2.22, 0.76, -3), (0.12, 1.52, 2.2), (berry, "cloth"))
         box(
             (x + s * 1.53, 0.32, -3.9),
             (1.04, 0.55, 0.47),
-            (blush if s > 0 else mint, "cloth"),
+            (blush if s > 0 else mint, "plüsch"),
             0.19,
             s * 0.19,
         )
@@ -584,54 +589,7 @@ def loft():
         0.013,
         cream,
     )
-    group("Vorhaenge")
-    for s in [-1, 1]:
-        # Four cloth panels leave a genuine square window open.
-        xc = x + s * 1.495
-        for dx, dy, w, h in [
-            (-0.505, 0.78, 0.44, 1.5),
-            (0.505, 0.78, 0.44, 1.5),
-            (0, 0.31, 0.59, 0.56),
-            (0, 1.34, 0.59, 0.38),
-        ]:
-            box((xc + dx, dy, -1.895), (w, h, 0.053), (berry, "cloth"), 0.025)
-        for side in (-1, 1):
-            box((xc + side * 0.29, 0.87, -1.86), (0.033, 0.61, 0.039), shell)
-            box((xc, 0.87 + side * 0.29, -1.86), (0.60, 0.033, 0.039), shell)
-        box((xc, 0.055, -1.861), (1.47, 0.05, 0.038), shell)
-        for j in range(5):
-            dx = 0.68 + j * 0.038
-            pipe(
-                [
-                    (x + s * dx, 0.09, -1.793 + j * 0.016),
-                    (x + s * (0.85 + j * 0.018), 0.72, -1.785 + j * 0.016),
-                    (x + s * (0.54 + j * 0.075), 1.51, -1.8 + j * 0.011),
-                ],
-                [0.058, 0.046, 0.066],
-                (pink if j % 2 else rose, "cloth"),
-                10,
-            )
-        pipe(
-            [
-                (x + s * 0.655, 0.076, -1.738),
-                (x + s * 0.795, 0.72, -1.73),
-                (x + s * 0.49, 1.49, -1.733),
-            ],
-            0.018,
-            shell,
-        )
-        box((x + s * 0.892, 0.73, -1.675), (0.28, 0.071, 0.062), cream, 0.027, s * 0.07)
-        heart(x + s * 0.88, 0.732, -1.62, 0.106, gold)
-    # Stitch the curtains and tie-backs.
-    for sign in (-1, 1):
-        for i in range(19):
-            box(
-                (x + sign * 1.099, 0.14 + i * 0.069, -1.858),
-                (0.013, 0.031, 0.011),
-                blush,
-                0,
-            )
-    group("Wanduhr")
+    group("Wanduhr", "glasur")
     for d, z, col in [(0.65, -4.404, blue), (0.56, -4.372, white)]:
         oval((-2.04, 3.85, z), (d, d, 0.088), col, n=28)
     for i in range(12):
@@ -658,174 +616,6 @@ def loft():
             shell if i % 7 == 0 else milk,
             0.002,
         )
-
-
-def castle():
-    x, z = 4.05, -1.95
-
-    def pos(a, h, r=1.67):
-        return V((x + r * sin(a), h, z + r * cos(a)))
-
-    def panel(start, end, h1, h2, r, c, top=None, n=9):
-        def row(h, radius):
-            return [pos(start + (end - start) * i / n, h, radius) for i in range(n + 1)]
-
-        rows = [
-            row(h1, r - 0.014),
-            row(h1, r + 0.014),
-            row(h2, (top if top else r) + 0.014),
-            row(h2, (top if top else r) - 0.014),
-        ]
-        verts = [p for row in rows for p in row]
-        faces = []
-        for i in range(4):
-            for j in range(n):
-                b = i * (n + 1) + j
-                k = (i + 1) % 4 * (n + 1) + j
-                faces.append((b, b + 1, k + 1, k))
-        faces.extend(
-            [(0, n + 1, 2 * (n + 1), 3 * (n + 1)), (n, 4 * n + 3, 3 * n + 2, 2 * n + 1)]
-        )
-        mesh(verts, faces, c)
-
-    group("Schloss")
-    rings(
-        [[pos(i * tau / 72, y, 1.747) for i in range(72)] for y in [0.002, 0.059]],
-        (0xD35279, "cloth"),
-    )
-    for i in range(3, 18):
-        step = tau / 20
-        a = i * step
-        if i in (3, 17):
-            group("Eingang." + str(i))
-        else:
-            if i == 4:
-                group("Zeltstoff")
-        for bottom, top, col in [
-            (0, 0.33, rose),
-            (0.33, 0.39, shell),
-            (0.39, 0.55, pink),
-            (0.55, 1.27, 0xFFC7D7),
-            (1.27, 1.32, rose),
-            (1.32, 1.66, blush),
-            (1.66, 1.69, rose),
-            (1.69, 1.97, shell),
-        ]:
-            panel(a - step / 2, a + step / 2, bottom, top, 1.67, (col, "cloth"), n=4)
-        for j in range(7):
-            for k in range(4):
-                t = a + (k - 1.5 + 0.43 * (j % 2)) * 0.066
-                for r in [1.651, 1.688]:
-                    oval(
-                        pos(t, 0.65 + j * 0.091, r),
-                        (0.028, 0.028, 0.028),
-                        pink if j % 2 else milk,
-                        n=6,
-                    )
-        for r in (1.648, 1.694):
-            points = [
-                (-0.093, -0.061),
-                (-0.116, 0.068),
-                (-0.052, 0.008),
-                (0, 0.112),
-                (0.056, 0.013),
-                (0.118, 0.068),
-                (0.09, -0.061),
-            ]
-            path = [pos(a + dx, 1.476 + dy, r) for dx, dy in points]
-            mesh(
-                path + [pos(a, 1.45, r)],
-                [(7, j, (j + 1) % 7) for j in range(7)],
-                rose,
-            )
-        if i % 3 == 0:
-            pipe(
-                [pos(a - step / 2, 0, 1.653), pos(a - step / 2, 1.96, 1.653)],
-                0.015,
-                berry,
-            )
-    group("Zeltdach")
-    for i in range(20):
-        a, b = (i - 0.5) * tau / 20, (i + 0.5) * tau / 20
-        panel(
-            a,
-            b,
-            1.933,
-            3.29,
-            1.826,
-            (0xF57AA5 if i % 2 else 0xFF93AD, "cloth"),
-            0.045,
-            6,
-        )
-        pipe([pos(a, 1.935, 1.834), pos(a, 3.312, 0.044)], 0.012, blush)
-        panel(a, b, 1.84, 1.956, 1.823, (shell, "cloth"), n=6)
-        mid = (a + b) / 2
-        for k in [-1, 0, 1]:
-            oval(pos(mid + k * 0.079, 1.82, 1.827), (0.047, 0.054, 0.047), gold, n=8)
-        if i % 2 == 0:
-            heart_pos = pos(mid, 2.29, 1.385)
-            oval(heart_pos, (0.126, 0.105, 0.126), cream)
-    for sign in [-1, 1]:
-        a = sign * pi / 4
-        pipe([pos(a, 0.056), pos(a, 1.91)], 0.052, 0xB7D870, 10)
-        for j in range(3):
-            pipe(
-                [
-                    pos(a + sign * (0.063 * j), 0.05),
-                    pos(a + sign * (0.10 + j * 0.05), 0.86),
-                    pos(a + sign * 0.058 * j, 1.92),
-                ],
-                [0.097, 0.071, 0.124],
-                (rose if j % 2 else pink, "cloth"),
-                10,
-            )
-        oval(pos(a + sign * 0.14, 0.87, 1.72), (0.415, 0.13, 0.23), shell)
-    oval((x, 3.31, z), (0.25, 0.25, 0.25), gold)
-    star(x, 3.535, z, 0.215, gold)
-
-
-def butterfly(x, y, z):
-    for side in (-1, 1):
-        for size, dy, angle in [(1, 0.18, 0.94), (0.71, -0.28, 2.1)]:
-            center = V((x, y, z))
-            spin = rot(-angle * side)
-            for i, c in enumerate([plum, berry, rose, 0xFFAC5F, 0xFFDF8F]):
-                p = center + spin @ V((0, 0.665 * size, 0.017 * i))
-                oval(
-                    p,
-                    ((0.87 - i * 0.132) * size, (1.49 - i * 0.136) * size, 0.105),
-                    c,
-                    spin,
-                    24,
-                )
-            for i in [-1, 0, 1]:
-                path = [
-                    center + spin @ V((0.15 * i, 0.25 * size, 0.135)),
-                    center + spin @ V((0.25 * i, 0.71 * size, 0.137)),
-                    center + spin @ V((0.19 * i, 1.18 * size, 0.04)),
-                ]
-                pipe(path, 0.014, berry)
-            for j in range(5):
-                t = j * 0.58 - 1.1
-                oval(
-                    center
-                    + spin
-                    @ V((0.36 * sin(t) * size, (0.67 + 0.653 * cos(t)) * size, 0.086)),
-                    (0.056, 0.056, 0.046),
-                    shell,
-                )
-        pipe(
-            [
-                (x, y + 0.32, z + 0.136),
-                (x + side * 0.096, y + 0.58, z + 0.147),
-                (x + side * 0.18, y + 0.643, z + 0.154),
-            ],
-            0.012,
-            ink,
-        )
-        oval((x + side * 0.18, y + 0.643, z + 0.154), (0.062, 0.062, 0.047), gold)
-    for i, c in enumerate([berry, plum, gold, rose, plum]):
-        oval((x, y - 0.35 + i * 0.163, z + 0.163), (0.189, 0.21, 0.168), c)
 
 
 def teddy(x, y, z):
@@ -871,7 +661,7 @@ def sides():
             h = 0.117 + j * 1.105
             if (i + j) % 3:
                 c = [0xE9997E, 0x91B7BD, 0xDAA470, 0x81B3C5, 0xED9FAE][(i + j) % 5]
-                box((cx, h + 0.412, -4.012), (0.923, 0.82, 0.59), (c, "cloth"), 0.064)
+                box((cx, h + 0.412, -4.012), (0.923, 0.82, 0.59), (c, "strick"), 0.09)
                 box((cx, h + 0.616, -3.703), (0.301, 0.094, 0.035), cream, 0.016)
                 box((cx, h + 0.62, -3.676), (0.203, 0.051, 0.041), plum)
                 for k in range(6):
@@ -888,14 +678,14 @@ def sides():
                     box(
                         (xx, h + height * 0.5, -4.0),
                         (0.142, height, 0.481),
-                        rainbow[(k + i) % 6],
-                        0.016,
+                        (rainbow[(k + i) % 6], "papier"),
+                        0.03,
                     )
                     for dh in [0.069, 0.127]:
-                        box((xx, h + dh, -3.752), (0.108, 0.025, 0.018), cream, 0)
-    group("Nachtlicht")
+                        box((xx, h + dh, -3.752), (0.108, 0.025, 0.018), (gold, "glasur"), 0)
+    group("Nachtlicht", "filz")
     teddy(2.932, 3.418, -4.0)
-    group("Wandschmuck")
+    group("Wandschmuck", "filz")
     # Keepsakes between the lamp and the paper tree.
     for i, c in enumerate([blue, sea, rose, gold]):
         xx = 3.62 + i * 0.206
@@ -903,7 +693,6 @@ def sides():
         star(xx, 3.583, -3.752, 0.060, cream)
     paper(5.58, 3.782, -4.293, 0.542, 0.628, "strawberry")
     paper(4.847, 3.791, -4.293, 0.527, 0.581, "flowers")
-    butterfly(4.916, 4.562, -4.281)
     paper(2.906, 4.93, -4.41, 0.84, 0.9, "rainbow")
     for i in range(7):
         oval(
@@ -925,11 +714,11 @@ def sides():
             )
     # Side-wall furnishings occupy shallow alcoves beyond the playable floor.
     group("Kleiderschrank")
-    box((-7.019, 2.2, -0.22), (0.94, 4.4, 4.28), (oak, "wood"), 0.056)
+    box((-7.019, 2.2, -0.22), (0.94, 4.4, 4.28), (0xD9A679, "wood"), 0.056)
     for j in range(3):
         z = -1.60 + 1.40 * j
         box((-6.525, 2.2, z), (0.1, 4.26, 1.366), milk, 0.024)
-        box((-6.422, 1.81, z + 0.47), (0.113, 0.65, 0.061), honey)
+        box((-6.422, 1.81, z + 0.47), (0.113, 0.65, 0.061), (honey, "wood"), 0.03)
         for k in range(3):
             motif = [
                 "strawberry",
@@ -956,18 +745,18 @@ def sides():
     box((6.941, 1.091, -1.85), (1.2, 0.119, 2.577), milk, 0.059)
     for i in (-1, 1):
         for j in (-1, 1):
-            box((6.94 + i * 0.484, 0.54, -1.85 + j * 1.18), (0.099, 1.09, 0.099), honey)
+            box((6.94 + i * 0.484, 0.54, -1.85 + j * 1.18), (0.099, 1.09, 0.099), (honey, "wood"), 0.04)
     for j in range(4):
         box(
             (6.83, 1.156 + j * 0.011, -1.86),
             (0.714, 0.01, 0.851),
-            [blush, sky, cream, white][j],
+            ([blush, sky, cream, white][j], "papier"),
             0.004,
             Matrix.Rotation(0.1 * j, 3, "Y"),
         )
     for j in range(2):
         zz = -2.75 + 1.81 * j
-        box((6.861, 1.331, zz), (0.31, 0.377, 0.32), sea if j else pink, 0.094)
+        box((6.861, 1.331, zz), (0.31, 0.377, 0.32), (sea if j else pink, "glasur"), 0.094)
         for k in range(7):
             a = tau * k / 7
             pipe(
@@ -980,9 +769,10 @@ def sides():
                     ),
                 ],
                 0.025,
-                rainbow[k % 6],
+                (rainbow[k % 6], "lack"),
             )
     group("Kinderkueche")
+    pot = "glasur"
     box((6.98, 0.65, 1.24), (1.016, 1.30, 2.72), 0x982E4B, 0.067)
     box((6.953, 1.32, 1.24), (1.18, 0.12, 2.8), milk, 0.045)
     box((7.377, 1.914, 1.24), (0.161, 1.31, 2.7), mint)
@@ -991,12 +781,12 @@ def sides():
         zz = 0.382 + i * 0.855
         box((6.441, 0.554, zz), (0.087, 0.908, 0.786), rose, 0.033)
         box((6.389, 0.56, zz), (0.03, 0.59, 0.63), navy if i == 1 else shell)
-        oval((6.341, 1.151, zz), (0.093, 0.156, 0.156), gold)
-        oval((6.908, 1.426, zz), (0.704, 0.078, 0.679), ink if i else blue)
-        oval((6.924, 1.61, zz), (0.588, 0.401, 0.546), [sky, pink, cream][i])
-        oval((6.924, 1.822, zz), (0.554, 0.086, 0.538), white)
-        oval((6.924, 1.9, zz), (0.122, 0.108, 0.112), gold)
-    group("Regenbogen")
+        oval((6.341, 1.151, zz), (0.093, 0.156, 0.156), (gold, pot))
+        oval((6.908, 1.426, zz), (0.704, 0.078, 0.679), (ink if i else blue, pot))
+        oval((6.924, 1.61, zz), (0.588, 0.401, 0.546), ([sky, pink, cream][i], pot))
+        oval((6.924, 1.822, zz), (0.554, 0.086, 0.538), (white, pot))
+        oval((6.924, 1.9, zz), (0.122, 0.108, 0.112), (gold, pot))
+    group("Regenbogen", "strick")
     for i, c in enumerate(rainbow):
         r = 1.98 - i * 0.176
         pipe(
@@ -1004,65 +794,24 @@ def sides():
                 (7.354, 3.1 + r * sin(t), -1.13 - r * cos(t))
                 for t in [pi * k / 28 for k in range(29)]
             ],
-            0.076,
+            0.090,
             c,
+            14,
         )
     for s in [-1, 1]:
         for j in range(3):
             oval(
                 (7.32, 3.1 + 0.12 * (j % 2), -1.13 + s * 1.62 + (j - 1) * 0.34),
-                (0.21, 0.41, 0.69),
-                white,
+                (0.30, 0.52, 0.72),
+                (white, "plüsch"),
             )
 
 
 def movable():
-    # The origin sits at the floor so the cat can be nudged and rocked.
-    home = V((-1.10, 0.048, -1.51))
-    group("Holzkatze", home)
-
-    def cat(x, y, z):
-        return home + V((x, y, z))
-
-    oval(cat(0, 0.5, 0), (0.46, 1.03, 0.403), (0xB46A3F, "wood"), n=20)
-    oval(cat(0, 0.53, 0.112), (0.354, 0.888, 0.21), (honey, "wood"), n=20)
-    oval(cat(0, 1.14, 0), (0.562, 0.509, 0.443), (oak, "wood"), n=20)
-    for s in (-1, 1):
-        pipe(
-            [cat(0.158 * s, 1.244, 0), cat(0.223 * s, 1.607, 0.008)],
-            [0.143, 0.016],
-            ink,
-            12,
-        )
-        oval(cat(0.131 * s, 0.102, 0.113), (0.204, 0.191, 0.248), 0x91482D)
-        oval(cat(0.11 * s, 1.165, 0.192), (0.192, 0.193, 0.085), 0x392531)
-        oval(cat(0.098 * s, 1.068, 0.217), (0.177, 0.133, 0.067), cream)
-    oval(cat(0, 1.091, 0.267), (0.079, 0.067, 0.046), ink)
-    box(cat(0, 0.911, 0.006), (0.443, 0.118, 0.383), (0xC1324D, "cloth"), 0.055)
-    heart(*cat(0, 0.825, 0.224), 0.135, gold)
-    for s in [-1, 1]:
-        eye = cat(s * 0.107, 1.16, 0.238)
-        group("Auge.L" if s < 0 else "Auge.R", eye, "Holzkatze")
-        oval(eye, (0.078, 0.075, 0.035), sky)
-        oval(eye + V((0, 0, 0.017)), (0.038, 0.065, 0.016), ink)
-        oval(eye + V((0.016, 0.016, 0.026)), (0.019, 0.019, 0.017), white)
-    mid = cat(0.31, 0.37, -0.09)
-    group("Schwanz", mid, "Holzkatze")
-    pipe(
-        [
-            mid + V((0, -0.29, 0)),
-            mid,
-            mid + V((-0.04, 0.23, 0)),
-            mid + V((-0.113, 0.295, 0)),
-        ],
-        [0.053, 0.066, 0.059, 0.028],
-        (oak, "wood"),
-        12,
-    )
     for i, (x, z) in enumerate([(3.94, 2.67), (4.5, 2.95), (4.15, 2.22), (-3.95, 2.5)]):
         p = V((x, 0.24, z))
-        group("Klotz." + str(i + 1), p)
-        box(p, (0.39, 0.39, 0.39), ([blush, gold, sea, pink][i], "wood"), 0.039)
+        group("Klotz." + str(i + 1), "filz", p)
+        box(p, (0.39, 0.39, 0.39), ([blush, gold, sea, pink][i], "wood"), 0.045)
         box(p + V((0, 0, 0.194)), (0.303, 0.303, 0.009), cream, 0.004)
         if i % 2:
             heart(x, 0.24, z + 0.212, 0.182, rose)
@@ -1152,7 +901,7 @@ def swatches():
 
 def export():
     objects = {}
-    for name, (origin, parent, points, faces, colors, soft) in groups.items():
+    for name, (origin, parent, points, faces, colors, soft, bends) in groups.items():
         data = bpy.data.meshes.new(name)
         data.from_pydata(points, [], faces)
         slots = {key: i for i, key in enumerate(dict.fromkeys(colors))}
@@ -1167,6 +916,13 @@ def export():
         bm.to_mesh(data)
         bm.free()
         data.update()
+        normals = []
+        for poly in data.polygons:
+            for i in poly.vertices:
+                own = bends[i]
+                if own is None:
+                    own = data.vertices[i].normal if poly.use_smooth else poly.normal
+                normals.append(tuple(own))
         uv = data.uv_layers.new()
         for poly in data.polygons:
             axis = max(range(3), key=lambda j: abs(poly.normal[j]))
@@ -1174,6 +930,7 @@ def export():
             for i in poly.loop_indices:
                 p = data.vertices[data.loops[i].vertex_index].co
                 uv.data[i].uv = (p[a] * 0.91, p[b] * 0.91)
+        data.normals_split_custom_set(normals)
         obj = bpy.data.objects.new(name, data)
         bpy.context.collection.objects.link(obj)
         if parent:
@@ -1181,6 +938,15 @@ def export():
         obj.location = xyz(origin - groups[parent][0] if parent else origin)
         obj["game_id"] = "zimmer." + name
         objects[name] = obj
+    for obj in weich.all_pieces():
+        obj["game_id"] = "zimmer." + obj.name
+        # Their surfaces need no coordinates.
+        obj.data.uv_layers.remove(obj.data.uv_layers[0])
+        objects[obj.name] = obj
+    for name in ("Auge.L", "Auge.R", "Schwanz"):
+        home = objects["Holzkatze"]
+        objects[name].parent = home
+        objects[name].location -= home.location
     swatches()
     path = OUT / "Kinderzimmer.glb"
     bpy.ops.export_scene.gltf(
@@ -1189,6 +955,7 @@ def export():
         export_extras=True,
         export_animations=False,
         export_yup=True,
+        export_vertex_color="ACTIVE",
         export_cameras=False,
         export_lights=False,
     )
@@ -1228,7 +995,6 @@ def export():
 
 shell_room()
 loft()
-castle()
 sides()
 movable()
 export()

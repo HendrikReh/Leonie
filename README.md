@@ -51,7 +51,7 @@ Berühre den Stein mit <img src="assets/controls/triangle.png" width="28" alt="D
 
 Im Zimmer trägt Leonie ihre Paillettenschleife. Zum Krabbeln in die Höhle nimmt sie die Kopfbedeckung ab. Nach der ersten erwiderten Umarmung trägt sie das Hexenkleid mit dem wippenden Hut. Die Szene dauert 46,5 Sekunden. Beim erneuten Kuscheln drückt Ina dich gleich wieder.
 
-Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** eine Herzwelle aus. Probier das neben den Blumen am Baum. Drück in der Luft ein zweites Mal die Sprungtaste für den Doppelsprung. Halte die Taste beim Fallen zum Schweben gedrückt. Mit der Maus benutzt du dafür die rechte Maustaste.
+Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** eine Herzwelle aus. Probier das neben den Blumen am Baum. Drück in der Luft ein zweites Mal die Sprungtaste für den Doppelsprung. Halte die Taste beim Fallen zum Schweben gedrückt. Das geht erst, wenn Leonie ihren Hexenhut bekommen hat. Sie dreht dann eine Pirouette, bekommt Flügel aus Licht und zieht Glitzerbänder hinter sich her. Der leuchtende Kreis am Boden zeigt, wo sie landet. Mit der Maus benutzt du dafür die rechte Maustaste.
 
 Zwischen den zwei goldenen Kugeln auf der Terrasse kannst du ins Zimmer zurückkehren. Die wache Ina kommt mit. Du kannst weiter mit allen anderen Kuscheltieren spielen.
 
@@ -147,13 +147,37 @@ cargo test --release --locked
 cargo clippy --release --locked --all-targets --all-features -- -D warnings
 ```
 
+### Oberflächen, Licht und Luft der Orte
+
+Kinderzimmer, Garten, Sternentunnel und Herzbaum-Insel teilen sich einen Materialkasten. Das erste Wort eines Blender-Materials bestimmt die Oberfläche, zum Beispiel `plüsch`, `filz`, `samt`, `holz`, `blatt`, `halm`, `wasser` oder `zauber`. `src/world.rs` ordnet ihm Relief, Glanz, Wind und eigenes Leuchten zu, `assets/shaders/welt.wesl` zeichnet es. Die Reliefs liegen gestapelt in `assets/welt/Muster.png`. Endet ein Materialname auf ` außen`, bekommt das Teil keinen Schatten. Bei Blättern, Gräsern und Vorhängen steht die Beweglichkeit im Alphakanal der Farbe: 1 ist fest, 0 weht am stärksten.
+
+| Datei | Inhalt | Blender-Skript |
+| --- | --- | --- |
+| `assets/welt/Muster.png` | Reliefs für alle Oberflächen | `art/welt/muster.py` |
+| `assets/zimmer/Kinderzimmer.glb` | Zimmer, Zelt, Holzkatze, Ausblick | `art/zimmer/build.py` mit `weich.py` |
+| `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
+| `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken | `art/insel/build.py` |
+| `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
+| `assets/freunde/Freunde.glb` | Kuscheltiere, Lumies und Gartentiere | `art/freunde/build.py` mit `garten.py` |
+
+Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --python-exit-code 1 --python …` und überschreibt die Szene und den Export. `art/welt/werkzeug.py` enthält die gemeinsamen Werkzeuge in Spielkoordinaten.
+
+`src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
+
+Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `asleep`, `garden`, `tunnel`, `bare` und `island`.
+
+```sh
+mkdir -p "$PWD/target/blick"
+LEONIE_DATA_DIR="$PWD/target/blick" LEONIE_OFFSCREEN=1 LEONIE_VIEWS="zelt@4,3.8,5.2@4,0.8,1@room;teich@44,4,8@43,0.5,0@garden" cargo run --release --locked --features playtest
+```
+
+`LEONIE_SIZE=2560x1600` ändert die Bildgröße. `LEONIE_HOLD` legt fest, wie viele Bilder jede Ansicht stehen bleibt (sonst 40). Zwei Läufe mit verschiedenen Werten zeigen die echte Zeit je Bild: Zeitunterschied geteilt durch den Unterschied der Bilder. Teuer sind vor allem Dreiecke, denn jede Schattenstufe zeichnet sie erneut. Flor, Halme, Decken und Putz werfen deshalb keinen eigenen Schatten, und die feinen Haarspitzen der Kuscheltiere verschwinden ab sieben Metern.
+
 ### Kinderzimmer in Blender
 
-Die bearbeitbare Szene liegt in `art/zimmer/Kinderzimmer.blend`. Im Spiel lädt Bevy `assets/zimmer/Kinderzimmer.glb`. Leonie, Ina und die auswählbaren Kuscheltiere fügt das Spiel separat hinzu. Als Vorlagen dienten die Zimmerfotos. Die Spielassets enthalten modellierte Motive und prozedurale Stoffe. Die Fotos bleiben außerhalb des Projekts.
+Die bearbeitbare Szene liegt in `art/zimmer/Kinderzimmer.blend`. Im Spiel lädt Bevy `assets/zimmer/Kinderzimmer.glb`. Leonie, Ina und die auswählbaren Kuscheltiere fügt das Spiel separat hinzu. Als Vorlagen dienten die Zimmerfotos. Die Spielassets enthalten modellierte Motive und prozedurale Stoffe. Die Fotos bleiben außerhalb des Projekts. Möbel und Wände baut `build.py`. Teppich, Decke, Vorhänge, Zelt, Holzkatze, Wandfalter und der Blick aus der Tür entstehen in `weich.py`.
 
 Das Hochbett steht links, das Schlosszelt rechts vom Gartenausgang. Die Terrassentür, die beiden Eingänge und die Rutsche folgen den vorhandenen Spielwegen. Die Spielküche und der Maltisch stehen in einer seitlichen Nische. Die Spielwelt ist für die Kamera verbreitert.
-
-Die Modelle von Leonie und Ina enthalten eingebettete Stoff- und Haartexturen. Nach dem Kopieren neuer untexturierter Figurenexporte fügt `python3 art/zimmer/textiles.py` die passenden Texturkoordinaten und Oberflächen hinzu. Bereits texturierte Figuren bleiben erhalten.
 
 Der Blender-Export verwendet Meter und schreibt eine `game_id` je Baugruppe. `src/room.rs` verbindet die beweglichen Baugruppen mit dem Spiel. Die Matratze ist 12 cm dick, die Ziernaht liegt 3,5 mm über der Sprungfläche. Die Spielphysik bleibt auch bei ausgeblendetem Zeltdach aktiv. Bei einer manuellen Bearbeitung die Namen und Mittelpunkte der beweglichen Objekte beibehalten.
 
@@ -179,21 +203,24 @@ Der folgende Befehl erzeugt `art/garten/Apfelgarten.blend` und `assets/garten/Ap
 cargo test --release --locked room_tests
 ```
 
-Der Export enthält die Farben an den Meshes. Bevy platziert die Szene am Gartenursprung und steuert Portal, Sammelobjekte und Interaktionen. Beim Ändern der Pilzkappen müssen ihre Mittelpunkte und Höhen zu den Landeflächen passen. Der Grafiktest mit `LEONIE_ROOM_TEST=1` speichert zusätzlich die Ansichten `witch.png`, `friends.png` und `apple-garden.png` im Testverzeichnis.
+Der Export enthält die Farben und die Windstärke an den Meshes. Die Bäume im Hintergrund teilen sich fünf Modelle. Bevy platziert die Szene am Gartenursprung und steuert Portal, Sammelobjekte und Interaktionen. Beim Ändern der Pilzkappen müssen ihre Mittelpunkte und Höhen zu den Landeflächen passen. Der Grafiktest mit `LEONIE_ROOM_TEST=1` speichert zusätzlich die Ansichten `witch.png`, `friends.png` und `apple-garden.png` im Testverzeichnis.
 
 ### Figuren und Spieltests
 
 Die animierten Figuren liegen in `assets/leonie/Leonie.glb` und `assets/ina/Ina.glb`. Die zwei Dateien in `assets/pair/` liefern die synchronisierten Bewegungen der Umarmung. Beide Animationen laufen auf den bereits sichtbaren Skeletten. Bei einem neuen Blender-Export prüft `cargo test --release --locked actors::` die Clip-Reihenfolge, die Gelenkpfade und die Dauer. Die deutsche Sprachausgabe läuft weiterhin über die Einstellungen des aktiven Profils.
 
-Die Blender-Quellen liegen unter `art/leonie/` und `art/ina/`. Das jeweilige Skript `model.py` erzeugt die Blender-Datei und das Spielmodell neu und überschreibt manuelle Änderungen. Wer eine von Hand bearbeitete Szene exportiert, verwendet beim Blender-Aufruf die Argumente `-b art/leonie/Leonie.blend --python-exit-code 1 --python art/leonie/export.py` oder `-b art/ina/Ina.blend --python-exit-code 1 --python art/ina/export.py`. Anschließend die Stofftexturen einbetten und beide Modelle prüfen.
+Die Blender-Quellen liegen unter `art/leonie/` und `art/ina/`. Das jeweilige Skript `model.py` erzeugt die Blender-Datei und das Spielmodell neu und überschreibt manuelle Änderungen. Wer eine von Hand bearbeitete Szene exportiert, verwendet beim Blender-Aufruf die Argumente `-b art/leonie/Leonie.blend --python-exit-code 1 --python art/leonie/export.py` oder `-b art/ina/Ina.blend --python-exit-code 1 --python art/ina/export.py`. Anschließend beide Modelle prüfen. Stoff-, Fell- und Haartexturen entstehen im selben Lauf. `art/zimmer/textiles.py` ist für diese Figuren nicht mehr nötig.
 
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/leonie/model.py
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/ina/model.py
-python3 art/zimmer/textiles.py
 python3 art/leonie/validate.py
 python3 art/ina/validate.py
 ```
+
+`art/figuren/stoff.py` enthält die gemeinsamen Werkzeuge für Filz, Fell, Haarsträhnen und Nähte. Leonies Gesicht, Haare und Kleidung liegen in `gesicht.py`, `haare.py` und `kleider.py`, Inas Fell in `art/ina/kuschel.py`. Im Spiel ersetzt `src/fabric.rs` die Materialien beim Laden durch den Stoff-Shader `assets/shaders/figuren.wesl`.
+
+Das Schweben liegt in `src/glide.rs`. Dort entstehen Haltung, Schräglage, Pirouette, Flügel und Glitzer aus dem Simulationstakt, die Pause hält deshalb alles an. Tempo, Steuerung und Landung bleiben in `src/movement.rs`. Umhang und Zöpfe haben dafür die zusätzlichen Gelenke `CapeMid`, `CapeHem` und `BraidTip`. Flügel und Glitzer zeichnet `assets/shaders/schweben.wesl`.
 
 Der grafische Test braucht eine aktive macOS-Sitzung. Er steuert die Tastatur- und Gamepad-Eingaben innerhalb von Bevy, prüft die Höhle, die Leiter und die Rutsche, folgt dem Schmetterling bis zum Herzstein, prüft Inas Erwachen, den Zauber und eine weitere Umarmung und gibt die Bildzeiten aus. Die Controller-Route testet zusätzlich die Abstecher im Garten. Der zweite Aufruf testet die Maus mit Klicks auf die angezeigten Schaltflächen und simuliert das Ziehen bei gedrückter Maustaste. Ein virtuelles Gamepad übernimmt, wenn kein Gerät angeschlossen ist. Die tatsächliche Tastenbelegung am Gerät muss separat geprüft werden.
 
@@ -207,6 +234,8 @@ cargo build --release --locked
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
 
 Mit `LEONIE_MAGIC_TEST=1` startet der Test nach Inas Erwachen und setzt Leonie nacheinander an die sieben Orte. Er prüft die tatsächlichen Tasten und Mausschaltflächen sowie die freigeschalteten Herzen. `LEONIE_OFFSCREEN=1` rendert die Testkamera direkt in eine Bildtextur bei simulierten 60 Hz. Die Zeitwerte dieses Modus sind keine Leistungsmessung. Nutze für jeden Lauf ein eigenes Testverzeichnis.
+
+Mit `LEONIE_GLIDE_TEST=1` schwebt Leonie einmal auf der Stelle und einmal in einer Kurve durch den Garten. Zusammen mit `LEONIE_SCREENSHOTS=1` entsteht jedes vierte Bild als Aufnahme.
 
 Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
 

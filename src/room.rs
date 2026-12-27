@@ -5,7 +5,13 @@ pub mod outdoors;
 pub mod passage;
 mod toys;
 
-use crate::{movement::*, view::Part};
+use crate::{
+    glide, motes,
+    movement::*,
+    props::Prop,
+    view::Part,
+    world::{Patterns, Scenery},
+};
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use std::{
@@ -19,7 +25,6 @@ const PETAL: u32 = 0xffabc3;
 const BERRY: u32 = 0xa42958;
 const GOLD: u32 = 0xffc24a;
 const INK: u32 = 0x39263a;
-const BLUE: u32 = 0x33518f;
 const MINT: u32 = 0x69d1b3;
 
 pub fn colour(c: u32) -> Color {
@@ -28,29 +33,25 @@ pub fn colour(c: u32) -> Color {
 
 struct Kit<'w, 's, 'a> {
     commands: Commands<'w, 's>,
-    paints: &'a mut Assets<StandardMaterial>,
-    palette: HashMap<u32, Handle<StandardMaterial>>,
-    unlit: HashMap<u32, Handle<StandardMaterial>>,
-    cube: Handle<Mesh>,
+    paints: &'a mut Assets<Scenery>,
+    patterns: &'a Patterns,
+    /// Surface of everything placed next
+    stuff: &'static str,
+    palette: HashMap<(&'static str, u32), Handle<Scenery>>,
+    lights: HashMap<(u32, u32), Handle<Scenery>>,
     petal: Handle<Mesh>,
-    petal_colors: HashMap<u32, Handle<StandardMaterial>>,
     ball: Handle<Mesh>,
-    cone: Handle<Mesh>,
-    disc: Handle<Mesh>,
+    heart: Handle<Mesh>,
+    ring: Handle<Mesh>,
     parent: Option<Entity>,
 }
 impl Kit<'_, '_, '_> {
     fn form(&mut self, mesh: Handle<Mesh>, at: Vec3, size: Vec3, c: u32, rot: Quat) -> Entity {
+        let stuff = if c == INK { "lack" } else { self.stuff };
         let paint = self
             .palette
-            .entry(c)
-            .or_insert_with(|| {
-                self.paints.add(StandardMaterial {
-                    base_color: colour(c),
-                    perceptual_roughness: 0.83,
-                    ..default()
-                })
-            })
+            .entry((stuff, c))
+            .or_insert_with(|| self.paints.add(self.patterns.paint(stuff, colour(c))))
             .clone();
         let mut item = self.commands.spawn((
             Mesh3d(mesh),
@@ -64,17 +65,33 @@ impl Kit<'_, '_, '_> {
         }
         item.id()
     }
-    fn block(&mut self, at: Vec3, size: Vec3, c: u32) -> Entity {
-        self.form(self.cube.clone(), at, size, c, Quat::IDENTITY)
+    /// A model from Blender, placed like a primitive
+    fn prop(&mut self, name: &'static str, t: Transform) -> Entity {
+        let mut item = self.commands.spawn((Prop(name), t, Visibility::Inherited));
+        if let Some(p) = self.parent {
+            item.insert(ChildOf(p));
+        }
+        item.id()
+    }
+    /// A colour that shines by itself. Above 1 it blooms.
+    fn light(&mut self, e: Entity, c: u32, strength: f32) {
+        let paint = self
+            .lights
+            .entry((c, strength.to_bits()))
+            .or_insert_with(|| {
+                self.paints
+                    .add(self.patterns.paint_light(colour(c), strength))
+            })
+            .clone();
+        self.commands
+            .entity(e)
+            .insert((MeshMaterial3d(paint), bevy::light::NotShadowCaster));
     }
     fn oval(&mut self, at: Vec3, size: Vec3, c: u32) -> Entity {
         self.form(self.ball.clone(), at, size, c, Quat::IDENTITY)
     }
     fn round(&mut self, at: Vec3, d: f32, c: u32) -> Entity {
         self.oval(at, Vec3::splat(d), c)
-    }
-    fn roll(&mut self, at: Vec3, size: Vec3, c: u32, a: f32) {
-        self.form(self.ball.clone(), at, size, c, Quat::from_rotation_z(a));
     }
     fn solid(&mut self, at: Vec3, size: Vec3) {
         self.commands.spawn((
@@ -98,40 +115,75 @@ impl Kit<'_, '_, '_> {
     fn mark(&mut self, e: Entity, part: Part) {
         self.commands.entity(e).insert(part);
     }
-    fn heart(&mut self, p: Vec3, s: f32, c: u32) {
-        for side in [-1., 1.] {
-            self.roll(
-                p + Vec3::X * (side * 0.16 * s),
-                Vec3::new(0.52, 0.88, 0.15) * s,
-                c,
-                -side * 0.63,
-            );
-        }
+    /// A plump heart, about `s` wide, that shines from within
+    fn heart(&mut self, p: Vec3, s: f32, c: u32) -> Entity {
+        let before = std::mem::replace(&mut self.stuff, "zauber");
+        let e = self.form(self.heart.clone(), p, Vec3::splat(s), c, Quat::IDENTITY);
+        self.stuff = before;
+        e
     }
-    fn butterfly(&mut self, p: Vec3, s: f32) {
-        for side in [-1., 1.] {
-            for (height, reach, width, col) in
-                [(0.23, 0.42, 0.92, PINK), (-0.15, 0.32, 0.63, 0x8970e5)]
-            {
-                let w = p + Vec3::new(side * reach, height, 0.) * s;
-                let angle = side * height * 2.7;
-                self.roll(w, Vec3::new(width, 0.49, 0.13) * s, col, angle);
-                self.roll(
-                    w + Vec3::Z * 0.05 * s,
-                    Vec3::new(width * 0.72, 0.28, 0.12) * s,
-                    if height > 0. { GOLD } else { MINT },
-                    angle,
-                );
+    fn butterfly(&mut self, name: &'static str, s: f32) {
+        self.prop(name, Transform::from_scale(Vec3::splat(s)));
+    }
+}
+
+/// A cushion with the outline of a heart, one metre wide
+fn plump_heart() -> Mesh {
+    use bevy::{
+        asset::RenderAssetUsages, mesh::Indices, render::render_resource::PrimitiveTopology,
+    };
+    const AROUND: u32 = 36;
+    const RINGS: u32 = 7;
+    let mut points = Vec::new();
+    let mut faces = Vec::new();
+    for side in [1., -1.] {
+        let base = points.len() as u32;
+        points.push([0., 0.02, side * 0.17]);
+        for ring in 1..=RINGS {
+            let u = (ring as f32 / RINGS as f32 * PI / 2.).sin();
+            for i in 0..AROUND {
+                let a = i as f32 / AROUND as f32 * TAU;
+                let y = 13. * a.cos() - 5. * (2. * a).cos() - 2. * (3. * a).cos() - (4. * a).cos();
+                points.push([
+                    0.5 * a.sin().powi(3) * u,
+                    (0.03125 * y + 0.04) * u,
+                    side * 0.17 * (1. - u * u).max(0.).sqrt(),
+                ]);
+                let next = (i + 1) % AROUND;
+                let at = |ring: u32, i: u32| {
+                    base + if ring == 0 {
+                        0
+                    } else {
+                        1 + (ring - 1) * AROUND + i
+                    }
+                };
+                let (a, b) = (at(ring - 1, i), at(ring - 1, next));
+                let (c, d) = (at(ring, i), at(ring, next));
+                let mut add = |x, y, z| {
+                    faces.extend(if side > 0. { [x, z, y] } else { [x, y, z] });
+                };
+                add(a, c, d);
+                if ring > 1 {
+                    add(a, d, b);
+                }
             }
         }
-        self.oval(p + Vec3::Z * 0.12 * s, Vec3::new(0.15, 0.77, 0.15) * s, INK);
     }
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+    .with_inserted_indices(Indices::U32(faces));
+    mesh.compute_smooth_normals();
+    mesh
 }
 
 pub fn build(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut paints: ResMut<Assets<StandardMaterial>>,
+    mut paints: ResMut<Assets<Scenery>>,
+    patterns: Res<Patterns>,
     server: Res<AssetServer>,
 ) {
     commands.insert_resource(ClearColor(colour(0xffd5bd)));
@@ -164,19 +216,22 @@ pub fn build(
     let mut k = Kit {
         commands,
         paints: &mut paints,
+        patterns: &patterns,
+        stuff: "filz",
         palette: default(),
-        unlit: default(),
-        cube: meshes.add(Cuboid::default()),
+        lights: default(),
         petal: meshes.add(outdoors::petal()),
-        petal_colors: default(),
         ball: meshes.add(Sphere::new(0.5).mesh().uv(20, 14)),
-        disc: meshes.add(Cylinder::new(0.5, 1.)),
-        cone: meshes.add(Cone::new(0.5, 1.)),
+        heart: meshes.add(plump_heart()),
+        ring: meshes.add(Torus::new(0.93, 1.)),
         parent: None,
     };
     // The automatic camera looks in from outside. Single-sided panels
     // complete the reverse angle without hiding the room or casting shadows.
     let panel = meshes.add(Rectangle::new(1., 1.));
+    let front = k.group("bedroom.front", Vec3::ZERO);
+    k.commands.entity(front).insert(passage::PartFx::Bedroom);
+    k.stuff = "putz";
     for (y, z, height, paint) in [
         (4.55, 4.55, 9.12, 0xfff6e8),
         (0.78, 4.54, 1.56, 0xffc7d7),
@@ -193,44 +248,31 @@ pub fn build(
         );
         k.commands.entity(wall).insert(bevy::light::NotShadowCaster);
     }
-    // The soft garden props share the fleece grain of Leonie's clothes.
-    let fleece = server.load("zimmer/Fleece.png");
-    for color in [0x318d67, 0xe74476, 0x378fe0, 0xff9637, 0x995036, 0xba693f] {
-        let surface = k.paints.add(StandardMaterial {
-            base_color: colour(color),
-            base_color_texture: Some(fleece.clone()),
-            perceptual_roughness: 0.94,
-            ..default()
-        });
-        k.palette.insert(color, surface);
-    }
+    k.stuff = "filz";
+    k.parent = None;
     k.commands.spawn((
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("garten/Apfelgarten.glb"))),
         Transform::from_xyz(crate::garden::X, 0., 0.),
         passage::PartFx::GardenScenery,
     ));
     outdoors::build(&mut k);
-    passage::build(&mut k, &mut meshes);
+    passage::build(&mut k);
     k.parent = None;
-    k.commands.spawn(WorldAssetRoot(
-        server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb")),
+    k.commands.spawn((
+        WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb"))),
+        passage::PartFx::Bedroom,
     ));
     bedroom(&mut k);
     characters(&mut k);
     for (i, p) in SPARKS.iter().enumerate() {
         let e = k.group("stardust", *p);
         k.mark(e, Part::Spark(i));
-        for n in 0..5 {
-            let a = TAU * n as f32 / 5.;
-            k.form(
-                k.cone.clone(),
-                Vec3::new(-a.sin(), a.cos(), 0.) * 0.15,
-                Vec3::new(0.208, 0.29, 0.14),
-                GOLD,
-                Quat::from_rotation_z(a),
-            );
-        }
-        k.round(Vec3::ZERO, 0.254, GOLD);
+        k.prop("Sternchen", Transform::IDENTITY);
+        k.commands.entity(e).insert(motes::Halo {
+            color: glide::GOLD,
+            size: 0.56,
+            strength: 0.24,
+        });
     }
     for i in 0..3 {
         let e = k.group("hug-heart", Vec3::ZERO);
@@ -244,7 +286,7 @@ pub fn build(
     }
     let e = k.group("bedroom.guide", Vec3::ZERO);
     k.mark(e, Part::Guide);
-    k.butterfly(Vec3::ZERO, 0.51);
+    k.butterfly("FalterRosa", 0.51);
     k.parent = None;
     k.commands.spawn((
         PointLight {
@@ -275,29 +317,6 @@ pub fn build(
 #[derive(Component)]
 pub(crate) struct BedroomLight;
 
-pub(crate) fn garden_sky(
-    mut commands: Commands,
-    surfaces: Query<
-        (
-            Entity,
-            &bevy::gltf::GltfMaterialName,
-            &MeshMaterial3d<StandardMaterial>,
-        ),
-        Added<bevy::gltf::GltfMaterialName>,
-    >,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    for (entity, name, handle) in &surfaces {
-        if name.0 == "Abendhimmel" {
-            commands.entity(entity).insert(bevy::light::NotShadowCaster);
-            if let Some(mut sky) = materials.get_mut(&handle.0) {
-                sky.unlit = true;
-                sky.base_color = Color::linear_rgb(1.58, 1.63, 1.72);
-            }
-        }
-    }
-}
-
 // Only the animated Blender nodes need gameplay components. Their children
 // inherit the transform, including all of the material primitives of a toy.
 pub(crate) fn bind_bedroom(
@@ -316,7 +335,9 @@ pub(crate) fn bind_bedroom(
         };
         let part = match id {
             "Kissen.Wolke" | "Kissen.Muster" => Part::Pillow,
-            "Matratze" => Part::Mattress,
+            "Matratze" | "Bettdecke" => Part::Mattress,
+            "Wandfalter.L" => Part::WallWing(-1.),
+            "Wandfalter.R" => Part::WallWing(1.),
             "Vorhaenge" => Part::Curtains,
             "Zeltdach" | "Eingang.3" | "Eingang.17" => Part::Roof,
             "Holzkatze" => Part::Pushable(CAT, 0.),
@@ -327,7 +348,10 @@ pub(crate) fn bind_bedroom(
             "Klotz.2" => Part::Pushable(2, -0.2),
             "Klotz.3" => Part::Pushable(3, 0.23),
             "Klotz.4" => Part::Pushable(4, 0.8),
-            _ => continue,
+            _ => match id.strip_prefix("Mobile.").and_then(|i| i.parse().ok()) {
+                Some(i) => Part::Mobile(i),
+                None => continue,
+            },
         };
         commands.entity(entity).insert(part);
     }
@@ -369,6 +393,8 @@ fn bedroom(k: &mut Kit) {
             Vec3::new(1.56, 1.52, 0.18),
         );
     }
+    let lights = k.group("bedroom.fairy_lights", Vec3::ZERO);
+    k.commands.entity(lights).insert(passage::PartFx::Bedroom);
     for i in 0..11 {
         let x = (i as f32 - 5.) * 0.38;
         let l = k.round(
@@ -376,18 +402,10 @@ fn bedroom(k: &mut Kit) {
             0.11,
             if i % 2 == 0 { GOLD } else { PETAL },
         );
-        let glow = k.paints.add(StandardMaterial {
-            base_color: colour(WHITE),
-            emissive: if i % 2 == 0 {
-                LinearRgba::new(2., 0.88, 0.19, 1.)
-            } else {
-                LinearRgba::new(1.72, 0.21, 0.48, 1.)
-            },
-            ..default()
-        });
-        k.commands.entity(l).insert(MeshMaterial3d(glow));
+        k.light(l, if i % 2 == 0 { GOLD } else { PETAL }, 2.6);
         k.mark(l, Part::Fairy(i));
     }
+    k.parent = None;
     k.commands.spawn((
         PointLight {
             intensity: 31000.,
@@ -421,7 +439,6 @@ fn bedroom(k: &mut Kit) {
         let p = Vec3::new(a.sin(), 0., a.cos()) * 1.67;
         k.solid(TENT + p, Vec3::new(0.86, 1.92, 0.65));
     }
-    k.group("Schlosskissen", TENT);
     toys::arrange(k);
     k.parent = None;
 }
@@ -438,29 +455,11 @@ fn characters(k: &mut Kit) {
     k.parent = None;
     let moss = k.group("heart.moss", crate::heart::PLACE + vec3(0.97, 0.16, 0.1));
     k.mark(moss, Part::Moss);
-    k.oval(Vec3::ZERO, vec3(1.34, 0.34, 0.82), 0x79b88c);
-    let glow = [
-        LinearRgba::new(4., 1.95, 0.28, 1.),
-        LinearRgba::new(3.2, 0.49, 1.08, 1.),
-    ]
-    .map(|emissive| {
-        k.paints.add(StandardMaterial {
-            base_color: colour(WHITE),
-            emissive,
-            ..default()
-        })
-    });
+    k.prop("Mooskissen", Transform::IDENTITY);
     k.parent = None;
     for i in 0..48 {
-        let light = k
-            .commands
-            .spawn((
-                Mesh3d(k.ball.clone()),
-                MeshMaterial3d(glow[usize::from(i % 3 != 0)].clone()),
-                Transform::IDENTITY,
-                Visibility::Hidden,
-            ))
-            .id();
+        let light = k.round(Vec3::ZERO, 1., WHITE);
+        k.light(light, if i % 3 == 0 { GOLD } else { PINK }, 4.);
         k.mark(light, Part::Glint(i));
     }
 }

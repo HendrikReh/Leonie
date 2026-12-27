@@ -36,6 +36,7 @@ def write_glbs(objects, stage, assets):
             use_selection=True,
             export_format="GLB",
             export_extras=True,
+            export_vertex_color="ACTIVE",
             export_yup=True,
             export_animations=True,
             export_animation_mode="NLA_TRACKS",

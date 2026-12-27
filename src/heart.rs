@@ -42,6 +42,11 @@ impl Journey {
     pub fn awake(&self) -> bool {
         self.friends.awake
     }
+    /// Leonie gets her witch hat with Ina's first hug and takes it off in the den.
+    /// The hat lets her glide: without it she falls like anybody else.
+    pub fn wears_hat(&self) -> bool {
+        self.awake() && !self.crawling()
+    }
     pub fn scene_line(&self) -> Option<Line> {
         let age = self.scene()?;
         CUES.iter()

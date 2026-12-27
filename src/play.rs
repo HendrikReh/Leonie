@@ -51,6 +51,24 @@ impl Toy {
         }
     }
 
+    /// Node in art/freunde/build.py. Ina has a file of her own.
+    pub fn model(self) -> &'static str {
+        match self {
+            Self::Ina => "Ina",
+            Self::Bird => "Bird",
+            Self::Bunny => "Bunny",
+            Self::Doll => "Doll",
+            Self::Cap => "Cap",
+            Self::Panda => "Panda",
+            Self::Bear => "Bear",
+            Self::GreyBunny => "GreyBunny",
+            Self::Cub => "Cub",
+            Self::Orange => "Orange",
+            Self::Chick => "Chick",
+            Self::Cat => "Cat",
+        }
+    }
+
     // Most toy meshes have their pivot at their feet. Ina's is at her scarf.
     pub fn centre(self) -> f32 {
         match self {

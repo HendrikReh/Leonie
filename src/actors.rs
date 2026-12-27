@@ -2,6 +2,7 @@
 //! animation sample changes when the story takes over from the controller.
 use crate::{
     Journey,
+    glide::Flight,
     movement::{Goal, Interaction},
     play::Toy,
     view::Part,
@@ -10,7 +11,7 @@ use crate::{
 use bevy::{
     animation::AnimatedBy,
     app::AnimationSystems,
-    gltf::{GltfExtras, GltfMaterialName},
+    gltf::{Gltf, GltfExtras},
     prelude::*,
 };
 use std::collections::HashMap;
@@ -19,7 +20,7 @@ pub struct Actors;
 impl Plugin for Actors {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn)
-            .add_systems(Update, (bind, animate).chain())
+            .add_systems(Update, (enter, bind, animate).chain())
             .add_systems(PostUpdate, follow_light.before(TransformSystems::Propagate))
             .add_systems(
                 PostUpdate,
@@ -31,7 +32,7 @@ impl Plugin for Actors {
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
-enum Actor {
+pub(crate) enum Actor {
     Leonie,
     Ina,
 }
@@ -49,8 +50,15 @@ impl Actor {
         }
     }
 }
+/// Both files stay loaded as a whole. Asking the server for a single scene or
+/// clip reads the entire file again and respawns the figure when it arrives.
 #[derive(Component)]
-struct Rig(Actor, HashMap<String, AnimationNodeIndex>);
+struct Model {
+    body: Handle<Gltf>,
+    story: Handle<Gltf>,
+}
+#[derive(Component)]
+pub(crate) struct Rig(pub(crate) Actor, HashMap<String, AnimationNodeIndex>);
 #[derive(Component)]
 struct Wardrobe(String);
 
@@ -59,7 +67,7 @@ fn spawn(mut commands: Commands, server: Res<AssetServer>, parts: Query<(Entity,
     // short so the distant scenery retains its own lighting.
     for (offset, intensity, rgb) in [
         (vec3(-1.3, 1.05, -1.05), 62000., 0xffca8c),
-        (vec3(0.86, 0.46, 1.1), 29000., 0xffe6da),
+        (vec3(0.62, 0.22, 1.25), 46000., 0xffe6da),
     ] {
         commands.spawn((
             PortraitLight(offset, intensity),
@@ -80,9 +88,32 @@ fn spawn(mut commands: Commands, server: Res<AssetServer>, parts: Query<(Entity,
         };
         commands.spawn((
             actor,
+            Model {
+                body: server.load(actor.file()),
+                story: server.load(actor.story()),
+            },
             ChildOf(entity),
-            WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(actor.file()))),
+            Transform::default(),
+            Visibility::default(),
         ));
+    }
+}
+
+fn enter(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    files: Res<Assets<Gltf>>,
+    waiting: Query<(Entity, &Model), Without<WorldAssetRoot>>,
+) {
+    for (entity, model) in &waiting {
+        if server.is_loaded_with_dependencies(&model.body)
+            && server.is_loaded_with_dependencies(&model.story)
+            && let Some(file) = files.get(&model.body)
+        {
+            commands
+                .entity(entity)
+                .insert(WorldAssetRoot(file.scenes[0].clone()));
+        }
     }
 }
 
@@ -111,16 +142,11 @@ fn follow_light(
 
 fn bind(
     mut commands: Commands,
-    server: Res<AssetServer>,
+    files: Res<Assets<Gltf>>,
+    models: Query<(&Actor, &Model)>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     extras: Query<(Entity, &GltfExtras), Added<GltfExtras>>,
-    materials: Query<(Entity, &GltfMaterialName), Added<GltfMaterialName>>,
 ) {
-    for (entity, material) in &materials {
-        if material.0 == "Herzstein" {
-            commands.entity(entity).insert(Wardrobe("gem".into()));
-        }
-    }
     for (entity, extra) in &extras {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&extra.value) else {
             continue;
@@ -135,11 +161,17 @@ fn bind(
             _ => continue,
         };
         let names = clip_names(actor);
-        let clips = (0..names.len())
-            .map(|i| server.load(GltfAssetLabel::Animation(i).from_asset(actor.file())))
-            .chain(std::iter::once(
-                server.load(GltfAssetLabel::Animation(0).from_asset(actor.story())),
-            ));
+        let Some((body, story)) = models
+            .iter()
+            .find(|(a, _)| **a == actor)
+            .and_then(|(_, m)| files.get(&m.body).zip(files.get(&m.story)))
+        else {
+            continue;
+        };
+        let clips = body.animations[..names.len()]
+            .iter()
+            .chain(&story.animations[..1])
+            .cloned();
         let (graph, nodes) = AnimationGraph::from_clips(clips);
         let tracks = names
             .iter()
@@ -240,12 +272,11 @@ fn animate(
         }
         player.play(node).pause().set_seek_time(s);
     }
-    let witch = g.awake() && !g.crawling();
+    let witch = g.wears_hat();
     for (id, mut vis) in &mut outfits {
         let show = match id.0.as_str() {
             "leonie.witch" => witch,
             "leonie.bow" => !witch && !g.crawling(),
-            "gem" => g.awake() || g.scene().is_some_and(|t| t >= 890),
             _ => !witch,
         };
         *vis = if show {
@@ -269,10 +300,12 @@ fn animate(
 // the authored pose and before Bevy computes the final skinning matrices.
 fn adjust(
     g: Res<Journey>,
+    flight: Res<Flight>,
     rigs: Query<&Rig>,
     mut joints: Query<(&Name, &AnimatedBy, &mut Transform)>,
 ) {
     if paired(&g).is_some() {
+        face(&rigs, &mut joints);
         return;
     }
     let climb = matches!(g.riding(), Some(Interaction::Up | Interaction::Down));
@@ -307,6 +340,52 @@ fn adjust(
         };
         bone.rotation = Quat::from_rotation_x(angle);
     }
+    if flight.on > 0. {
+        for (name, by, mut bone) in &mut joints {
+            let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
+            if rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie)
+                && let Some(pose) = flight.pose(joint, side)
+            {
+                bone.rotation = bone.rotation.slerp(pose, flight.on);
+            }
+        }
+    }
+}
+
+/// The shared story clips only know the old signals: the height of each eye and
+/// of the mouth. Real eyelids and the jaw follow them here.
+fn face(rigs: &Query<&Rig>, joints: &mut Query<(&Name, &AnimatedBy, &mut Transform)>) {
+    let leonie = |by: &AnimatedBy| rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie);
+    let mut lids = [0.; 2];
+    let mut jaw = 0.;
+    for (name, by, bone) in &*joints {
+        if leonie(by) {
+            match name.as_str() {
+                "Eye.L" => lids[0] = lid(bone.scale.y),
+                "Eye.R" => lids[1] = lid(bone.scale.y),
+                "Mouth" => jaw = bone.scale.y.clamp(0., 1.2) * 0.15,
+                _ => {}
+            }
+        }
+    }
+    for (name, by, mut bone) in joints {
+        let angle = match name.as_str() {
+            "Cover.L" => lids[0],
+            "Cover.R" => lids[1],
+            "Jaw" => jaw,
+            // The paired clips move the cloth and the braids as one piece.
+            "CapeMid" | "CapeHem" | "BraidTip.L" | "BraidTip.R" => 0.,
+            _ => continue,
+        };
+        if leonie(by) {
+            bone.rotation = Quat::from_rotation_x(angle);
+        }
+    }
+}
+
+/// Angle that covers the eyeball. The same value is in art/leonie/model.py.
+fn lid(open: f32) -> f32 {
+    ((1. - open) * 0.70).clamp(0., 0.64)
 }
 
 fn clip_names(actor: Actor) -> &'static [&'static str] {

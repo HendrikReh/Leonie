@@ -3,7 +3,9 @@ use super::*;
 use crate::{
     enchantment::{Wonder::*, *},
     garden::*,
+    glide,
     heart::ease,
+    motes::{Halo, Soap},
 };
 
 #[derive(Component)]
@@ -26,53 +28,20 @@ fn group(k: &mut Kit, at: Vec3, effect: Effect) {
     let e = k.group("garden.magic", at);
     k.commands.entity(e).insert(effect);
 }
-fn glow(k: &mut Kit, e: Entity, colour_hex: u32) {
-    let light = k.paints.add(StandardMaterial {
-        base_color: colour(colour_hex),
-        unlit: true,
-        ..default()
-    });
-    k.commands.entity(e).insert(MeshMaterial3d(light));
-}
-
 pub(super) fn hat(k: &mut Kit, side: f32) {
     let rabbit = k.parent.unwrap();
     group(k, Vec3::Y * 0.75, Effect::Hat);
     k.commands.entity(k.parent.unwrap()).insert(ChildOf(rabbit));
-    let c = if side > 0. { 0x8364ef } else { PINK };
-    k.oval(Vec3::ZERO, vec3(0.82, 0.09, 0.67), c);
-    k.form(
-        k.disc.clone(),
-        Vec3::Y * 0.14,
-        vec3(0.48, 0.28, 0.5),
-        c,
-        Quat::IDENTITY,
+    k.prop(
+        if side > 0. { "Hut.Lila" } else { "Hut.Pink" },
+        Transform::from_xyz(0., -0.05, 0.02).with_rotation(Quat::from_rotation_x(-0.10)),
     );
-    k.form(
-        k.disc.clone(),
-        Vec3::Y * 0.08,
-        vec3(0.5, 0.075, 0.51),
-        GOLD,
-        Quat::IDENTITY,
-    );
-    k.heart(vec3(-0.07, 0.1, 0.25), 0.17, WHITE);
     k.parent = Some(rabbit);
 }
 
 pub(super) fn build(k: &mut Kit) {
     group(k, FLOWER, Effect::Flower);
-    k.oval(Vec3::Y * 0.16, vec3(0.19, 0.36, 0.19), MINT);
-    for i in 0..9 {
-        let a = i as f32 * TAU / 9.;
-        k.form(
-            k.ball.clone(),
-            vec3(a.sin() * 0.32, 0.28, a.cos() * 0.32),
-            vec3(0.29, 0.16, 0.59),
-            if i % 2 == 0 { PINK } else { PETAL },
-            Quat::from_rotation_y(a) * Quat::from_rotation_x(-0.3),
-        );
-    }
-    k.oval(Vec3::Y * 0.28, vec3(0.53, 0.23, 0.53), GOLD);
+    k.prop("Sprungblume", Transform::IDENTITY);
     for (i, p) in BUDS.into_iter().enumerate() {
         group(k, p + Vec3::Z * 0.24, Effect::Face(i));
         for s in [-1., 1.] {
@@ -80,45 +49,19 @@ pub(super) fn build(k: &mut Kit) {
         }
         k.oval(vec3(0., -0.042, 0.), vec3(0.086, 0.1, 0.035), BERRY);
     }
-    let glass = k.paints.add(StandardMaterial {
-        base_color: Color::srgba(0.56, 0.93, 1., 0.38),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.09,
-        ..default()
-    });
     for i in 0..13 {
         group(k, POND, Effect::Bubble(i));
-        let sphere = k.round(Vec3::ZERO, 1., 0x99ccff);
-        k.commands
-            .entity(sphere)
-            .insert((MeshMaterial3d(glass.clone()), bevy::light::NotShadowCaster));
-        let shine = k.oval(vec3(-0.21, 0.31, 0.32), vec3(0.21, 0.11, 0.08), WHITE);
-        glow(k, shine, WHITE);
-        k.round(vec3(-0.34, 0.16, 0.33), 0.085, WHITE);
-        k.heart(
-            vec3(0., 0., 0.22),
-            0.38,
-            if i % 2 == 0 { PETAL } else { GOLD },
-        );
+        k.commands.entity(k.parent.unwrap()).insert(Soap(0.5));
+        k.heart(Vec3::ZERO, 0.38, if i % 2 == 0 { PETAL } else { GOLD });
     }
     group(k, DOOR, Effect::Hatch);
-    for (z, d, c) in [(0., 0.81, GOLD), (0.04, 0.67, 0x563460), (0.08, 0.53, INK)] {
-        k.oval(vec3(0., 0.29, z), vec3(d, d, 0.12), c);
-    }
+    k.prop("Luke", Transform::from_xyz(0., 0.29, 0.));
     for side in [-1., 1.] {
         group(k, DOOR + vec3(side * 0.97, 1., 0.), Effect::Sign(side));
-        k.heart(Vec3::ZERO, 0.43, GOLD);
-        k.heart(Vec3::Z * 0.043, 0.33, PINK);
-        for n in 0..9 {
-            let a = n as f32 * TAU / 9.;
-            k.round(vec3(a.cos(), a.sin(), 0.) * 0.38, 0.07, WHITE);
-        }
+        k.prop("Flügelherz", Transform::from_scale(Vec3::splat(1.35)));
     }
     group(k, PICNIC, Effect::Tea);
-    k.heart(Vec3::ZERO, 0.47, PINK);
-    for side in [-1., 1.] {
-        k.heart(vec3(side * 0.38, 0.18, 0.), 0.22, WHITE);
-    }
+    k.prop("Flügelherz", Transform::from_scale(Vec3::splat(1.45)));
     for (i, w) in ALL.into_iter().enumerate() {
         let x = (i as f32 - 3.) * 0.52;
         group(
@@ -126,48 +69,64 @@ pub(super) fn build(k: &mut Kit) {
             TREE + vec3(x, 1.69 + x * x * 0.16, 1.39),
             Effect::Crown(w),
         );
-        let jewel = k.round(Vec3::ZERO, 0.45, 0x712e51);
-        glow(k, jewel, 0xffcb58);
-        k.heart(
-            Vec3::Z * 0.22,
-            0.32,
+        let jewel = k.form(
+            k.ring.clone(),
+            Vec3::ZERO,
+            vec3(0.235, 0.30, 0.235),
+            GOLD,
+            Quat::from_rotation_x(PI / 2.),
+        );
+        k.light(jewel, 0xffcb58, 1.6);
+        let heart = k.heart(
+            Vec3::Z * 0.02,
+            0.36,
             if i % 2 == 0 { PINK } else { 0x4abef6 },
         );
-        k.round(vec3(-0.07, 0.047, 0.26), 0.055, WHITE);
+        k.commands.entity(heart).insert(Halo {
+            color: if i % 2 == 0 {
+                glide::ROSE
+            } else {
+                vec3(0.35, 0.72, 1.)
+            },
+            size: 0.85,
+            strength: 0.42,
+        });
         group(k, w.point(), Effect::Beacon(w));
-        k.heart(Vec3::ZERO, 0.34, GOLD);
-        k.heart(Vec3::Z * 0.035, 0.25, PINK);
-        for side in [-1., 1.] {
-            k.roll(
-                vec3(side * 0.21, 0.06, 0.),
-                vec3(0.18, 0.09, 0.07),
-                WHITE,
-                side * 0.55,
-            );
-        }
+        let sign = k.prop("Flügelherz", Transform::IDENTITY);
+        k.commands.entity(sign).insert(Halo {
+            color: glide::GOLD,
+            size: 0.62,
+            strength: 0.38,
+        });
     }
     group(k, Vec3::ZERO, Effect::Aim);
     for i in 0..12 {
         let a = i as f32 * TAU / 12.;
         let e = k.round(vec3(a.cos(), 0., a.sin()) * 0.74, 0.086, GOLD);
-        glow(k, e, if i % 2 == 0 { 0xffe691 } else { 0xff9bdb });
+        k.light(e, if i % 2 == 0 { 0xffe691 } else { 0xff9bdb }, 2.2);
+        k.commands.entity(e).insert(Halo {
+            color: if i % 2 == 0 { glide::GOLD } else { glide::ROSE },
+            size: 0.26,
+            strength: 0.6,
+        });
     }
     for (i, p) in CAPS.into_iter().enumerate() {
         group(k, p, Effect::Spring(i));
         for n in 0..3 {
-            for side in [-1., 1.] {
-                k.roll(
-                    vec3(side * 0.065, n as f32 * 0.16, 0.),
-                    vec3(0.18, 0.06, 0.05),
-                    WHITE,
-                    -side * 0.55,
-                );
-            }
+            let r = 0.34 - 0.08 * n as f32;
+            let hoop = k.form(
+                k.ring.clone(),
+                Vec3::Y * (n as f32 * 0.17),
+                vec3(r, 0.22, r),
+                WHITE,
+                Quat::IDENTITY,
+            );
+            k.light(hoop, [0xff9cc4, 0x9fd4ff, 0xffd08a][i], 1.9);
         }
     }
     for i in 0..14 {
         group(k, Vec3::ZERO, Effect::Landing(i));
-        k.round(Vec3::ZERO, 0.14, if i % 2 == 0 { WHITE } else { GOLD });
+        k.prop("Sternchen", Transform::from_scale(Vec3::splat(0.38)));
         group(k, Vec3::ZERO, Effect::Spark(i));
         k.heart(Vec3::ZERO, 0.18, [PETAL, PINK, 0x67dbff, GOLD][i % 4]);
     }

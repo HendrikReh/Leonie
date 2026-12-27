@@ -72,6 +72,13 @@ def check(doc, name):
                 "Braid.L",
                 "Braid.R",
                 "Cape",
+                "CapeMid",
+                "CapeHem",
+                "BraidTip.L",
+                "BraidTip.R",
+                "Jaw",
+                "Cover.L",
+                "Cover.R",
                 "HatTip",
             }
             <= joints

@@ -505,7 +505,7 @@ impl Journey {
         }
         if self.magic.slamming {
             self.velocity.y = -11.;
-        } else if self.awake() && self.heart.glide && !self.grounded {
+        } else if self.wears_hat() && self.heart.glide && !self.grounded {
             if self.velocity.y < -0.5 && self.enchanted() && self.nearby(garden::POND, 2.4) {
                 self.discover(Wonder::Bubbles);
             }
@@ -939,7 +939,7 @@ mod tests {
     }
 
     #[test]
-    fn one_air_jump_per_landing_and_glide_only_after_awakening() {
+    fn one_air_jump_per_landing_and_glide_only_with_the_witch_hat() {
         for awake in [false, true] {
             let mut j = Journey::checkpoint(awake);
             let step = |j: &mut Journey, press: bool| {
@@ -976,7 +976,8 @@ mod tests {
                         break;
                     }
                 }
-                assert_eq!(fastest > -1.7, awake);
+                assert_eq!(j.wears_hat(), awake);
+                assert_eq!(fastest > -1.7, j.wears_hat());
                 assert!(j.grounded && !j.heart.air_used);
             }
         }

@@ -1,0 +1,587 @@
+//! Light in the air: pollen, fireflies, petals, halos, the swirl in the gate and
+//! the stars that rush past in the tunnel. Every mote is a function of its number
+//! and the clock of the game, so nothing has to be stored and a pause holds all.
+use crate::{
+    glide::{GOLD, LILAC, Light, MINT, PEARL, ROSE, Shape, Sheet, Shimmer, noise},
+    heart::ease,
+    lumies::Lumie,
+    movement::*,
+    portal::{self, ARCH, DUST, FLY, star},
+    sky::Place,
+    view::Presenting,
+};
+use bevy::{
+    camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*,
+    transform::TransformSystems,
+};
+use std::f32::consts::{PI, TAU};
+
+pub struct Motes;
+impl Plugin for Motes {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PostStartup, spawn).add_systems(
+            PostUpdate,
+            drift.after(Presenting).before(TransformSystems::Propagate),
+        );
+    }
+}
+
+/// Something that shines in the dark, set beside its model
+#[derive(Component, Clone, Copy)]
+pub struct Halo {
+    pub color: Vec3,
+    pub size: f32,
+    pub strength: f32,
+}
+
+/// A soap bubble of this radius
+#[derive(Component, Clone, Copy)]
+pub struct Soap(pub f32);
+
+#[derive(Component)]
+struct Air;
+
+fn spawn(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut lights: ResMut<Assets<Light>>,
+) {
+    let light = lights.add(Light {
+        base: StandardMaterial {
+            unlit: true,
+            cull_mode: None,
+            alpha_mode: AlphaMode::Premultiplied,
+            ..default()
+        },
+        extension: Shimmer::default(),
+    });
+    commands.spawn((
+        Air,
+        Mesh3d(meshes.add(Sheet::default().mesh())),
+        MeshMaterial3d(light),
+        Visibility::Hidden,
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
+}
+
+/// Quads turned towards the camera, relative to `origin`
+struct Painter {
+    sheet: Sheet,
+    origin: Vec3,
+    right: Vec3,
+    up: Vec3,
+    eye: Vec3,
+    now: f32,
+}
+impl Painter {
+    fn spot(&mut self, shape: Shape, at: Vec3, size: f32, angle: f32, color: Vec3, alpha: f32) {
+        if alpha < 0.004 || size < 0.001 {
+            return;
+        }
+        let (s, c) = angle.sin_cos();
+        self.sheet.quad(
+            shape,
+            at - self.origin,
+            (self.right * c + self.up * s) * size,
+            (self.up * c - self.right * s) * size,
+            color.extend(alpha),
+        );
+    }
+    fn halo(&mut self, at: Vec3, size: f32, color: Vec3, alpha: f32) {
+        // Closer to the eye, so neither the model nor the floor cuts the glow.
+        // Large ones stay behind the figures that stand in front of them.
+        let near = if size < 1. { 0.95 } else { 0.16 };
+        let to = self.eye - at;
+        let (at, size) = if to.length() > 2. * size {
+            let share = near * size / to.length();
+            (at + to * share, size * (1. - share))
+        } else {
+            (at, size)
+        };
+        self.spot(Shape::Aura, at, size, 0., color, alpha);
+    }
+    /// A long light along the direction it travels
+    fn streak(&mut self, at: Vec3, along: Vec3, width: f32, color: Vec3, alpha: f32) {
+        let side = along.cross(self.eye - at).normalize_or_zero() * width;
+        self.sheet.quad(
+            Shape::Dot,
+            at - self.origin,
+            along,
+            side,
+            color.extend(alpha),
+        );
+    }
+    /// `count` motes in a box that wraps around `center`
+    fn field(&mut self, seed: u32, count: u32, center: Vec3, half: Vec3, wind: Vec3) -> Vec<Mote> {
+        (0..count)
+            .map(|i| {
+                let h = |k: u32| noise(seed.wrapping_add(i).wrapping_mul(13).wrapping_add(k));
+                let speed = 0.6 + 0.8 * h(3);
+                let wave = Vec3::new(
+                    (self.now * (0.5 + 0.6 * h(4)) + h(5) * TAU).sin(),
+                    (self.now * (0.4 + 0.5 * h(6)) + h(7) * TAU).sin() * 0.6,
+                    (self.now * (0.5 + 0.5 * h(8)) + h(9) * TAU).cos(),
+                ) * 0.35;
+                let from = center - half;
+                let free = Vec3::new(h(0), h(1), h(2)) * 2. * half + wind * speed * self.now;
+                let p = (free - from).rem_euclid(2. * half) + from;
+                let edge = ((p - center).abs() / half).max_element();
+                Mote {
+                    at: p + wave,
+                    seed: h(10),
+                    second: h(11),
+                    fade: ((1. - edge) * 5.).clamp(0., 1.),
+                }
+            })
+            .collect()
+    }
+}
+struct Mote {
+    at: Vec3,
+    seed: f32,
+    second: f32,
+    fade: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drift(
+    game: Res<Journey>,
+    fixed: Res<Time<Fixed>>,
+    camera: Single<&Transform, (With<Camera3d>, Without<Air>)>,
+    mut sheet: Single<(&Mesh3d, &mut Transform, &mut Visibility), With<Air>>,
+    halos: Query<(&Halo, &GlobalTransform, &InheritedVisibility)>,
+    soap: Query<(&Soap, &GlobalTransform, &InheritedVisibility)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let place = Place::of(&game);
+    let origin = game.feet;
+    let mut p = Painter {
+        sheet: Sheet::default(),
+        origin,
+        right: *camera.right(),
+        up: *camera.up(),
+        eye: camera.translation,
+        now: (game.tick as f32 + fixed.overstep_fraction()) * 0.01,
+    };
+    for (halo, at, visible) in &halos {
+        if visible.get() {
+            let at = at.translation();
+            let beat = 1. + 0.10 * (p.now * 2.3 + at.x * 3. + at.y).sin();
+            p.halo(at, halo.size * beat, halo.color, halo.strength);
+        }
+    }
+    for (bubble, at, visible) in &soap {
+        if visible.get() {
+            let t = at.compute_transform();
+            let p0 = t.translation;
+            // Bubbles wobble and slowly turn their colours.
+            let wave = 0.025 * (p.now * 3.1 + p0.x * 4.).sin();
+            let r = t.scale.x * bubble.0;
+            let color = vec3(p.now * 0.12 + p0.x * 0.7 + bubble.0, 0., 0.);
+            let (right, up) = (p.right * r * (1. + wave), p.up * r * (1. - wave));
+            p.sheet
+                .quad(Shape::Soap, p0 - p.origin, right, up, color.extend(1.));
+        }
+    }
+    match place {
+        Place::Room => room(&mut p, &game),
+        Place::Garden => garden(&mut p, &game),
+        Place::Tunnel => tunnel(&mut p, &game),
+        Place::Island => island(&mut p, &game),
+    }
+    let (handle, t, visible) = &mut *sheet;
+    let empty = p.sheet.is_empty();
+    visible.set_if_neq(if empty {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    });
+    t.translation = origin;
+    if !empty && let Some(mut mesh) = meshes.get_mut(&handle.0) {
+        *mesh = p.sheet.mesh();
+    }
+}
+
+fn room(p: &mut Painter, game: &Journey) {
+    let warm = vec3(1.0, 0.86, 0.62);
+    // The sun falls through both wings of the garden door.
+    let fall = vec3(0.75, -3.9, 2.75);
+    for (i, x) in [-0.87, -0.12, 0.82, 1.57].into_iter().enumerate() {
+        for (k, y) in [2.15, 4.0].into_iter().enumerate() {
+            let shift = 0.03 * (p.now * 0.31 + i as f32 * 1.7 + k as f32).sin();
+            let far = y / -fall.y;
+            let at = vec3(x + fall.x * far, 0.013, -4.3 + fall.z * far);
+            let cloud = 0.85 + 0.15 * (p.now * 0.23 + i as f32 * 0.4).sin();
+            p.sheet.quad(
+                Shape::Pane,
+                at + vec3(shift, 0., 0.) - p.origin,
+                Vec3::X * 0.36,
+                vec3(0.12, 0., -0.56),
+                (warm * 0.34 * cloud).extend(1.),
+            );
+        }
+        for k in 0..2 {
+            let slow = p.now * (0.17 + 0.05 * k as f32) + i as f32 * 2.1 + k as f32 * 3.;
+            let at = vec3(x + 0.22 * slow.sin(), 4.35, -4.15) + fall * 0.5;
+            p.sheet.quad(
+                Shape::Beam,
+                at - p.origin,
+                Vec3::X * (0.34 + 0.12 * slow.cos()),
+                fall * -0.5,
+                (warm * (0.12 + 0.05 * (slow * 1.3).sin())).extend(1.),
+            );
+        }
+    }
+    // Small lights in the den and the heart of the teddy lamp
+    for i in 0..11 {
+        let x = (i as f32 - 5.) * 0.38;
+        let beat = 0.75 + 0.25 * (p.now * 1.9 - i as f32 * 0.8).sin();
+        let at = vec3(DEN + x, 1.04 + 0.09 * x * x, -4.15);
+        p.halo(at, 0.20, if i % 2 == 0 { GOLD } else { ROSE }, 0.42 * beat);
+    }
+    let breath = 0.5 + 0.5 * (p.now * 1.2).sin();
+    p.spot(
+        Shape::Aura,
+        vec3(2.93, 3.9, -4.15),
+        0.95,
+        0.,
+        ROSE,
+        0.20 + 0.10 * breath,
+    );
+    // Dust dances in the light.
+    for m in p.field(
+        3,
+        90,
+        vec3(0.6, 2.5, -1.2),
+        vec3(4.4, 2.3, 3.0),
+        vec3(0.03, -0.035, 0.02),
+    ) {
+        let glint = 0.35 + 0.65 * (p.now * (0.7 + m.seed) + m.second * TAU).sin().max(0.);
+        p.spot(
+            Shape::Dot,
+            m.at,
+            0.014 + 0.012 * m.seed,
+            0.,
+            warm,
+            0.55 * glint * m.fade,
+        );
+    }
+    if game.awake() {
+        for m in p.field(
+            5,
+            16,
+            vec3(0., 2.0, -0.5),
+            vec3(5., 1.8, 3.),
+            vec3(0.05, 0.04, 0.),
+        ) {
+            let on = (p.now * (0.9 + m.seed) + m.second * TAU)
+                .sin()
+                .max(0.)
+                .powi(3);
+            p.spot(Shape::Star, m.at, 0.05, m.seed, GOLD, on * m.fade);
+        }
+    }
+}
+
+fn petals(p: &mut Painter, seed: u32, count: u32, center: Vec3, half: Vec3, share: f32) {
+    for m in p.field(seed, count, center, half, vec3(0.22, -0.34, 0.12)) {
+        let turn = p.now * (0.8 + m.seed) + m.second * TAU;
+        let color = [
+            vec3(1.0, 0.42, 0.62),
+            vec3(1.0, 0.72, 0.80),
+            vec3(0.74, 0.56, 1.0),
+        ][(m.second * 2.99) as usize];
+        // Petals tumble: their width narrows as they turn.
+        let size = 0.050 + 0.028 * m.seed;
+        let (x, y) = (
+            turn.cos() * size,
+            size * (0.55 + 0.45 * (turn * 0.7).sin().abs()),
+        );
+        let lean = Quat::from_axis_angle(p.right.cross(p.up), turn * 0.5);
+        if m.seed <= share {
+            p.sheet.quad(
+                Shape::Petal,
+                m.at - p.origin,
+                lean * p.right * x,
+                lean * p.up * y,
+                color.extend(m.fade),
+            );
+        }
+    }
+}
+
+fn fireflies(p: &mut Painter, seed: u32, count: u32, center: Vec3, half: Vec3, hues: [Vec3; 3]) {
+    for m in p.field(seed, count, center, half, vec3(0.05, 0.02, 0.03)) {
+        let on = (p.now * (0.8 + 1.2 * m.seed) + m.second * TAU)
+            .sin()
+            .max(0.)
+            .powf(1.5);
+        let hue = hues[(m.second * 2.99) as usize];
+        p.spot(Shape::Aura, m.at, 0.17, 0., hue, 0.42 * on * m.fade);
+        p.spot(
+            Shape::Dot,
+            m.at,
+            0.040 + 0.018 * m.seed,
+            0.,
+            hue,
+            on * m.fade,
+        );
+    }
+}
+
+fn garden(p: &mut Painter, game: &Journey) {
+    let feet = game.feet;
+    let area = feet + vec3(0., 1.5, -1.);
+    for m in p.field(11, 110, area, vec3(8., 2.1, 6.5), vec3(0.24, 0.02, 0.10)) {
+        let glint = 0.45 + 0.55 * (p.now * (0.8 + m.seed) + m.second * TAU).sin();
+        p.spot(
+            Shape::Dot,
+            m.at,
+            0.018 + 0.016 * m.seed,
+            0.,
+            vec3(1.25, 1.0, 0.58),
+            0.55 * glint * m.fade,
+        );
+    }
+    let tree = crate::garden::TREE;
+    petals(
+        p,
+        21,
+        46,
+        tree + vec3(0., 2.4, 1.6),
+        vec3(5.2, 2.6, 3.4),
+        if game.awake() { 1. } else { 0.4 },
+    );
+    if game.awake() {
+        fireflies(p, 31, 42, area, vec3(7., 1.6, 5.5), [GOLD, ROSE, MINT]);
+        for m in p.field(
+            41,
+            30,
+            area + Vec3::Y * 0.4,
+            vec3(7., 2., 5.5),
+            Vec3::Y * 0.06,
+        ) {
+            let on = (p.now * (1.2 + m.seed) + m.second * TAU)
+                .sin()
+                .max(0.)
+                .powi(6);
+            p.spot(
+                Shape::Star,
+                m.at,
+                0.11 + 0.07 * m.seed,
+                m.seed,
+                PEARL,
+                on * m.fade,
+            );
+        }
+    }
+    let gate = game.arch_open();
+    if gate > 0. {
+        let lift = game
+            .travel_time()
+            .map_or(0., |t| ease(t as f32, 150., 360.));
+        let r = 1.36 * (0.55 + 0.45 * gate) * gate;
+        let center = ARCH + vec3(0., 1.04, 0.02);
+        p.sheet.quad(
+            Shape::Gate,
+            center - p.origin,
+            Vec3::X * r,
+            Vec3::Y * r,
+            vec4(p.now, lift, 1., gate),
+        );
+        p.spot(
+            Shape::Aura,
+            center - Vec3::Z * 0.1,
+            2.7 + 0.5 * lift,
+            0.,
+            LILAC.lerp(ROSE, 0.4),
+            0.34 * gate,
+        );
+        // Sparks spiral into the opening.
+        for i in 0..58u32 {
+            let h = |k: u32| noise(900 + i * 11 + k);
+            let u = (p.now * (0.16 + 0.12 * h(0)) + h(1)).fract();
+            let a = h(2) * TAU + p.now * 0.5 + u * u * 5.;
+            let r = 2.1 * (1. - u).powf(0.8);
+            let at = center + vec3(a.cos() * r, a.sin() * r, 0.75 * (1. - u) * (h(3) - 0.15));
+            let size = (0.05 + 0.06 * h(4)) * (u * PI).sin();
+            let hue = [GOLD, PEARL, LILAC, ROSE, MINT][(h(5) * 4.99) as usize];
+            p.spot(Shape::Star, at, size * gate, a, hue, 1.);
+        }
+    }
+    // The freed Lumies leave a little light behind them.
+    if game.lumies.has(Lumie::Fips) {
+        fireflies(
+            p,
+            51,
+            14,
+            feet + Vec3::Y,
+            vec3(2., 1., 1.6),
+            [GOLD, GOLD, ROSE],
+        );
+    }
+}
+
+fn tunnel(p: &mut Painter, game: &Journey) {
+    let sky = portal::SKY + Vec3::Y * 0.68;
+    for i in 0..190u32 {
+        let h = |k: u32| noise(4000 + i * 11 + k);
+        let speed = 10. + 9. * h(0);
+        let z = (h(1) * 46. + p.now * speed).rem_euclid(46.) - 38.;
+        let a = h(2) * TAU + p.now * 0.12 + z * 0.035;
+        let r = 1.9 + 2.9 * h(3).sqrt();
+        let at = sky + vec3(a.cos() * r, a.sin() * r, z);
+        let near = ((6.0 - z) / 5.).clamp(0., 1.) * ((z + 38.) / 9.).clamp(0., 1.);
+        let hue = [PEARL, LILAC, MINT, ROSE, GOLD][(h(4) * 4.99) as usize];
+        if i % 3 == 0 {
+            let twinkle = 0.6 + 0.4 * (p.now * 6. + h(5) * TAU).sin();
+            p.spot(
+                Shape::Star,
+                at,
+                0.09 + 0.10 * h(6),
+                h(5) * TAU,
+                hue,
+                near * twinkle,
+            );
+        } else {
+            p.streak(
+                at,
+                Vec3::Z * (0.35 + 0.05 * speed),
+                0.022 + 0.018 * h(6),
+                hue,
+                near * 0.85,
+            );
+        }
+    }
+    let elapsed = game.travel_time().unwrap_or(FLY);
+    for i in 0..DUST.len() {
+        let at = star(i, elapsed);
+        if game.passage.dust & (1 << i) != 0 || !(-34. ..2.5).contains(&(at.z - sky.z)) {
+            continue;
+        }
+        let near = ((at.z - sky.z + 34.) / 10.).clamp(0., 1.);
+        p.halo(at, 1.25, GOLD, 0.62 * near);
+        p.spot(
+            Shape::Star,
+            at - Vec3::Z * 0.3,
+            1.15,
+            p.now * 0.4,
+            GOLD,
+            0.55 * near,
+        );
+        for k in 0..12u32 {
+            let u = (p.now * 1.1 + k as f32 / 12.).fract();
+            let b = k as f32 * 2.4 + p.now;
+            let tail = at + vec3(b.cos() * 0.22 * u, b.sin() * 0.22 * u, -0.3 - 3.2 * u);
+            p.spot(
+                Shape::Star,
+                tail,
+                0.15 * (1. - u),
+                b,
+                PEARL.lerp(GOLD, u),
+                near * (1. - u),
+            );
+        }
+    }
+    burst(p, game);
+}
+
+/// Stars fly apart where Leonie caught one.
+fn burst(p: &mut Painter, game: &Journey) {
+    let Some(tick) = game.passage.pickup else {
+        return;
+    };
+    let u = (game.tick - tick) as f32 / 90.;
+    if u >= 1. {
+        return;
+    }
+    let center = game.feet + vec3(0., 0.7, 0.3);
+    p.spot(Shape::Ring, center, 0.4 + 2.2 * u, u, GOLD, (1. - u) * 0.9);
+    p.halo(center, 1.2 + u, GOLD, (1. - u) * 0.8);
+    for i in 0..40u32 {
+        let h = |k: u32| noise(7000 + i * 11 + k);
+        let a = i as f32 * 2.4;
+        let far = (1. - (1. - u).powi(3)) * (0.7 + 1.5 * h(0));
+        let at = center + vec3(a.cos() * far, a.sin() * far - 0.3 * u * u, 0.7 * h(1) * u);
+        let hue = [GOLD, PEARL, ROSE][i as usize % 3];
+        p.spot(
+            Shape::Star,
+            at,
+            0.15 * (1. - u * u),
+            a + u * 3.,
+            hue,
+            1. - u,
+        );
+    }
+}
+
+fn island(p: &mut Painter, game: &Journey) {
+    let center = portal::CENTER;
+    fireflies(
+        p,
+        61,
+        64,
+        center + Vec3::Y * 1.5,
+        vec3(6.6, 1.6, 6.4),
+        [GOLD, ROSE, MINT],
+    );
+    for m in p.field(
+        71,
+        90,
+        center + Vec3::Y * 1.2,
+        vec3(11., 4.6, 10.),
+        vec3(0.06, 0.10, 0.),
+    ) {
+        let on = (p.now * (0.7 + m.seed) + m.second * TAU)
+            .sin()
+            .max(0.)
+            .powi(4);
+        let hue = PEARL.lerp(LILAC, m.second);
+        p.spot(
+            Shape::Star,
+            m.at,
+            0.07 + 0.09 * m.seed,
+            m.seed,
+            hue,
+            on * m.fade * 0.9,
+        );
+    }
+    if game.passage.bloomed {
+        let share = game
+            .passage
+            .first_bloom
+            .map_or(1., |t| ease((game.tick - t) as f32, 40., 260.));
+        petals(
+            p,
+            81,
+            110,
+            portal::TREE + vec3(0., 2.7, 1.6),
+            vec3(6.4, 3.1, 5.2),
+            share,
+        );
+    }
+    // A wave runs up the trunk and opens the crown.
+    if let Some(tick) = game.passage.bloom_tick {
+        let u = (game.tick - tick) as f32 / 210.;
+        if u < 1. {
+            let tree = portal::TREE;
+            for i in 0..90u32 {
+                let h = |k: u32| noise(9000 + i * 11 + k);
+                let v = (u * 1.5 - h(0) * 0.5).clamp(0., 1.);
+                let a = i as f32 * 2.4 + u * 6.;
+                let r = 0.75 + 2.9 * v * v * h(1);
+                let at = tree + vec3(a.cos() * r, 0.2 + 5.2 * v, a.sin() * r * 0.6 + 0.4);
+                let hue = [GOLD, ROSE, PEARL, LILAC][i as usize % 4];
+                p.spot(Shape::Star, at, 0.16 * (v * PI).sin(), a, hue, 1.);
+            }
+            p.halo(
+                tree + Vec3::Y * 3.2,
+                3.4 + 2. * u,
+                ROSE,
+                0.4 * (u * PI).sin(),
+            );
+        }
+    }
+    burst(p, game);
+}

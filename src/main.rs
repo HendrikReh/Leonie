@@ -1,21 +1,27 @@
 mod actors;
 mod controls;
 mod enchantment;
+mod fabric;
 mod garden;
+mod glide;
 mod heart;
 mod jump;
 mod look;
 mod lumies;
+mod motes;
 mod movement;
 mod play;
 #[cfg(feature = "playtest")]
 mod playtest;
 mod portal;
+mod props;
 mod room;
 mod settings;
+mod sky;
 mod ui;
 mod view;
 mod voice;
+mod world;
 
 use avian3d::prelude::PhysicsPlugins;
 use bevy::{prelude::*, window::RawHandleWrapperHolder};
@@ -44,17 +50,23 @@ fn main() {
         movement::Movement,
         view::Presentation,
         actors::Actors,
+        fabric::Fabrics,
+        glide::Gliding,
         ui::Interface,
         voice::Voices,
+        world::Worlds,
+        props::Props,
+        sky::Skies,
+        motes::Motes,
     ))
     .add_systems(Startup, room::build)
     .add_systems(
         Update,
         (
-            room::garden_sky,
             room::outdoors::animate,
             room::enchanted::animate,
             room::passage::animate,
+            room::lumies::doze,
         ),
     );
     #[cfg(feature = "playtest")]
@@ -71,6 +83,13 @@ fn main() {
         app.add_systems(
             PostUpdate,
             playtest::inspect_room.before(TransformSystems::Propagate),
+        );
+    }
+    #[cfg(feature = "playtest")]
+    if std::env::var_os("LEONIE_VIEWS").is_some() {
+        app.add_systems(
+            PostUpdate,
+            playtest::gallery.before(TransformSystems::Propagate),
         );
     }
     // Bevy drops its window references in no fixed order on exit. If the render

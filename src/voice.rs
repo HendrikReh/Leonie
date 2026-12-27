@@ -180,7 +180,7 @@ impl Line {
         {
             return Some(Self::Magic);
         }
-        if game.awake() && !game.grounded && game.riding().is_none() {
+        if game.wears_hat() && !game.grounded && game.riding().is_none() {
             return Some(Self::Fly);
         }
         if let Some(action) = game.interaction() {
