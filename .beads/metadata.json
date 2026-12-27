@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "Leonie",
+  "project_id": "a3b2247b-4a9e-4784-8719-64f2a2c33d09"
+}
