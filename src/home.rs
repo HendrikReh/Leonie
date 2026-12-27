@@ -1,0 +1,304 @@
+//! Floor plan in metres. Looking into the home from the dining table (+X),
+//! the bedroom lies to the left (-Z), the parents' room to the right.
+use crate::{Journey, garden};
+use bevy::prelude::*;
+
+pub const FRONT: f32 = -4.5;
+pub const WEST: f32 = -16.;
+pub const EAST: f32 = -7.6;
+pub const HALL: f32 = 4.5;
+pub const KITCHEN: f32 = 12.5;
+pub const SOFA: Vec2 = vec2(-8.37, 0.62);
+pub const SEAT: f32 = 0.64;
+pub fn over_sofa(p: Vec3) -> bool {
+    let v = (p.xz() - SOFA).abs();
+    v.x <= 0.675 && v.y <= 1.775
+}
+
+// Solid furniture doubles as a placement map for toys. The seat, table and
+// worktop can all be reached with an ordinary jump.
+pub(crate) struct Piece {
+    pub at: Vec2,
+    pub size: Vec2,
+    pub height: f32,
+}
+const fn piece(x: f32, z: f32, w: f32, l: f32, h: f32) -> Piece {
+    Piece {
+        at: vec2(x, z),
+        size: vec2(w, l),
+        height: h,
+    }
+}
+pub(crate) const PIECES: &[Piece] = &[
+    piece(SOFA.x, SOFA.y, 1.35, 3.55, SEAT),
+    piece(-8.14, -2.86, 0.91, 1.84, 0.93),
+    piece(-15.53, 0., 0.78, 3.34, 1.91),
+    piece(-11.14, 0.35, 1.52, 2.1, 0.51),
+    piece(-12.2, 5.64, 3.5, 1.48, 0.93),
+    piece(-12.2, 4.24, 2.94, 0.55, 0.52),
+    piece(-15.57, 6.42, 0.75, 7.26, 2.65),
+    piece(-8.14, 9.95, 0.98, 4.9, 2.86),
+    piece(-11.31, 10.05, 1.57, 4.86, 0.97),
+    piece(-11.35, 14.94, 0.84, 0.83, 1.74),
+    piece(-8.08, 14.24, 0.78, 2.63, 2.6),
+    piece(-15.58, 15.92, 0.67, 1.84, 1.05),
+];
+pub(crate) fn drop_height(p: Vec2, y: f32) -> Option<f32> {
+    if !apartment(p) || !Home::default().contains(p) || Door::ALL.iter().any(|d| d.near(p)) {
+        return None;
+    }
+    for piece in PIECES {
+        let d = (p - piece.at).abs() - piece.size * 0.5;
+        if d.max_element() < 0.27 {
+            return (d.max_element() < -0.07
+                && piece.height < 1.1
+                && (y - piece.height).abs() < 0.56)
+                .then_some(piece.height + 0.02);
+        }
+    }
+    (y < 0.24).then_some(0.04)
+}
+
+const SKIN: f32 = 0.33;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    Bedroom,
+    Glass,
+    Pantry,
+    Entry,
+}
+use Door::*;
+impl Door {
+    pub const ALL: [Self; 4] = [Bedroom, Glass, Pantry, Entry];
+    pub fn center(self) -> Vec2 {
+        match self {
+            Bedroom => vec2(-1.9, HALL),
+            Glass => vec2(-14.6, FRONT),
+            Pantry => vec2(-9.4, KITCHEN),
+            Entry => vec2(-14.25, KITCHEN),
+        }
+    }
+    pub fn width(self) -> f32 {
+        if self == Glass { 2.8 } else { 2. }
+    }
+    pub fn near(self, p: Vec2) -> bool {
+        let d = (self.center() - p).abs();
+        d.x < self.width() * 0.5 + 0.35 && d.y < 1.48
+    }
+    pub fn label(self, open: bool) -> &'static str {
+        match (self, open) {
+            (Glass, true) => "Glastür zuschieben",
+            (Glass, false) => "Glastür aufschieben",
+            (_, true) => "Tür schließen",
+            (Bedroom, false) => "Zimmertür öffnen",
+            (Pantry, false) => "Abstellkammer öffnen",
+            (Entry, false) => "Zum zweiten Flur",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Home {
+    open: [bool; 4],
+    amount: [f32; 4],
+}
+impl Default for Home {
+    fn default() -> Self {
+        Self {
+            open: [true, false, false, false],
+            amount: [1., 0., 0., 0.],
+        }
+    }
+}
+impl Home {
+    pub fn open(&self, d: Door) -> bool {
+        self.open[d as usize]
+    }
+    pub fn amount(&self, d: Door) -> f32 {
+        let f = self.amount[d as usize];
+        f * f * (3. - 2. * f)
+    }
+    pub fn toggle(&mut self, d: Door) {
+        self.open[d as usize] ^= true;
+    }
+    pub fn step(&mut self, p: Vec2) {
+        for d in Door::ALL {
+            let i = d as usize;
+            let delta = (p - d.center()).abs();
+            // Never close on a child standing in the opening.
+            if delta.y < SKIN + 0.07 && delta.x < d.width() * 0.5 && self.amount[i] > 0. {
+                self.open[i] = true;
+            }
+            self.amount[i] =
+                (self.amount[i] + if self.open[i] { 0.025 } else { -0.025 }).clamp(0., 1.);
+        }
+    }
+    // A union of inset floor rectangles, joined only across open thresholds.
+    // The same limits apply in the air so a double jump cannot skip a wall.
+    pub fn contains(&self, p: Vec2) -> bool {
+        let rect = |x1: f32, z1: f32, x2: f32, z2: f32| {
+            (x1..=x2).contains(&p.x) && (z1..=z2).contains(&p.y)
+        };
+        rect(-6.15, -4.18, 6.15, 4.14)
+            || rect(WEST + SKIN, FRONT + SKIN, EAST - SKIN, KITCHEN - SKIN)
+            || rect(EAST - 0.5, HALL + SKIN, 0.6 - SKIN, 7.5 - SKIN)
+            || rect(WEST + SKIN, KITCHEN + SKIN, -12.5 - SKIN, 17.2 - SKIN)
+            || rect(-12. + SKIN, KITCHEN + SKIN, EAST - SKIN, 15.7 - SKIN)
+            || rect(
+                garden::X - 9.,
+                garden::Z - 4.65,
+                garden::X + 9.,
+                FRONT - SKIN,
+            )
+            || Door::ALL.into_iter().any(|d| {
+                let a = self.amount(d);
+                let delta = p - d.center();
+                let gap = if d == Glass {
+                    d.width() * a
+                } else if a >= 0.98 {
+                    d.width()
+                } else {
+                    0.
+                };
+                let x = delta.x + d.width() * 0.5;
+                delta.y.abs() <= 0.45 && x >= SKIN && x <= gap - SKIN
+            })
+    }
+    pub fn constrain(&self, from: Vec3, mut to: Vec3) -> Vec3 {
+        if !self.contains(to.xz()) {
+            if !self.contains(vec2(to.x, from.z)) {
+                to.x = from.x;
+            }
+            if !self.contains(to.xz()) {
+                to.z = from.z;
+            }
+        }
+        to
+    }
+}
+
+pub fn apartment(p: Vec2) -> bool {
+    p.y >= FRONT && (p.x < EAST || p.y >= HALL)
+}
+pub fn room(p: Vec2) -> &'static str {
+    if p.x >= EAST {
+        "Flur zum Kinderzimmer"
+    } else if p.y >= KITCHEN {
+        if p.x < -12. {
+            "Eingangsflur"
+        } else {
+            "Abstellkammer"
+        }
+    } else if p.y > 7.5 {
+        "Küche"
+    } else if p.y > 3.1 {
+        "Essbereich"
+    } else {
+        "Wohnzimmer"
+    }
+}
+
+impl Journey {
+    pub fn in_home(&self) -> bool {
+        !self.outside() && apartment(self.feet.xz())
+    }
+    pub fn home_target(&self) -> Vec3 {
+        let p = self.feet;
+        let target = if p.z > KITCHEN {
+            if p.x < -12. { Entry } else { Pantry }
+        } else if p.x > EAST {
+            Bedroom
+        } else {
+            Glass
+        };
+        let q = target.center();
+        vec3(q.x, 1.48, q.y)
+    }
+    // The garden story needs free hands for Ina. Keep the visible slider
+    // where it is while a block is held, but reserve the threshold.
+    pub fn walkable_home(&self) -> Home {
+        let mut layout = self.home;
+        if self.props.carried.is_some() {
+            layout.amount[Glass as usize] = 0.;
+        }
+        layout
+    }
+    pub fn home_door(&self) -> Option<Door> {
+        Door::ALL.into_iter().find(|&d| {
+            d.near(self.feet.xz())
+                && (d != Glass || (self.guide.is_some() && self.props.carried.is_none()))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_left_pane_moves_and_cannot_trap_player() {
+        let mut h = Home::default();
+        let threshold = Glass.center();
+        assert!(!h.contains(threshold));
+        h.toggle(Glass);
+        for _ in 0..45 {
+            h.step(threshold + Vec2::Y);
+        }
+        assert!(h.contains(threshold));
+        for n in [1., 2.] {
+            assert!(!h.contains(threshold + Vec2::X * Glass.width() * n));
+        }
+        h.toggle(Glass);
+        h.step(threshold);
+        assert!(h.open(Glass));
+        h.toggle(Glass);
+        for _ in 0..45 {
+            h.step(threshold - Vec2::Y);
+        }
+        assert!(!h.contains(threshold));
+    }
+
+    #[test]
+    fn both_halls_and_pantry_are_accessible_before_ina() {
+        let mut game = Journey::default();
+        for door in [Bedroom, Entry, Pantry, Glass] {
+            let p = door.center();
+            game.feet = vec3(p.x, 0.01, p.y - 0.8);
+            assert_eq!(game.home_door(), (door != Glass).then_some(door));
+        }
+        game.guide = Some((0, game.feet));
+        assert_eq!(game.home_door(), Some(Glass));
+    }
+
+    #[test]
+    fn putting_down_a_block_restores_the_open_garden_route() {
+        let mut game = Journey::default();
+        let p = Glass.center();
+        game.feet = vec3(p.x, 0.01, p.y + 0.6);
+        game.guide = Some((0, game.feet));
+        game.home.toggle(Glass);
+        for _ in 0..45 {
+            game.home.step(game.feet.xz());
+        }
+        game.props.lift(1);
+        assert!(game.home.open(Glass));
+        assert_eq!(game.home_door(), None);
+        assert!(!game.walkable_home().contains(p));
+        game.props.lower(game.feet, 0., &game.friends);
+        assert_eq!(game.home_door(), Some(Glass));
+        assert!(game.walkable_home().contains(p));
+    }
+
+    #[test]
+    fn walls_and_openings_block_even_a_gliding_child() {
+        let h = Home::default();
+        for door in Door::ALL {
+            assert_eq!(h.contains(door.center()), door == Bedroom);
+        }
+        let p = vec3(-12., 3., -4.16);
+        assert_eq!(h.constrain(p, p - Vec3::Z * 0.05), p);
+        assert!(!h.contains(vec2(-3., 7.5)));
+        assert!(!h.contains(vec2(0.6, 6.)));
+        assert!(!h.contains(vec2(-14., 17.2)));
+    }
+}

@@ -213,7 +213,18 @@ pub(crate) fn drive(
         let rescue = std::env::var_os("LEONIE_LUMIES_TEST").is_some();
         let portal = std::env::var_os("LEONIE_PORTAL_TEST").is_some();
         let glide = std::env::var_os("LEONIE_GLIDE_TEST").is_some();
-        if glide || portal || rescue || magic || std::env::var_os("LEONIE_TOYS_TEST").is_some() {
+        if std::env::var_os("LEONIE_HOME_TEST").is_some() {
+            menu.open(Page::Playing);
+            game.feet = vec3(-1.9, 0.01, 2.4);
+            game.previous = game.feet;
+            r.step = 300;
+            r.wait = 60;
+        } else if glide
+            || portal
+            || rescue
+            || magic
+            || std::env::var_os("LEONIE_TOYS_TEST").is_some()
+        {
             menu.open(Page::Playing);
             let slot = pointer.profiles.active;
             pointer.profiles.preferences[slot].device =
@@ -505,7 +516,11 @@ pub(crate) fn drive(
     use GamepadButton::*;
     use KeyCode::*;
     let x = game.feet.x;
-    let z = game.feet.z;
+    let z = if game.outside() && !game.at_tree() && !game.in_tunnel() {
+        game.feet.z - crate::garden::Z
+    } else {
+        game.feet.z
+    };
     let mut next = true;
     use crate::{
         enchantment::{BUNNIES, DOOR, Wonder::*},
@@ -517,6 +532,106 @@ pub(crate) fn drive(
         game.heart.companion = game.feet + vec3(0.82, 0.58, 0.);
         game.yaw = 0.;
     };
+    if r.step >= 300 {
+        use crate::home::Door::*;
+        let mut walk = |key, button| {
+            press(key, button);
+            next = false;
+        };
+        let z = feet.z;
+        match r.step {
+            300 => shoot("zimmer-ausgang"),
+            301 if z < 5.96 => walk(KeyS, DPadDown),
+            302 => {
+                assert!(game.in_home() && game.guide.is_none());
+                shoot("flur");
+            }
+            303 if x > -9.38 => walk(KeyA, DPadLeft),
+            304 => shoot("essen"),
+            305 if z < 11.55 => walk(KeyS, DPadDown),
+            306 | 311 | 323 | 329 => {
+                assert_eq!(
+                    game.interaction(),
+                    Some(Interaction::Door(match r.step {
+                        306 => Pantry,
+                        311 => Entry,
+                        _ => Glass,
+                    }))
+                );
+                press(KeyE, North);
+                r.wait = 32;
+            }
+            307 if z < 14.1 => walk(KeyS, DPadDown),
+            308 => shoot("kammer"),
+            309 if z > 7.23 => walk(KeyW, DPadUp),
+            310 if x > -14.2 => walk(KeyA, DPadLeft),
+            310 if z < 11.55 => walk(KeyS, DPadDown),
+            312 if z < 15.15 => walk(KeyS, DPadDown),
+            313 => shoot("eingang"),
+            314 if z > 9.2 => walk(KeyW, DPadUp),
+            315 => shoot("kueche"),
+            316 if z > 2.65 => walk(KeyW, DPadUp),
+            317 if x < -9.55 => walk(KeyD, DPadRight),
+            318 => {
+                shoot("sofa");
+                game.friends.pickup(Toy::Ina);
+                game.goal = Goal::Carry;
+            }
+            319 => {
+                press(KeyE, North);
+                r.wait = 114;
+            }
+            320 if x > -14.55 => walk(KeyA, DPadLeft),
+            321 if z > -3.48 => walk(KeyW, DPadUp),
+            322 => {
+                assert!(!game.home.open(Glass));
+                shoot("glas");
+            }
+            324 if z > -5.8 => walk(KeyW, DPadUp),
+            325 => {
+                assert!(game.outside());
+                shoot("terrasse");
+            }
+            326 if z < -3.53 => walk(KeyS, DPadDown),
+            327 => assert!(game.in_home()),
+            328 => shoot("wohnung"),
+            330 => {
+                assert!(!game.home.open(Glass));
+                press(KeyE, North);
+                r.wait = 35;
+            }
+            331 if z > -5.8 => walk(KeyW, DPadUp),
+            332 if x < 0.24 => walk(KeyD, DPadRight),
+            333 => {
+                assert_eq!(game.interaction(), Some(Interaction::Return));
+                press(KeyE, North);
+                r.wait = 30;
+            }
+            334 => {
+                assert!(!game.in_home() && !game.outside());
+                assert_eq!(game.friends.held, Some(Toy::Ina));
+                shoot("zurueck");
+            }
+            335 => {
+                println!(
+                    "Wohnung: Rundweg, beide Flure, Kammer und Glasschiebetür bestanden ({device})"
+                );
+                r.finished = true;
+            }
+            301 | 303 | 305 | 307 | 309 | 310 | 312 | 314 | 316 | 317 | 320 | 321 | 324 | 326
+            | 331 | 332 => {}
+            _ => unreachable!(),
+        }
+        if next {
+            println!("Wohnung {} {:?}", r.step, feet);
+            r.step += 1;
+            r.wait = r.wait.max(15);
+        } else if r.frame.is_multiple_of(240) {
+            println!("unterwegs {} {:?}", r.step, feet);
+        }
+        assert!(r.frame < 3500, "Wohnung {} {:?}", r.step, feet);
+        return;
+    }
     match r.step {
         180 => {
             travel(&mut game, crate::garden::at(-4.37, 0., -1.96));
@@ -1423,17 +1538,26 @@ pub(crate) fn drive(
                 press(KeyA, DPadLeft);
                 next = false;
             } else {
-                assert!(game.grounded && game.garden.lit == [None; 3]);
+                assert!(
+                    game.grounded && game.garden.lit == [None; 3],
+                    "feet {:?} grounded {} buds {:?}",
+                    game.feet,
+                    game.grounded,
+                    game.garden.lit
+                );
                 r.step = 46;
                 r.wait = 7;
                 return;
             }
         }
         45 => {
-            if z > 5.32 {
+            if z > 5.32 && x > crate::garden::GATE.x - 0.04 {
                 shoot("garden");
             }
-            if z > 1.3 {
+            if x > crate::garden::X + 0.08 {
+                press(KeyA, DPadLeft);
+                next = false;
+            } else if z > 1.3 {
                 press(KeyW, DPadUp);
                 next = false;
             }
@@ -1500,6 +1624,9 @@ pub(crate) fn drive(
             if z < 6.12 {
                 press(KeyS, DPadDown);
                 next = false;
+            } else if x < crate::garden::GATE.x - 0.1 {
+                press(KeyD, DPadRight);
+                next = false;
             }
         }
         57 => {
@@ -1517,7 +1644,10 @@ pub(crate) fn drive(
         }
         59 => {
             assert!(game.outside() && game.garden.complete(game.tick));
-            if game.interaction() != Some(Interaction::Inspect) {
+            if x > crate::garden::X + 0.08 {
+                press(KeyA, DPadLeft);
+                next = false;
+            } else if game.interaction() != Some(Interaction::Inspect) {
                 press(KeyW, DPadUp);
                 next = false;
             } else {
@@ -1670,7 +1800,7 @@ pub fn check_hug(
         joints
             .iter()
             .find(|(name, _)| name.as_str() == key)
-            .expect("missing hug joint")
+            .unwrap_or_else(|| panic!("missing hug joint {key}"))
             .1
             .translation()
     };
@@ -1735,14 +1865,30 @@ pub(crate) fn inspect_room(
             vec3(-3.85, 4.98, -1.48),
             vec3(-3.85, 1.86, -3.42),
         ),
-        ("witch", vec3(38.99, 1.04, 5.14), vec3(39.76, 0.77, 3.)),
-        ("friends", vec3(40.48, 0.93, 5.34), vec3(40.06, 0.74, 3.)),
-        ("ina", vec3(40.86, 0.78, 4.35), vec3(40.52, 0.60, 3.04)),
-        ("witch-face", vec3(39.50, 1.12, 4.15), vec3(39.62, 1.05, 3.)),
+        (
+            "witch",
+            crate::garden::at(-1.01, 1.04, 5.14),
+            crate::garden::at(-0.24, 0.77, 3.),
+        ),
+        (
+            "friends",
+            crate::garden::at(0.48, 0.93, 5.34),
+            crate::garden::at(0.06, 0.74, 3.),
+        ),
+        (
+            "ina",
+            crate::garden::at(0.86, 0.78, 4.35),
+            crate::garden::at(0.52, 0.60, 3.04),
+        ),
+        (
+            "witch-face",
+            crate::garden::at(-0.50, 1.12, 4.15),
+            crate::garden::at(-0.38, 1.05, 3.),
+        ),
         (
             "apple-garden",
-            vec3(40., 2.34, 11.95),
-            vec3(40., 1.92, -0.42),
+            crate::garden::at(0.00, 2.34, 11.95),
+            crate::garden::at(0.00, 1.92, -0.42),
         ),
         ("night", vec3(-0.74, 6.6, 12.85), vec3(0., 1.58, -0.52)),
         (
@@ -1834,7 +1980,7 @@ pub(crate) fn inspect_room(
 }
 
 /// Free views for art review: LEONIE_VIEWS="name@eye@focus@place;…" with three
-/// numbers each. The place is room, asleep, garden, tunnel, bare or island.
+/// numbers each. The place is room, home, asleep, garden, tunnel, bare or island.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gallery(
     mut commands: Commands,
@@ -1879,6 +2025,10 @@ pub(crate) fn gallery(
         *game = Journey::checkpoint(!matches!(place, "room" | "asleep"));
         match place {
             "room" => *game = Journey::default(),
+            "home" => {
+                *game = Journey::default();
+                game.feet = vec3(-9.57, 0.01, 1.66);
+            }
             "asleep" => {}
             "bare" | "island" => {
                 game.passage.island = true;

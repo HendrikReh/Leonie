@@ -153,7 +153,7 @@ pub(crate) fn animate(
     for (fx, mut t, mut vis) in &mut items {
         let shown = match *fx {
             IslandSet | Drift(..) | Core | Apple | Flower(..) => island,
-            GardenScenery => game.outside() && !tunnel && !island,
+            GardenScenery => (game.outside() || game.in_home()) && !tunnel && !island,
             Bedroom => !game.outside(),
             Gate => gate > 0. && !tunnel && !island,
             Dust(i) => tunnel && game.passage.dust & (1 << i) == 0,

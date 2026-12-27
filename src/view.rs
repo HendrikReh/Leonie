@@ -51,6 +51,7 @@ pub enum Part {
     WallWing(f32),
     /// Something that hangs on a thread
     Mobile(u8),
+    Seat,
     BounceHeart(u8),
     Roof,
     Guide,
@@ -136,6 +137,7 @@ fn present(
     let now = game.tick as f32 * 0.01;
     let level = f32::from(game.bounce.level);
     let age = (game.tick - game.bounce.contact) as f32 * 0.01;
+    let sofa_bounce = crate::home::over_sofa(game.bounce.origin);
     let spring = if level > 0. {
         -(age * 32.).sin() * (1. - age * 3.).max(0.).powi(2) * (0.055 + level * 0.005)
     } else {
@@ -195,8 +197,22 @@ fn present(
                 } else if game.outside() && !hug {
                     let x = garden::X + (pos.x - garden::X) * 0.81;
                     (
-                        Vec3::new(x, 1.42 + 0.3 * pos.y, pos.z * 0.77 - 1.24),
+                        Vec3::new(
+                            x,
+                            1.42 + 0.3 * pos.y,
+                            garden::Z + (pos.z - garden::Z) * 0.77 - 1.24,
+                        ),
                         Vec3::new(0., 5.05, 9.62),
+                    )
+                } else if game.in_home() && !hug {
+                    let tight = pos.x >= crate::home::EAST || pos.z >= crate::home::KITCHEN;
+                    (
+                        pos.with_y(0.66 + pos.y * 0.48),
+                        if tight {
+                            vec3(0., 5.4, 4.1)
+                        } else {
+                            vec3(0., 6.6, 6.4)
+                        },
                     )
                 } else if hug {
                     (pos + Vec3::Y * 0.74, Vec3::new(0., 0.85, 3.62))
@@ -220,7 +236,8 @@ fn present(
                 } else {
                     game.orbit(pos, focus, offset)
                 };
-                let change_room = (t.translation.x - focus.x).abs() > 20.;
+                let change_room = (t.translation.x - focus.x).abs() > 20.
+                    || (t.translation.z - focus.z - offset.z).abs() > 9.;
                 let k = if change_room || scene.is_some() && s > 0.9 {
                     1.
                 } else {
@@ -386,11 +403,14 @@ fn present(
                         t.translation = spot + Vec3::Y * if id == Toy::Ina { 0.545 } else { 0. };
                         t.rotation = Quat::IDENTITY;
                     }
-                    if game.friends.placed[id as usize].is_some_and(|p| (p.y - BED).abs() < 0.02)
-                        && level > 0.
+                    let surface = if sofa_bounce { crate::home::SEAT } else { BED };
+                    if level > 0.
+                        && game.friends.placed[id as usize].is_some_and(|p| {
+                            (p.y - surface).abs() < 0.03 && crate::home::over_sofa(p) == sofa_bounce
+                        })
                     {
                         // Follow the actual arc, including an early landing or a glide.
-                        let arc = ((pos.y - BED - 0.01) / (1. + 0.25 * level)).clamp(0., 1.);
+                        let arc = ((pos.y - surface - 0.01) / (1. + 0.25 * level)).clamp(0., 1.);
                         let distance = t.translation.xz().distance(game.bounce.origin.xz());
                         t.translation.y += arc * (0.39 + 0.20 * level) * (1. - 0.08 * distance);
                         t.rotation = Quat::from_rotation_z(
@@ -457,8 +477,13 @@ fn present(
                     * Quat::from_rotation_x(0.020 * (now * 0.7 + phase * 1.3).cos())
                     * Quat::from_rotation_y(0.55 * (now * 0.38 + phase).sin());
             }
+            Part::Seat => {
+                let dip = if sofa_bounce { spring } else { 0. };
+                t.scale.y = 0.31 + dip;
+                t.translation.y = 0.5 + dip * 0.5;
+            }
             Part::Mattress => {
-                t.scale.y = 1. + spring / 0.12;
+                t.scale.y = 1. + if sofa_bounce { 0. } else { spring / 0.12 };
                 t.translation.y = BED - 0.12 + t.scale.y * 0.06;
             }
             Part::BounceHeart(i) => {
@@ -495,11 +520,12 @@ fn present(
                     1. - 0.60 * contact,
                     1. + 0.15 * contact,
                 );
-                let lift = if level > 0. && age < 0.44 {
-                    (age * std::f32::consts::PI / 0.44).sin() * (0.05 + level * 0.036)
-                } else {
-                    0.
-                };
+                let lift =
+                    if level > 0. && age < 0.44 && !crate::home::over_sofa(game.bounce.origin) {
+                        (age * std::f32::consts::PI / 0.44).sin() * (0.05 + level * 0.036)
+                    } else {
+                        0.
+                    };
                 t.translation.y = 1.94 - 0.068 * contact + lift * (1. - contact);
                 t.rotation = Quat::from_rotation_z(lift * (t.translation.x + 3.85));
             }
@@ -530,7 +556,9 @@ fn present(
                         Vec3::new(0., 1.02, 0.48)
                     };
                 let elapsed = (game.tick - tick) as f32 * 0.01;
-                let goal = if game.outside() {
+                let goal = if game.in_home() {
+                    game.home_target()
+                } else if game.outside() {
                     game.garden.next_target(game.tick) + Vec3::Y * 1.25
                 } else {
                     EXIT + Vec3::new(0., 1.48, 0.58)
@@ -590,7 +618,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_mattress_friends_bounce_and_return_to_their_places() {
+    fn only_friends_on_the_same_cushion_bounce_and_return_to_their_places() {
         let mut app = App::new();
         app.init_resource::<Time>()
             .init_resource::<Time<Fixed>>()
@@ -633,6 +661,18 @@ mod tests {
         }
         assert_eq!(high[2], rest[2]);
         assert_eq!(sample(0., 5), rest);
+
+        let mut j = app.world_mut().resource_mut::<Journey>();
+        let sofa = crate::home::SOFA;
+        let seat = vec3(sofa.x, crate::home::SEAT + 0.02, sofa.y);
+        j.friends.placed[Toy::Bird as usize] = Some(seat);
+        j.bounce.origin = seat;
+        j.feet = seat + Vec3::Y * 2.;
+        j.previous = j.feet;
+        app.update();
+        let now = ids.map(|id| app.world().get::<Transform>(id).unwrap().translation);
+        assert_eq!(now[..2], rest[..2]);
+        assert!(now[2].y > seat.y + 0.5);
     }
 
     #[test]

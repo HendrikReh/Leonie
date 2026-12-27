@@ -5,6 +5,7 @@ mod fabric;
 mod garden;
 mod glide;
 mod heart;
+mod home;
 mod jump;
 mod look;
 mod lumies;
@@ -63,6 +64,7 @@ fn main() {
     .add_systems(
         Update,
         (
+            room::home::animate.after(view::Presenting),
             room::outdoors::animate,
             room::enchanted::animate,
             room::passage::animate,

@@ -23,7 +23,7 @@ const GRAVITY: f32 = 13.75;
 const REBOUND_TICKS: u64 = 75;
 pub const MAX_BOUNCE: u8 = 5;
 
-fn over_mattress(p: Vec3) -> bool {
+pub(crate) fn over_mattress(p: Vec3) -> bool {
     (-6.15..=-1.55).contains(&p.x) && (-4.2..=EDGE).contains(&p.z)
 }
 
@@ -71,6 +71,7 @@ pub enum Interaction {
     Inspect,
     Investigate,
     BackGarden,
+    Door(crate::home::Door),
 }
 
 const CLIMB_TICKS: u32 = 160;
@@ -104,6 +105,7 @@ pub struct Journey {
     pub friends: Friends,
     pub props: Props,
     pub garden: garden::Garden,
+    pub home: crate::home::Home,
     pub magic: Magic,
     pub passage: crate::portal::Passage,
     pub lumies: crate::lumies::Rescues,
@@ -132,6 +134,7 @@ impl Default for Journey {
             friends: default(),
             props: default(),
             garden: default(),
+            home: default(),
             magic: default(),
             passage: default(),
             lumies: default(),
@@ -165,10 +168,11 @@ impl Journey {
         })
     }
     pub fn outside(&self) -> bool {
-        self.feet.x > garden::X * 0.5
+        garden::outdoors(self.feet)
     }
     pub fn crawling(&self) -> bool {
-        self.feet.y < 0.25
+        !self.outside()
+            && self.feet.y < 0.25
             && self.ride.is_none()
             && ((self.feet.x - DEN).abs() < 0.73 && self.feet.z < EDGE + 0.52
                 || (self.feet.x - DEN).abs() < 2.3 && self.feet.z < EDGE - 0.1)
@@ -177,7 +181,7 @@ impl Journey {
         self.feet.xz().distance(TENT.xz()) < 1.78
     }
     pub fn on_bed(&self) -> bool {
-        self.feet.y > BED - 0.1 && self.feet.z < EDGE + 0.2 && self.feet.x < -1.45
+        self.feet.y > BED - 0.1 && over_mattress(self.feet)
     }
     pub fn interaction(&self) -> Option<Interaction> {
         if self.scene().is_some() || self.ride.is_some() || !self.grounded || self.goal == Goal::Hug
@@ -189,6 +193,9 @@ impl Journey {
         }
         if self.passage.island && self.nearby(crate::portal::BACK, 1.14) {
             return Some(Interaction::BackGarden);
+        }
+        if let Some(d) = self.home_door() {
+            return Some(Interaction::Door(d));
         }
         if self.props.carried.is_some() {
             return self.props.top(self.feet).map(Interaction::Stack);
@@ -287,6 +294,9 @@ impl Journey {
         self.previous = self.feet;
         self.speed = 0.;
         self.yaw = if outside { std::f32::consts::PI } else { 0. };
+        if self.awake() {
+            self.heart.companion = self.feet + vec3(0.78, 0.58, 0.);
+        }
         self.goal = Goal::Follow;
         self.guide = Some((self.tick, self.feet));
     }
@@ -309,6 +319,7 @@ impl Journey {
                 self.magic.press = None;
                 self.yaw = 0.;
             }
+            Interaction::Door(d) => self.home.toggle(d),
             Interaction::BackGarden => self.return_to_garden(),
             Interaction::Leave => self.cross_door(true),
             Interaction::Return => self.cross_door(false),
@@ -429,8 +440,11 @@ impl Journey {
         }
     }
 
-    fn on_mattress(&self) -> bool {
-        self.grounded && over_mattress(self.feet) && (self.feet.y - BED).abs() < 0.04
+    fn on_cushion(&self) -> bool {
+        self.grounded
+            && ((over_mattress(self.feet) && (self.feet.y - BED).abs() < 0.04)
+                || (crate::home::over_sofa(self.feet)
+                    && (self.feet.y - crate::home::SEAT).abs() < 0.04))
     }
 
     fn launch(&mut self) {
@@ -439,7 +453,7 @@ impl Journey {
         }
         self.velocity.y = if self.enchanted() && self.grounded && self.magic.spring.is_some() {
             (2. * GRAVITY * 1.72).sqrt()
-        } else if self.on_mattress() {
+        } else if self.on_cushion() {
             let level = (self.bounce.level + 1).min(MAX_BOUNCE);
             self.bounce = Bounce {
                 level,
@@ -513,6 +527,7 @@ impl Journey {
         }
         let was_grounded = self.grounded;
         self.velocity.y -= GRAVITY * dt * 0.5;
+        let previous_height = self.feet.y;
         let (feet, land) = sweep(self.feet, self.velocity);
         let was_inside = self.inside();
         self.feet = feet;
@@ -522,11 +537,16 @@ impl Journey {
         self.velocity.y -= GRAVITY * dt * 0.5;
         self.grounded = land && self.velocity.y <= 0.;
         if self.outside() && !self.at_tree() {
-            self.garden
-                .visit(self.feet, self.tick, self.grounded && !was_grounded);
+            // The soft cap lifts a walker up. Only a descent from above its
+            // surface counts, even if a floor contact flickered on the way.
+            let landed =
+                self.grounded && !was_grounded && previous_height > garden::floor(self.feet) + 0.01;
+            self.garden.visit(self.feet, self.tick, landed);
         }
         if self.bounce.level > 0 {
-            if !over_mattress(self.feet) || (self.grounded && !self.on_mattress()) {
+            if !(over_mattress(self.feet) || crate::home::over_sofa(self.feet))
+                || (self.grounded && !self.on_cushion())
+            {
                 self.bounce = default();
             } else if self.grounded && !was_grounded {
                 self.bounce.contact = self.tick;
@@ -598,6 +618,8 @@ fn simulate(
     game.previous = game.feet;
     game.props.previous = game.props.positions;
     game.tick += 1;
+    let position = game.feet.xz();
+    game.home.step(position);
     if let Some(t) = game.scene() {
         if t >= crate::heart::LENGTH {
             game.wake();
@@ -674,6 +696,8 @@ fn simulate(
         return;
     }
     let island = game.passage.island;
+    let was_outside = game.outside();
+    let home = game.walkable_home();
     let capsule = shape.get_or_insert_with(|| Collider::capsule(0.26, 0.73));
     game.advance(
         direction,
@@ -706,24 +730,27 @@ fn simulate(
                 }
                 return (next, grounded);
             }
-            if feet.x > garden::X * 0.5 {
-                next.x = next.x.clamp(garden::X - 9., garden::X + 9.);
-                next.z = next.z.clamp(-4.65, 7.3);
+            next = home.constrain(feet, next);
+            if garden::outdoors(next) {
                 // Soft caps: walk on from any side and jump in place, or land from a distance.
                 let floor = garden::floor(next) + 0.01;
-                if next.y <= floor && v.y <= 0. {
+                if next.y <= floor + 0.001 && v.y <= 0. {
                     next.y = floor;
                     grounded = true;
                 }
                 return (next, grounded);
             }
-            // Numerical fallback at the open edge of the dollhouse.
-            next.x = next.x.clamp(-6.15, 6.15);
-            next.z = next.z.clamp(-4.18, 4.14);
             // The collision skin can leave the feet a few millimetres above
             // the mattress without a new contact on a horizontal step.
             if v.y <= 0. && over_mattress(next) && (BED - 0.01..=BED + 0.011).contains(&next.y) {
                 next.y = BED + 0.01;
+                grounded = true;
+            }
+            if v.y <= 0.
+                && crate::home::over_sofa(next)
+                && (next.y - crate::home::SEAT).abs() <= 0.011
+            {
+                next.y = crate::home::SEAT + 0.01;
                 grounded = true;
             }
             if next.y <= 0.011 && v.y <= 0. {
@@ -733,6 +760,15 @@ fn simulate(
             (next, grounded)
         },
     );
+    if was_outside != game.outside() {
+        if game.outside() && !game.awake() && game.friends.held != Some(Toy::Ina) {
+            game.place_toy();
+            game.friends.pickup(Toy::Ina);
+        }
+        game.guide = Some((game.tick, game.feet));
+        game.goal = Goal::Follow;
+        game.magic.press = None;
+    }
     game.try_portal(direction);
     let game = &mut *game;
     if game.grounded {
@@ -744,6 +780,40 @@ fn simulate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_soft_step_up_is_not_a_puzzle_landing() {
+        let mut j = Journey {
+            feet: garden::CAPS[0].with_y(0.01),
+            grounded: false,
+            ..default()
+        };
+        let land = |_: Vec3, _: Vec3| (garden::CAPS[0] + Vec3::Y * 0.01, true);
+        j.advance(Vec2::ZERO, None, default(), 0.01, land);
+        assert!(j.grounded && j.garden.lit[0].is_none());
+        j.feet.y += 0.03;
+        j.grounded = false;
+        j.advance(Vec2::ZERO, None, default(), 0.01, land);
+        assert!(j.garden.lit[0].is_some());
+    }
+
+    #[test]
+    fn sofa_has_its_own_spring_and_accepts_a_toy() {
+        let mut j = Journey {
+            feet: vec3(
+                crate::home::SOFA.x,
+                crate::home::SEAT + 0.01,
+                crate::home::SOFA.y,
+            ),
+            ..default()
+        };
+        j.friends.pickup(Toy::Cat);
+        j.place_toy();
+        assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+        j.launch();
+        assert_eq!(j.bounce.level, 1);
+        assert!(!j.on_bed());
+    }
+
     #[test]
     fn both_paths_end_on_rug_and_ladder_returns_to_bed() {
         for action in [Interaction::Slide, Interaction::Down] {

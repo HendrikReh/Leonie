@@ -1,5 +1,6 @@
 use crate::play::{CAT, Toy};
 pub mod enchanted;
+pub mod home;
 pub mod lumies;
 pub mod outdoors;
 pub mod passage;
@@ -39,6 +40,7 @@ struct Kit<'w, 's, 'a> {
     stuff: &'static str,
     palette: HashMap<(&'static str, u32), Handle<Scenery>>,
     lights: HashMap<(u32, u32), Handle<Scenery>>,
+    cube: Handle<Mesh>,
     petal: Handle<Mesh>,
     ball: Handle<Mesh>,
     heart: Handle<Mesh>,
@@ -87,11 +89,28 @@ impl Kit<'_, '_, '_> {
             .entity(e)
             .insert((MeshMaterial3d(paint), bevy::light::NotShadowCaster));
     }
+    fn glass(&mut self, color: Color) -> Handle<Scenery> {
+        self.paints.add(self.patterns.cover(
+            crate::world::look("lack").expect("known surface"),
+            StandardMaterial {
+                base_color: color,
+                alpha_mode: AlphaMode::Blend,
+                perceptual_roughness: 0.1,
+                ..default()
+            },
+        ))
+    }
+    fn block(&mut self, at: Vec3, size: Vec3, c: u32) -> Entity {
+        self.form(self.cube.clone(), at, size, c, Quat::IDENTITY)
+    }
     fn oval(&mut self, at: Vec3, size: Vec3, c: u32) -> Entity {
         self.form(self.ball.clone(), at, size, c, Quat::IDENTITY)
     }
     fn round(&mut self, at: Vec3, d: f32, c: u32) -> Entity {
         self.oval(at, Vec3::splat(d), c)
+    }
+    fn roll(&mut self, at: Vec3, size: Vec3, c: u32, a: f32) {
+        self.form(self.ball.clone(), at, size, c, Quat::from_rotation_z(a));
     }
     fn solid(&mut self, at: Vec3, size: Vec3) {
         self.commands.spawn((
@@ -220,6 +239,7 @@ pub fn build(
         stuff: "filz",
         palette: default(),
         lights: default(),
+        cube: meshes.add(Cuboid::default()),
         petal: meshes.add(outdoors::petal()),
         ball: meshes.add(Sphere::new(0.5).mesh().uv(20, 14)),
         heart: meshes.add(plump_heart()),
@@ -230,7 +250,7 @@ pub fn build(
     // complete the reverse angle without hiding the room or casting shadows.
     let panel = meshes.add(Rectangle::new(1., 1.));
     let front = k.group("bedroom.front", Vec3::ZERO);
-    k.commands.entity(front).insert(passage::PartFx::Bedroom);
+    k.commands.entity(front).insert(home::Bedroom);
     k.stuff = "putz";
     for (y, z, height, paint) in [
         (4.55, 4.55, 9.12, 0xfff6e8),
@@ -239,20 +259,22 @@ pub fn build(
         (0.12, 4.52, 0.24, WHITE),
         (5.85, 4.53, 0.12, WHITE),
     ] {
-        let wall = k.form(
-            panel.clone(),
-            vec3(0., y, z),
-            vec3(15.2, height, 1.),
-            paint,
-            Quat::from_rotation_y(PI),
-        );
-        k.commands.entity(wall).insert(bevy::light::NotShadowCaster);
+        for (left, right) in [(-7.6, -2.9), (-0.9, 7.6)] {
+            let wall = k.form(
+                panel.clone(),
+                vec3((left + right) * 0.5, y, z),
+                vec3(right - left, height, 1.),
+                paint,
+                Quat::from_rotation_y(PI),
+            );
+            k.commands.entity(wall).insert(bevy::light::NotShadowCaster);
+        }
     }
     k.stuff = "filz";
     k.parent = None;
     k.commands.spawn((
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("garten/Apfelgarten.glb"))),
-        Transform::from_xyz(crate::garden::X, 0., 0.),
+        Transform::from_translation(crate::garden::ORIGIN),
         passage::PartFx::GardenScenery,
     ));
     outdoors::build(&mut k);
@@ -260,9 +282,10 @@ pub fn build(
     k.parent = None;
     k.commands.spawn((
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb"))),
-        passage::PartFx::Bedroom,
+        home::Bedroom,
     ));
     bedroom(&mut k);
+    home::build(&mut k, &mut meshes);
     characters(&mut k);
     for (i, p) in SPARKS.iter().enumerate() {
         let e = k.group("stardust", *p);
@@ -520,7 +543,7 @@ mod room_tests {
             let get =
                 |key: &str| Vec3::from_array(serde_json::from_value(data[key].clone()).unwrap());
             let (lo, hi) = (get("min"), get("max"));
-            let center = (lo + hi) * 0.5 + Vec3::X * crate::garden::X;
+            let center = (lo + hi) * 0.5 + crate::garden::ORIGIN;
             assert!(pad.xz().distance(center.xz()) < 0.035);
             assert!((pad.y - hi.y).abs() < 0.025);
         }

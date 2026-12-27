@@ -146,8 +146,9 @@ impl Friends {
 
     pub fn put_down(&mut self, feet: Vec3, yaw: f32, props: &Props) {
         let Some(toy) = self.held.take() else { return };
-        let on_bed = feet.y >= BED - 0.1 && feet.x < -1.45 && feet.z < EDGE + 0.2;
-        let in_den = feet.y < 0.25
+        let on_bed = feet.y >= BED - 0.1 && crate::movement::over_mattress(feet);
+        let in_den = !crate::garden::outdoors(feet)
+            && feet.y < 0.25
             && ((feet.x - DEN).abs() < 2.3 && feet.z < EDGE
                 || (feet.x - DEN).abs() < 0.73 && feet.z < EDGE + 0.52);
         // Two rows fit the whole collection. Use the closest free spot in front,
@@ -194,11 +195,16 @@ impl Friends {
                         continue;
                     }
                     0.04
-                } else if feet.x > crate::garden::X * 0.5 {
+                } else if crate::garden::outdoors(feet) {
                     if !crate::garden::drop_spot(p) {
                         continue;
                     }
                     0.04
+                } else if crate::home::apartment(feet.xz()) {
+                    let Some(height) = crate::home::drop_height(p, feet.y) else {
+                        continue;
+                    };
+                    height
                 } else {
                     if feet.y > 0.35
                         || !open_floor(p)
@@ -220,6 +226,10 @@ impl Friends {
                 }
             }
         }
+        if place.is_none() && crate::home::apartment(feet.xz()) {
+            self.held = Some(toy);
+            return;
+        }
         self.placed[toy as usize] = place;
         self.selected = Some(toy);
     }
@@ -236,6 +246,9 @@ pub const HOMES: [Vec2; 5] = [
 
 // Soft props never block a route. Reserve space around the slide, tent and ladder.
 fn open_floor(p: Vec2) -> bool {
+    if crate::home::apartment(p) {
+        return crate::home::drop_height(p, 0.).is_some_and(|y| y < 0.1);
+    }
     p.x.abs() <= 5.86
         && p.y.abs() <= 3.88
         && !(p.x < -1.15 && p.y < EDGE + 0.35)

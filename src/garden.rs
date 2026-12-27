@@ -1,9 +1,14 @@
 //! The garden shares the bedroom's fixed-step player and camera. World-space
-//! separation keeps room props, contacts and dropped toys intact across visits.
+//! coordinates keep both entrances and all puzzle positions in the same scene.
 use bevy::prelude::*;
 
-pub const X: f32 = 40.;
-pub const GATE: Vec3 = at(0., 0., 7.);
+pub const X: f32 = -6.6;
+pub const Z: f32 = crate::home::FRONT - 8.;
+pub const ORIGIN: Vec3 = at(0., 0., 0.);
+pub fn outdoors(p: Vec3) -> bool {
+    p.z < crate::home::FRONT || p.x > 20.
+}
+pub const GATE: Vec3 = at(crate::movement::EXIT.x - X, 0., 7.);
 pub const TREE: Vec3 = at(0., 0., -4.3);
 pub const STONE: Vec3 = at(0., 1.05, -2.95);
 pub const CAPS: [Vec3; 3] = [at(0., 0.67, 1.2), at(-3.1, 0.67, -1.7), at(3.1, 0.67, -1.7)];
@@ -18,7 +23,7 @@ pub const PICNIC: Vec3 = at(5.1, 0., 5.);
 pub const LUNA: Vec3 = at(-4.6, 0., 3.7);
 pub const SHED: Vec3 = at(-7.3, 0., -4.9);
 pub const fn at(x: f32, y: f32, z: f32) -> Vec3 {
-    Vec3::new(X + x, y, z)
+    Vec3::new(X + x, y, Z + z)
 }
 pub fn cap(p: Vec3) -> Option<usize> {
     CAPS.iter()
@@ -29,7 +34,7 @@ pub fn floor(p: Vec3) -> f32 {
 }
 pub fn drop_spot(p: Vec2) -> bool {
     (p.x - X).abs() < 8.7
-        && (-4.2..6.9).contains(&p.y)
+        && (-4.2..6.9).contains(&(p.y - Z))
         && p.distance(TREE.xz()) > 1.55
         && p.distance(SHED.xz()) > 2.25
         && p.distance(GATE.xz()) > 1.6

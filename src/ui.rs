@@ -260,6 +260,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
         buttons.push((
             Click::Action,
             match action {
+                Interaction::Door(d) => d.label(game.home.open(d)),
                 Interaction::Block(_) => "Klotz nehmen",
                 Interaction::Stack(_) => "Stapeln",
                 Interaction::Pickup(_) => "Hochheben",
@@ -340,6 +341,9 @@ fn display(
         Page::Pause => "Kleine Pause",
         Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
+        Page::Playing if game.in_home() && game.goal != Goal::Hug => {
+            crate::home::room(game.feet.xz())
+        }
         Page::Playing => Line::main(&game).text(),
     };
     let cue = Line::hint(&game);
@@ -383,6 +387,12 @@ fn display(
         } else if let Some(act) = game.interaction() {
             let verb = match act {
                 Interaction::Hug => "Kuscheln",
+                Interaction::Door(crate::home::Door::Bedroom)
+                    if game.home.open(crate::home::Door::Bedroom) && !game.in_home() =>
+                {
+                    "Tür schließen · Zum Flur weiterlaufen"
+                }
+                Interaction::Door(d) => d.label(game.home.open(d)),
                 Interaction::Down if !pad && !mouse => "Runterklettern oder S halten",
                 Interaction::Up if !pad && !mouse => "Hochklettern oder W halten",
                 _ => cue.map_or("Kuscheln", Line::text),
@@ -406,6 +416,10 @@ fn display(
                 _ if mouse => "Zieh die Maus hoch oder runter.".into(),
                 _ => "Mit W und S klettern".into(),
             }
+        } else if game.props.carried.is_some() && crate::home::Door::Glass.near(game.feet.xz()) {
+            "Setz den Klotz ab, bevor du in den Garten gehst.".into()
+        } else if game.guide.is_none() && crate::home::Door::Glass.near(game.feet.xz()) {
+            "Kuschle zuerst mit Ina, dann geht’s in den Garten.".into()
         } else if game.bounce.level > 0 {
             let action = if pad {
                 icon = Some(Cross);
@@ -428,6 +442,7 @@ fn display(
             Page::Title => "Das Geheimnis der Zaubersteine",
             Page::Pause if game.at_tree() => "Am Herzbaum",
             Page::Pause if game.in_tunnel() => "Im Sternentunnel",
+            Page::Pause if game.in_home() => crate::home::room(game.feet.xz()),
             Page::Pause if game.outside() => "Im Garten",
             Page::Pause => "Mein Kinderzimmer",
             Page::Options => match menu.cursor {

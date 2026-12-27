@@ -1,7 +1,7 @@
-"""The apple garden, in metres relative to garden::X: x right, y up, z to the gate.
+"""The apple garden, in metres relative to garden::ORIGIN: x right, y up, z to the gate.
 Rebuild with Blender -b --factory-startup --python art/garten/build.py
 
-The playable meadow is flat (|x| < 10, -6.6 < z < 8.6). Hills, trees and the mill
+The playable meadow is flat (|x| < 10, -6.6 < z < 8). Hills, trees and the mill
 around it only frame the picture. Things that move live in art/requisiten.
 """
 
@@ -58,6 +58,8 @@ SIDES = (-1, 1)
 WHITE, GOLD, PINK, ROSE = srgb("fff5e6"), srgb("ffc445"), srgb("f0588c"), srgb("ffa9c6")
 GREENS = [srgb(c) for c in ("2f8a55", "4aa354", "74b84c", "8dc653", "57a86a")]
 TREE, POND, SHED = vec(0, 0, -4.3), vec(6.6, 0, 0.9), vec(-7.3, 0, -4.9)
+# Local coordinates of the bedroom heart door and the house facade.
+GATE_X, HOUSE = 6.95, 8.0
 CAPS = [(0.0, 1.2), (-3.1, -1.7), (3.1, -1.7)]
 leaf, leaf_shade, leaf_tip = leaf_shape(0.30, 0.25, 0.30, 3)
 
@@ -104,7 +106,8 @@ def worn(p):
 ground = Ding("Moos")
 u = np.linspace(-1, 1, 221)
 spread = lambda s: np.sign(s) * np.where(np.abs(s) < 0.62, np.abs(s) / 0.62 * 13.0, 13.0 + 21 * (np.abs(s) - 0.62) + 268 * (np.abs(s) - 0.62) ** 2 + 0 * s)
-x, z = np.meshgrid(spread(u), spread(u) - 1.0, indexing="ij")
+depth = spread(u) - 1.0
+x, z = np.meshgrid(spread(u), np.append(depth[depth < HOUSE], HOUSE), indexing="ij")
 v = np.stack([x, high(x, z), z], -1).astype(F32)
 flat = outside(x, z) < 0.05
 v[..., 1] += np.where(flat, -0.008, 0.10 * drift(v.reshape(-1, 3), 0.9, 3.0).reshape(x.shape) * step(0.5, 6, outside(x, z)))
@@ -152,8 +155,8 @@ f2 = slabs(HIDDEN, 0.29, 0.22, 4.0)
 way.sculpt(f2, (vec(-8.9, -0.1, -2.7), vec(-7.8, 0.09, 3.2)), 0.022, 3600, mats["fels"], sand, reach=0.06)
 for i in range(7):
     cz = 5.3 + 0.36 * i
-    f = lambda p: box(p, (0, 0.0, cz), (2.25 - 0.02 * (i % 2), 0.034, 0.168), 0.014) + 0.004 * drift(p, 7, i)
-    way.sculpt(f, (vec(-2.35, -0.06, cz - 0.22), vec(2.35, 0.06, cz + 0.22)), 0.026, 1500, mats["quer"], [srgb("dd9a62"), srgb("eab680"), srgb("d28d58")][i % 3], reach=0.05)
+    f = lambda p: box(p, (GATE_X, 0.0, cz), (2.25 - 0.02 * (i % 2), 0.034, 0.168), 0.014) + 0.004 * drift(p, 7, i)
+    way.sculpt(f, (vec(GATE_X - 2.35, -0.06, cz - 0.22), vec(GATE_X + 2.35, 0.06, cz + 0.22)), 0.026, 1500, mats["quer"], [srgb("dd9a62"), srgb("eab680"), srgb("d28d58")][i % 3], reach=0.05)
 for i in range(40):
     s = rng.choice(SIDES)
     p = vec(s * rng.uniform(0.75, 1.05), 0.01, rng.uniform(-1.9, 5.0))
@@ -165,7 +168,9 @@ way.done()
 
 def free(p, roomy=0.0):
     x, z = p[:, 0], p[:, 2]
-    k = (np.abs(x) > 2.35 + roomy) | (z < 5.0 - roomy)
+    k = z < HOUSE - 0.22 - roomy
+    k &= (np.abs(x - GATE_X) > 2.35 + roomy) | (z < 5.0 - roomy)
+    k &= (np.abs(x + 8.0) > 1.45 + roomy) | (z < 6.0 - roomy)
     k &= np.min([np.hypot((x - a) / 1.75, z - b) for a, b in STONES], 0) > 0.42 + roomy * 0.5
     k &= np.min([np.hypot(x - a, z - b) for a, b in HIDDEN], 0) > 0.30
     k &= np.hypot((x - POND[0]) / 2.75, (z - POND[2]) / 2.2) > 1.0 + roomy * 0.2
@@ -269,7 +274,7 @@ def bush(ding, at, r, count, tints, flowers=None, size=0.17):
 hedge = Ding("Buschwerk")
 ROSES = [[srgb("ff8db0"), srgb("ffc9d9")], [srgb("fff4e2")], [srgb("ffd36b"), srgb("fff0b8")], [srgb("b79cff"), srgb("e3d4ff")], None]
 for s in SIDES:
-    for j in range(13):
+    for j in range(12):
         a = s * (10.7 + 0.45 * np.sin(j * 2.3 + s)), -6.7 + j * 1.24
         if abs(a[1] - 0.9) < 1.6 and s > 0:
             a = (a[0] + 0.7, a[1])
@@ -283,7 +288,7 @@ for i in range(26):
     a = rng.uniform(0, 2 * np.pi)
     q = rng.uniform(3, 10)
     at = (np.sign(np.cos(a)) * 9.5 * min(1, abs(np.cos(a)) * 1.6) + np.cos(a) * q, -1 + np.sin(a) * (8 + q))
-    if outside(*at) < 2 or abs(at[0] - path_x(at[1])) < 1.4:
+    if at[1] > HOUSE - 1.4 or outside(*at) < 2 or abs(at[0] - path_x(at[1])) < 1.4:
         continue
     bush(hedge, at, rng.uniform(0.7, 1.15), 210, [GREENS[i % 5] * 0.8, GREENS[(i + 2) % 5]], ROSES[i % 5], 0.21)
 # The clipped hedge that hides the way to the shed
@@ -529,27 +534,13 @@ for s in SIDES:
 strew(hut, rose[0], mats["blüte"], np.stack([PINK, ROSE, srgb("ffd9e2")])[rng.integers(0, 3, len(spots))], np.array(spots, F32), axes(np.array(dirs, F32), rng.uniform(0, 6, len(spots))), rng.uniform(0.075, 0.125, len(spots)), rose[1], rose[2], loose=0.08)
 hut.done()
 
-# --- gate, fence and garlands -------------------------------------------------
-
+# The facade replaces the old fence. Keep the two heart posts at the bedroom.
 fence = Ding("Zaun")
-
-
-def picket(at, tall=0.62, tint=WHITE, turn=0.0):
-    at = vec(*at)
-    f = lambda p: join(box(p, at + vec(0, tall / 2, 0), (0.048, tall / 2, 0.026) if turn == 0 else (0.026, tall / 2, 0.048), 0.016), egg(p, at + vec(0, tall + 0.015, 0), (0.060, 0.060, 0.032) if turn == 0 else (0.032, 0.060, 0.060)), 0.02)
-    fence.sculpt(f, (at - vec(0.1, 0.05, 0.1), at + vec(0.1, tall + 0.12, 0.1)), 0.020, 210, mats["holz"], tint * rng.uniform(0.93, 1.0))
-
-
 for s in SIDES:
-    f = lambda p: join(box(p, (s * 1.37, 0.44, 7.49), (0.125, 0.46, 0.125), 0.03), ball(p, (s * 1.37, 1.02, 7.49), 0.155), 0.03)
-    fence.sculpt(f, (vec(s * 1.37 - 0.25, -0.05, 7.2), vec(s * 1.37 + 0.25, 1.25, 7.75)), 0.024, 1500, mats["holz"], lambda v, n: blend(np.repeat(WHITE[None], len(v), 0), GOLD, step(0.89, 0.92, v[:, 1])))
-    f = lambda p: heart_field(p, (s * 1.37, 0.52, 7.63), 0.21, 0.035)
-    fence.sculpt(f, (vec(s * 1.37 - 0.15, 0.36, 7.5), vec(s * 1.37 + 0.15, 0.68, 7.72)), 0.010, 420, mats["filz"], PINK)
-    for i in range(27):
-        a = s * (1.72 + 0.31 * i)
-        picket((a, -0.02, 8.05 + 0.012 * i), 0.56 + 0.05 * np.sin(i * 1.3))
-    for y in (0.20, 0.42):
-        fence.put(tube(np.array([(s * 1.45, y, 8.0), (s * 9.9, y, 8.33)], F32), 0.026, 7), mats["quer"], WHITE)
+    f = lambda p: join(box(p, (GATE_X + s * 1.37, 0.44, 7.49), (0.125, 0.46, 0.125), 0.03), ball(p, (GATE_X + s * 1.37, 1.02, 7.49), 0.155), 0.03)
+    fence.sculpt(f, (vec(GATE_X + s * 1.37 - 0.25, -0.05, 7.2), vec(GATE_X + s * 1.37 + 0.25, 1.25, 7.75)), 0.024, 1500, mats["holz"], lambda v, n: blend(np.repeat(WHITE[None], len(v), 0), GOLD, step(0.89, 0.92, v[:, 1])))
+    f = lambda p: heart_field(p, (GATE_X + s * 1.37, 0.52, 7.63), 0.21, 0.035)
+    fence.sculpt(f, (vec(GATE_X + s * 1.37 - 0.15, 0.36, 7.5), vec(GATE_X + s * 1.37 + 0.15, 0.68, 7.72)), 0.010, 420, mats["filz"], PINK)
 fence.done()
 
 # --- woods and hills ----------------------------------------------------------
@@ -610,7 +601,7 @@ placed = []
 for i in range(2600):
     a, q = rng.uniform(0, 2 * np.pi), 17.5 + 34 * rng.random() ** 1.25
     px, pz = q * 1.08 * np.cos(a), q * np.sin(a) - 0.5
-    if outside(px, pz) < 9.5 or abs(px - path_x(pz)) < 2.0 and pz < 0 or np.hypot(px - MILL[0], pz - MILL[2]) < 7:
+    if pz > HOUSE or outside(px, pz) < 9.5 or abs(px - path_x(pz)) < 2.0 and pz < 0 or np.hypot(px - MILL[0], pz - MILL[2]) < 7:
         continue
     if pz < 0 and abs(px - MILL[0] * -pz / 33) < 2.6 and pz > MILL[2]:
         continue  # keep the view to the mill open

@@ -40,7 +40,7 @@ pub(crate) fn animate(
     game: Res<Journey>,
     mut items: Query<(&Motion, &mut Transform, &mut Visibility), Without<Part>>,
 ) {
-    if !game.outside() {
+    if !game.outside() && !game.in_home() {
         return;
     }
     let g = &game.garden;
@@ -265,7 +265,7 @@ fn glow(k: &mut Kit, e: Entity, color: Vec3, size: f32, strength: f32) {
 }
 pub(super) fn build(k: &mut Kit) {
     k.parent = None;
-    // The exported garden is centred at garden::X. These gameplay
+    // The exported garden is centred at garden::ORIGIN. These gameplay
     // colliders stay independent of the grass and the sculpted trunk.
     k.solid(at(0., -0.16, 0.), Vec3::new(20., 0.32, 16.));
     tree(k);

@@ -130,6 +130,8 @@ impl Journey {
                     self.feet.x > -2.72
                 } else if self.passage.island {
                     self.feet.x > crate::portal::CENTER.x + 4.4
+                } else if self.in_home() {
+                    !self.home.contains(self.feet.xz() + Vec2::X * 0.88)
                 } else if self.outside() {
                     self.feet.x > garden::X + 8.
                 } else {
@@ -147,8 +149,10 @@ impl Journey {
                 target = crate::portal::island_floor(target);
             } else if self.outside() {
                 target.x = target.x.clamp(garden::X - 9., garden::X + 9.);
-                target.z = target.z.clamp(-4.65, 7.3);
+                target.z = target.z.clamp(garden::Z - 4.65, garden::Z + 7.82);
                 target.y = target.y.max(0.58 + garden::floor(target));
+            } else if self.in_home() {
+                target = self.home.constrain(self.feet, target);
             }
         }
         let offset = target - self.heart.companion;

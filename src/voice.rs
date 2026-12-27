@@ -185,6 +185,7 @@ impl Line {
         }
         if let Some(action) = game.interaction() {
             return match action {
+                I::Door(_) => None,
                 I::Slide => Some(Self::Slide),
                 I::Up => Some(Self::Up),
                 I::Down => Some(Self::Down),
@@ -212,7 +213,7 @@ impl Line {
                 Self::Climb
             });
         }
-        if game.goal == Goal::Hug || game.outside() {
+        if game.goal == Goal::Hug || game.outside() || (game.in_home() && game.bounce.level == 0) {
             return None;
         }
         Some(if game.bounce.level == MAX_BOUNCE {

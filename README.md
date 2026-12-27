@@ -35,6 +35,14 @@ Lauf gegen die Holzkatze neben der Rutsche oder die vier Bauklötze, um sie zu v
 
 Probier aus, was die Katze mit ihrem Schwanz macht und wie die beiden Kissen auf dem Bett nachgeben. Beim Neustart stehen alle Sachen wieder an ihrem Platz.
 
+### Auf Entdeckungstour durch die Wohnung
+
+Folge von der Rutsche den goldenen Pfoten zum unteren Bildschirmrand. Die Tür mit den bunten Girlanden steht schon offen. Lauf im Flur nach links zum Esstisch. Hier kannst du gleich zu Beginn die Küche und das Wohnzimmer erkunden. Probier das rote Sofa als Trampolin aus oder setz ein Kuscheltier darauf.
+
+Hinter der Küche findest du die Abstellkammer und den Eingangsflur. Stell dich vor eine Tür und drücke <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**, oder klicke auf die eingeblendete Aktion. Lauf dann hindurch. Bad, Elternschlafzimmer, Gäste-WC und Wohnungsausgang bleiben vorerst zu.
+
+Kuschle einmal mit Ina. Dann kannst du im Wohnzimmer die Scheibe mit dem Schmetterling ganz links nach rechts schieben. Die beiden anderen Scheiben bleiben fest. Stell einen mitgebrachten Bauklotz vorher ab. Draußen bist du im selben Garten wie an der Herztür. Du kannst durch die Schiebetür zurücklaufen oder an der Herztür direkt ins Kinderzimmer gehen.
+
 ### Die Kuschelhöhle
 
 Lauf vom blauen Teppich zwischen Leiter und Rutsche auf die rosa Vorhänge zu. Leonie geht von selbst auf alle viere. Du kannst dein Kuscheltier mitnehmen, es in der Höhle hinsetzen und wieder hochheben. Um herauszukommen, bewege dich nach unten zum Teppich. Auch aus einer Ecke findest du so zur Öffnung zurück.
@@ -230,6 +238,8 @@ LEONIE_DATA_DIR="$PWD/target/playtest" cargo run --release --locked --features p
 LEONIE_MOUSE_TEST=1 LEONIE_DATA_DIR="$PWD/target/mouse-check" cargo run --release --locked --features playtest
 cargo build --release --locked
 ```
+
+Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
 
