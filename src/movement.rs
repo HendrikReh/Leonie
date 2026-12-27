@@ -1,0 +1,1117 @@
+use crate::play::{Friends, Props, Toy};
+use crate::{Actions, Menu, Profiles, controls::Page, jump::Jumps, settings::Aids};
+use crate::{
+    enchantment::{CHARGE, DOOR, Magic, Wonder},
+    garden,
+};
+use avian3d::prelude::*;
+use bevy::prelude::*;
+
+pub const LADDER: f32 = -5.15;
+pub const SLIDE: f32 = -2.45;
+pub const DEN: f32 = -3.85;
+pub const BED: f32 = 1.85;
+pub const EDGE: f32 = -1.8;
+pub const TENT: Vec3 = Vec3::new(4.05, 0., -1.95);
+pub const EXIT: Vec3 = Vec3::new(0.35, 0., -4.3);
+const SPAWN: Vec3 = Vec3::new(-3.85, BED + 0.02, -2.8);
+const CENTER: Vec3 = Vec3::new(0., 0.625, 0.);
+const LAUNCH: f32 = 5.5;
+const GRAVITY: f32 = 13.75;
+// At 100 Hz this is the time to press again *after landing*, independent
+// of the optional early press window. The top arc leaves room for the bow.
+const REBOUND_TICKS: u64 = 75;
+pub const MAX_BOUNCE: u8 = 5;
+
+fn over_mattress(p: Vec3) -> bool {
+    (-6.15..=-1.55).contains(&p.x) && (-4.2..=EDGE).contains(&p.z)
+}
+
+#[derive(Default)]
+pub struct Bounce {
+    pub level: u8,
+    pub contact: u64,
+    pub origin: Vec3,
+}
+
+pub const SPARKS: [Vec3; 5] = [
+    Vec3::new(-5.3, 0.35, 1.9),
+    Vec3::new(-2.45, 0.35, 2.4),
+    Vec3::new(0.2, 0.35, 0.25),
+    Vec3::new(2.4, 0.35, 2.15),
+    Vec3::new(5.5, 0.35, 0.9),
+];
+
+pub struct Movement;
+impl Plugin for Movement {
+    fn build(&self, app: &mut App) {
+        app.add_systems(FixedUpdate, (simulate, companion).chain());
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goal {
+    Find,
+    Carry,
+    Hug,
+    Follow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interaction {
+    Up,
+    Down,
+    Slide,
+    Pickup(Toy),
+    Block(usize),
+    Stack(usize),
+    Hug,
+    Leave,
+    Return,
+    Inspect,
+    Investigate,
+    BackGarden,
+}
+
+const CLIMB_TICKS: u32 = 160;
+
+#[derive(Clone, Copy)]
+enum Ride {
+    Slide {
+        start: Vec3,
+        elapsed: u32,
+    },
+    Ladder {
+        bottom: Vec3,
+        top: Vec3,
+        progress: u32,
+        up: bool,
+        automatic: bool,
+    },
+}
+
+#[derive(Resource)]
+pub struct Journey {
+    pub look: crate::look::Look,
+    pub heart: crate::heart::Heart,
+    pub previous: Vec3,
+    pub feet: Vec3,
+    pub yaw: f32,
+    pub step: f32,
+    pub speed: f32,
+    pub grounded: bool,
+    pub goal: Goal,
+    pub friends: Friends,
+    pub props: Props,
+    pub garden: garden::Garden,
+    pub magic: Magic,
+    pub passage: crate::portal::Passage,
+    pub lumies: crate::lumies::Rescues,
+    pub guide: Option<(u64, Vec3)>,
+    pub sparks: [bool; 5],
+    pub jumps: Jumps,
+    pub bounce: Bounce,
+    pub tick: u64,
+    pub hug_start: u64,
+    pub last_spark: Option<(u64, Vec3)>,
+    ride: Option<Ride>,
+    velocity: Vec3,
+}
+impl Default for Journey {
+    fn default() -> Self {
+        Self {
+            look: default(),
+            heart: default(),
+            feet: SPAWN,
+            previous: SPAWN,
+            yaw: 0.,
+            step: 0.,
+            speed: 0.,
+            grounded: true,
+            goal: Goal::Find,
+            friends: default(),
+            props: default(),
+            garden: default(),
+            magic: default(),
+            passage: default(),
+            lumies: default(),
+            guide: None,
+            sparks: [false; 5],
+            jumps: default(),
+            bounce: default(),
+            tick: 0,
+            hug_start: 0,
+            last_spark: None,
+            ride: None,
+            velocity: Vec3::ZERO,
+        }
+    }
+}
+impl Journey {
+    pub fn vertical_speed(&self) -> f32 {
+        self.velocity.y
+    }
+    pub fn slide_progress(&self) -> Option<f32> {
+        match self.ride {
+            Some(Ride::Slide { elapsed, .. }) => Some(elapsed as f32 / 115.),
+            _ => None,
+        }
+    }
+    pub fn riding(&self) -> Option<Interaction> {
+        self.ride.map(|r| match r {
+            Ride::Slide { .. } => Interaction::Slide,
+            Ride::Ladder { up: true, .. } => Interaction::Up,
+            Ride::Ladder { up: false, .. } => Interaction::Down,
+        })
+    }
+    pub fn outside(&self) -> bool {
+        self.feet.x > garden::X * 0.5
+    }
+    pub fn crawling(&self) -> bool {
+        self.feet.y < 0.25
+            && self.ride.is_none()
+            && ((self.feet.x - DEN).abs() < 0.73 && self.feet.z < EDGE + 0.52
+                || (self.feet.x - DEN).abs() < 2.3 && self.feet.z < EDGE - 0.1)
+    }
+    pub fn inside(&self) -> bool {
+        self.feet.xz().distance(TENT.xz()) < 1.78
+    }
+    pub fn on_bed(&self) -> bool {
+        self.feet.y > BED - 0.1 && self.feet.z < EDGE + 0.2 && self.feet.x < -1.45
+    }
+    pub fn interaction(&self) -> Option<Interaction> {
+        if self.scene().is_some() || self.ride.is_some() || !self.grounded || self.goal == Goal::Hug
+        {
+            return None;
+        }
+        if self.passage.start.is_some() {
+            return None;
+        }
+        if self.passage.island && self.nearby(crate::portal::BACK, 1.14) {
+            return Some(Interaction::BackGarden);
+        }
+        if self.props.carried.is_some() {
+            return self.props.top(self.feet).map(Interaction::Stack);
+        }
+        if self.outside() {
+            if self.feet.xz().distance(garden::GATE.xz()) < 1.22 {
+                return Some(Interaction::Return);
+            }
+            if self.awake() && self.friends.held.is_none() {
+                if self.magic.acting(self.tick) {
+                    return None;
+                }
+                if self.nearby(DOOR, 1.82) && self.friends.choice(self.feet).is_none() {
+                    return Some(Interaction::Investigate);
+                }
+            }
+            if !self.awake()
+                && self.garden.complete(self.tick)
+                && self.feet.xz().distance(garden::STONE.xz()) < 1.6
+            {
+                return Some(Interaction::Inspect);
+            }
+        }
+        if self.guide.is_some() && self.feet.xz().distance(EXIT.xz()) < 1.38 {
+            return Some(Interaction::Leave);
+        }
+        // A friend placed at the top of the ladder must still be retrievable.
+        if let Some(toy) = self.friends.choice(self.feet) {
+            return Some(Interaction::Pickup(toy));
+        }
+        if self.crawling() {
+            return None;
+        }
+        self.traversal()
+            .or_else(|| self.friends.held.map(|_| Interaction::Hug))
+            .or_else(|| self.props.top(self.feet).map(Interaction::Block))
+            .or_else(|| {
+                (self.awake() && self.feet.distance(self.heart.companion) < 1.9)
+                    .then_some(Interaction::Hug)
+            })
+    }
+    fn traversal(&self) -> Option<Interaction> {
+        if self.scene().is_some() || self.ride.is_some() || !self.grounded || self.goal == Goal::Hug
+        {
+            return None;
+        }
+        if self.crawling() {
+            return None;
+        }
+        let near = |x, z| self.feet.xz().distance(Vec2::new(x, z));
+        let aligned = (self.feet.x - LADDER).abs() <= 0.72;
+        if self.on_bed() {
+            if near(SLIDE, EDGE - 0.3) < 1.32 {
+                return Some(Interaction::Slide);
+            }
+            if aligned && near(LADDER, EDGE - 0.3) < 1.32 {
+                return Some(Interaction::Down);
+            }
+        }
+        if aligned && self.feet.z <= EDGE + 1.0 && near(LADDER, EDGE + 0.52) < 1.0 {
+            return Some(Interaction::Up);
+        }
+        None
+    }
+    fn free_goal(&self) -> Goal {
+        if self.guide.is_some() {
+            Goal::Follow
+        } else if self.friends.held.is_some() {
+            Goal::Carry
+        } else {
+            Goal::Find
+        }
+    }
+    fn finish_hug(&mut self) {
+        if self.friends.held == Some(Toy::Ina) && self.guide.is_none() {
+            self.guide = Some((self.tick, self.feet));
+        }
+        self.goal = self.free_goal();
+    }
+    fn place_toy(&mut self) {
+        self.friends.put_down(self.feet, self.yaw, &self.props);
+        self.goal = self.free_goal();
+    }
+    fn cross_door(&mut self, outside: bool) {
+        if !self.awake() && self.friends.held != Some(Toy::Ina) {
+            self.place_toy();
+            self.friends.pickup(Toy::Ina);
+        }
+        self.magic.press = None;
+        self.look = default();
+        self.feet = if outside {
+            garden::GATE - Vec3::Z * 1.65
+        } else {
+            EXIT + Vec3::Z * 1.7
+        } + Vec3::Y * 0.01;
+        self.previous = self.feet;
+        self.speed = 0.;
+        self.yaw = if outside { std::f32::consts::PI } else { 0. };
+        self.goal = Goal::Follow;
+        self.guide = Some((self.tick, self.feet));
+    }
+    fn interact(&mut self, action: Interaction, _menu: &mut Menu) {
+        self.velocity = Vec3::ZERO;
+        self.jumps.clear();
+        self.bounce = default();
+        match action {
+            Interaction::Block(i) => self.props.lift(i),
+            Interaction::Stack(i) => self.props.stack(i),
+            Interaction::Pickup(toy) => {
+                self.friends.pickup(toy);
+                self.goal = self.free_goal();
+                self.yaw = 0.;
+            }
+            Interaction::Hug => {
+                self.goal = Goal::Hug;
+                self.hug_start = self.tick;
+                self.magic.cuddle = self.awake() && self.friends.held.is_none();
+                self.magic.press = None;
+                self.yaw = 0.;
+            }
+            Interaction::BackGarden => self.return_to_garden(),
+            Interaction::Leave => self.cross_door(true),
+            Interaction::Return => self.cross_door(false),
+            Interaction::Inspect => self.start_scene(),
+            Interaction::Investigate => self.discover(Wonder::Door),
+            Interaction::Slide => {
+                self.ride = Some(Ride::Slide {
+                    start: self.feet,
+                    elapsed: 0,
+                })
+            }
+            Interaction::Up | Interaction::Down => self.mount(action, true),
+        }
+    }
+
+    fn mount(&mut self, action: Interaction, automatic: bool) {
+        let up = action == Interaction::Up;
+        self.velocity = Vec3::ZERO;
+        self.speed = 0.;
+        self.jumps.clear();
+        self.bounce = default();
+        // Keep the exact entry point so reversing the first step never teleports Leonie.
+        self.ride = Some(Ride::Ladder {
+            bottom: if up {
+                self.feet
+            } else {
+                Vec3::new(LADDER, 0.01, EDGE + 0.73)
+            },
+            top: if up {
+                Vec3::new(LADDER, BED + 0.01, EDGE - 0.45)
+            } else {
+                self.feet
+            },
+            progress: if up { 0 } else { CLIMB_TICKS },
+            up,
+            automatic,
+        });
+        self.yaw = std::f32::consts::PI;
+    }
+
+    fn approach_ladder(&mut self, direction: Vec2) -> bool {
+        if direction.y.abs() < 0.35 || direction.x.abs() > direction.y.abs() {
+            return false;
+        }
+        let action = if direction.y < 0. {
+            Interaction::Up
+        } else {
+            Interaction::Down
+        };
+        if self.traversal() != Some(action) {
+            return false;
+        }
+        self.mount(action, false);
+        true
+    }
+
+    fn traverse(&mut self, ride: Ride, input_y: f32, interact: bool) {
+        match ride {
+            Ride::Slide { start, elapsed } => {
+                let elapsed = elapsed + 1;
+                let t = (elapsed as f32 / 115.).min(1.);
+                let lip = Vec3::new(SLIDE, BED + 0.04, EDGE);
+                self.feet = if t < 0.25 {
+                    start.lerp(lip, t * 4.)
+                } else {
+                    let progress = ((t - 0.25) / 0.75).powi(2);
+                    Vec3::new(
+                        SLIDE,
+                        0.02 + BED * (1. - progress * 1.14).max(0.),
+                        EDGE + 3.92 * progress,
+                    )
+                };
+                self.yaw = 0.;
+                self.speed = 0.;
+                self.ride = (t < 1.).then_some(Ride::Slide { start, elapsed });
+            }
+            Ride::Ladder {
+                bottom,
+                top,
+                mut progress,
+                mut up,
+                mut automatic,
+            } => {
+                if input_y.abs() >= 0.25 {
+                    let heading_up = input_y < 0.;
+                    if heading_up != up {
+                        automatic = false;
+                    }
+                    up = heading_up;
+                } else if !automatic && !interact {
+                    return;
+                }
+                automatic |= interact;
+                progress = if up {
+                    (progress + 1).min(CLIMB_TICKS)
+                } else {
+                    progress.saturating_sub(1)
+                };
+                let foot = Vec3::new(LADDER, 0.02, EDGE + 0.42);
+                let lip = Vec3::new(LADDER, BED + 0.03, EDGE + 0.42);
+                let t = progress as f32 / CLIMB_TICKS as f32;
+                self.feet = if t < 0.15 {
+                    bottom.lerp(foot, t / 0.15)
+                } else if t <= 0.8 {
+                    foot.lerp(lip, (t - 0.15) / 0.65)
+                } else {
+                    lip.lerp(top, (t - 0.8) / 0.2)
+                };
+                self.step = self.feet.y / 0.37 * std::f32::consts::PI;
+                self.ride = (progress > 0 && progress < CLIMB_TICKS).then_some(Ride::Ladder {
+                    bottom,
+                    top,
+                    progress,
+                    up,
+                    automatic,
+                });
+            }
+        }
+    }
+
+    fn on_mattress(&self) -> bool {
+        self.grounded && over_mattress(self.feet) && (self.feet.y - BED).abs() < 0.04
+    }
+
+    fn launch(&mut self) {
+        if self.enchanted() && self.grounded {
+            self.magic.spring = garden::cap(self.feet);
+        }
+        self.velocity.y = if self.enchanted() && self.grounded && self.magic.spring.is_some() {
+            (2. * GRAVITY * 1.72).sqrt()
+        } else if self.on_mattress() {
+            let level = (self.bounce.level + 1).min(MAX_BOUNCE);
+            self.bounce = Bounce {
+                level,
+                contact: self.tick,
+                origin: self.feet,
+            };
+            let height = 1.0 + 0.25 * f32::from(level);
+            (2. * GRAVITY * height).sqrt()
+        } else {
+            // A late jump off the edge is still an ordinary jump.
+            self.bounce = default();
+            LAUNCH
+        };
+        self.grounded = false;
+    }
+
+    fn advance(
+        &mut self,
+        dir: Vec2,
+        pressed: Option<u64>,
+        aids: Aids,
+        dt: f32,
+        sweep: impl FnOnce(Vec3, Vec3) -> (Vec3, bool),
+    ) {
+        if self.grounded && self.tick - self.bounce.contact > REBOUND_TICKS {
+            self.bounce = default();
+        }
+        let crawl = self.crawling();
+        // The curtain panels are out of frame inside the den. Slide along them
+        // towards the gap while the player holds 'out', without taking over steering.
+        let mut dir = dir;
+        let towards_gap = DEN - self.feet.x;
+        if crawl
+            && self.feet.z > EDGE - 0.64
+            && dir.y > 0.25
+            && dir.x.abs() < 0.24
+            && towards_gap.abs() > 0.34
+        {
+            dir = Vec2::new(towards_gap.signum(), 0.45) * dir.y * 0.9;
+        }
+        let v = Vec3::new(dir.x, 0., dir.y) * if crawl { 2.1 } else { 5. };
+        if crawl {
+            self.jumps.clear();
+        }
+        self.velocity.x = v.x;
+        self.velocity.z = v.z;
+        let air_available = self.awake() && !self.heart.air_used;
+        if !crawl
+            && !self.magic.slamming
+            && let Some(press_tick) = pressed
+            && let Some(takeoff) = self
+                .jumps
+                .press(press_tick, self.grounded, air_available, aids)
+        {
+            if takeoff == crate::jump::Takeoff::Air {
+                self.heart.air_used = true;
+                if let Some(i) = self.magic.spring {
+                    self.magic.sprung_from = i;
+                    self.discover(Wonder::Spring);
+                }
+            }
+            self.launch();
+        }
+        if self.magic.slamming {
+            self.velocity.y = -11.;
+        } else if self.awake() && self.heart.glide && !self.grounded {
+            if self.velocity.y < -0.5 && self.enchanted() && self.nearby(garden::POND, 2.4) {
+                self.discover(Wonder::Bubbles);
+            }
+            self.velocity.y = self.velocity.y.max(-1.5);
+        }
+        let was_grounded = self.grounded;
+        self.velocity.y -= GRAVITY * dt * 0.5;
+        let (feet, land) = sweep(self.feet, self.velocity);
+        let was_inside = self.inside();
+        self.feet = feet;
+        if !was_inside && self.inside() {
+            self.friends.enter_tent();
+        }
+        self.velocity.y -= GRAVITY * dt * 0.5;
+        self.grounded = land && self.velocity.y <= 0.;
+        if self.outside() && !self.at_tree() {
+            self.garden
+                .visit(self.feet, self.tick, self.grounded && !was_grounded);
+        }
+        if self.bounce.level > 0 {
+            if !over_mattress(self.feet) || (self.grounded && !self.on_mattress()) {
+                self.bounce = default();
+            } else if self.grounded && !was_grounded {
+                self.bounce.contact = self.tick;
+            }
+        }
+        if self.grounded {
+            if self.magic.slamming {
+                self.magic.slamming = false;
+                self.magic.impact = Some((self.tick, self.feet));
+                if self.nearby(garden::CARROT, 1.85) {
+                    self.discover(Wonder::Roots);
+                }
+            }
+            self.magic.spring = None;
+            self.velocity.y = 0.;
+            self.heart.air_used = false;
+            if !was_grounded && !self.crawling() && self.jumps.land(self.tick, aids) {
+                self.launch();
+            }
+        } else if was_grounded {
+            self.jumps.left_edge(self.tick, aids);
+        }
+        self.speed = v.length();
+        if self.speed > 0.1 {
+            let angle = v.x.atan2(v.z) - self.yaw;
+            self.yaw += angle.sin().atan2(angle.cos()) * 0.23;
+            self.step += self.speed * dt * 3.2;
+        }
+        for (i, p) in SPARKS.iter().enumerate() {
+            if !self.sparks[i] && (self.feet + Vec3::Y * 0.4).distance(*p) < 0.77 {
+                self.sparks[i] = true;
+                self.last_spark = Some((self.tick, *p));
+            }
+        }
+    }
+}
+
+fn companion(mut game: ResMut<Journey>, menu: Res<Menu>, mut profiles: ResMut<Profiles>) {
+    if menu.page != Page::Playing {
+        return;
+    }
+    game.follow();
+    if game.awake() {
+        profiles.remember_garden(game.magic.hearts, game.lumies.saved, &game.passage);
+    } else if game.garden.complete(game.tick) {
+        profiles.remember(crate::settings::Progress::Stone);
+    }
+}
+
+fn simulate(
+    mut game: ResMut<Journey>,
+    mut menu: ResMut<Menu>,
+    mut input: ResMut<Actions>,
+    profiles: Res<Profiles>,
+    mover: MoveAndSlide,
+    time: Res<Time<Fixed>>,
+    mut shape: Local<Option<Collider>>,
+) {
+    if menu.page != Page::Playing {
+        return;
+    }
+    let center = std::mem::take(&mut input.center);
+    let direction = game.steer(input.direction, input.look, center, time.delta_secs());
+    let jump = std::mem::take(&mut input.jump);
+    let interact = std::mem::take(&mut input.interact);
+    let slam = std::mem::take(&mut input.slam);
+    let place = std::mem::take(&mut input.place);
+    let cycle = std::mem::take(&mut input.cycle);
+    game.previous = game.feet;
+    game.props.previous = game.props.positions;
+    game.tick += 1;
+    if let Some(t) = game.scene() {
+        if t >= crate::heart::LENGTH {
+            game.wake();
+        }
+        return;
+    }
+    if let Some(t) = game.travel_time() {
+        game.velocity = Vec3::ZERO;
+        game.travel_step(t, input.direction);
+        return;
+    }
+    game.heart.glide = input.glide;
+    if slam && game.enchanted() && !game.grounded {
+        game.magic.slamming = true;
+        game.jumps.clear();
+    }
+    let free = game.awake()
+        && game.friends.held.is_none()
+        && game.props.carried.is_none()
+        && game.goal != Goal::Hug
+        && game.ride.is_none();
+    if place && free {
+        game.magic.press = Some(game.tick);
+        game.wave(false);
+    }
+    if !free || !input.charge {
+        game.magic.press = None;
+    }
+    if game
+        .magic
+        .press
+        .is_some_and(|start| game.tick - start == CHARGE)
+    {
+        game.wave(true);
+    }
+    if let Some(ride) = game.ride {
+        game.traverse(ride, input.direction.y, interact);
+        return;
+    }
+    if game.goal == Goal::Hug {
+        game.speed = 0.;
+        game.magic.cuddle &= input.embrace;
+        if game.magic.cuddle && game.tick - game.hug_start == CHARGE {
+            game.wave(true);
+            if game.nearby(garden::PICNIC, 1.88) {
+                game.discover(Wonder::Picnic);
+            }
+        }
+        if game.tick - game.hug_start >= 160 {
+            game.finish_hug();
+        }
+        return;
+    }
+    if game.grounded {
+        let feet = game.feet;
+        if place && game.props.carried.is_some() {
+            let g = &mut *game;
+            g.props.lower(feet, g.yaw, &g.friends);
+            return;
+        }
+        if place && game.friends.held.is_some() {
+            game.place_toy();
+            return;
+        }
+        if cycle != 0 {
+            game.friends.cycle(feet, cycle);
+        }
+    }
+    if interact && let Some(action) = game.interaction() {
+        game.interact(action, &mut menu);
+        return;
+    }
+    if jump.is_none() && game.props.carried.is_none() && game.approach_ladder(direction) {
+        return;
+    }
+    let island = game.passage.island;
+    let capsule = shape.get_or_insert_with(|| Collider::capsule(0.26, 0.73));
+    game.advance(
+        direction,
+        jump,
+        profiles.aids(),
+        time.delta_secs(),
+        |feet, v| {
+            let mut grounded = false;
+            let result = mover.move_and_slide(
+                capsule,
+                feet + CENTER,
+                Quat::IDENTITY,
+                v,
+                time.delta(),
+                &MoveAndSlideConfig::default(),
+                &SpatialQueryFilter::default(),
+                |hit| {
+                    if hit.normal.y > 0.7 {
+                        grounded = true;
+                    }
+                    MoveAndSlideHitResponse::Accept
+                },
+            );
+            let mut next = result.position - CENTER;
+            if island {
+                next = crate::portal::island_floor(next);
+                if next.y <= 0.01 && v.y <= 0. {
+                    next.y = 0.01;
+                    grounded = true;
+                }
+                return (next, grounded);
+            }
+            if feet.x > garden::X * 0.5 {
+                next.x = next.x.clamp(garden::X - 9., garden::X + 9.);
+                next.z = next.z.clamp(-4.65, 7.3);
+                // Soft caps: walk on from any side and jump in place, or land from a distance.
+                let floor = garden::floor(next) + 0.01;
+                if next.y <= floor && v.y <= 0. {
+                    next.y = floor;
+                    grounded = true;
+                }
+                return (next, grounded);
+            }
+            // Numerical fallback at the open edge of the dollhouse.
+            next.x = next.x.clamp(-6.15, 6.15);
+            next.z = next.z.clamp(-4.18, 4.14);
+            // The collision skin can leave the feet a few millimetres above
+            // the mattress without a new contact on a horizontal step.
+            if v.y <= 0. && over_mattress(next) && (BED - 0.01..=BED + 0.011).contains(&next.y) {
+                next.y = BED + 0.01;
+                grounded = true;
+            }
+            if next.y <= 0.011 && v.y <= 0. {
+                next.y = 0.01;
+                grounded = true;
+            }
+            (next, grounded)
+        },
+    );
+    game.try_portal(direction);
+    let game = &mut *game;
+    if game.grounded {
+        game.props
+            .push(game.previous, game.feet, game.tick, &game.friends);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn both_paths_end_on_rug_and_ladder_returns_to_bed() {
+        for action in [Interaction::Slide, Interaction::Down] {
+            let mut j = Journey::default();
+            j.interact(action, &mut Menu::default());
+            while let Some(r) = j.ride {
+                j.traverse(r, 0., false);
+            }
+            assert!(j.feet.y < 0.04);
+            if action == Interaction::Down {
+                assert_eq!(j.interaction(), Some(Interaction::Up));
+                j.interact(Interaction::Up, &mut Menu::default());
+                while let Some(r) = j.ride {
+                    j.traverse(r, 0., false);
+                }
+                assert!(j.on_bed());
+            }
+        }
+    }
+    #[test]
+    fn climb_stops_reverses_and_dismounts_at_both_ends() {
+        let mut j = Journey {
+            feet: Vec3::new(LADDER, 0.01, EDGE + 0.8),
+            ..default()
+        };
+        assert!(!j.approach_ladder(Vec2::Y));
+        assert!(j.approach_ladder(Vec2::NEG_Y));
+        for _ in 0..80 {
+            j.traverse(j.ride.unwrap(), -1., false);
+        }
+        let mid = j.feet;
+        assert!((mid.y - BED * 0.5).abs() < 0.15);
+        for _ in 0..70 {
+            j.traverse(j.ride.unwrap(), 0., false);
+        }
+        assert_eq!(j.feet, mid);
+        j.traverse(j.ride.unwrap(), 1., false);
+        assert!(j.feet.y < mid.y);
+        j.traverse(j.ride.unwrap(), -1., false);
+        assert_eq!(j.feet, mid);
+        for _ in 0..80 {
+            j.traverse(j.ride.unwrap(), -1., false);
+        }
+        assert!(j.on_bed() && j.riding().is_none());
+        assert!(j.approach_ladder(Vec2::Y));
+        for _ in 0..CLIMB_TICKS {
+            j.traverse(j.ride.unwrap(), 1., false);
+        }
+        assert_eq!(j.interaction(), Some(Interaction::Up));
+        assert!(j.feet.y < 0.04);
+    }
+
+    #[test]
+    fn carrying_ina_keeps_ladder_available() {
+        let mut j = Journey {
+            feet: Vec3::new(LADDER, 0.01, EDGE + 0.75),
+            goal: Goal::Carry,
+            ..default()
+        };
+        j.friends.pickup(Toy::Ina);
+        assert_eq!(j.interaction(), Some(Interaction::Up));
+        assert!(j.approach_ladder(Vec2::NEG_Y));
+        for _ in 0..CLIMB_TICKS {
+            j.traverse(j.ride.unwrap(), -1., false);
+        }
+        assert_eq!(j.interaction(), Some(Interaction::Down));
+        assert_eq!(j.goal, Goal::Carry);
+        j.feet.x = SPAWN.x;
+        assert_eq!(j.interaction(), Some(Interaction::Hug));
+    }
+    #[test]
+    fn tent_visits_start_one_forward_press_before_ina() {
+        let mut j = Journey::default();
+        let walk_to = |j: &mut Journey, feet| {
+            j.advance(Vec2::ZERO, None, Aids::default(), 0.01, |_, _| (feet, true));
+        };
+        walk_to(&mut j, TENT + Vec3::Z);
+        assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+        j.friends.cycle(j.feet, 1);
+        walk_to(&mut j, TENT);
+        assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Ina)));
+        walk_to(&mut j, TENT + 2. * Vec3::Z);
+        walk_to(&mut j, TENT);
+        assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+        j.friends.cycle(j.feet, 1);
+        assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Ina)));
+    }
+
+    #[test]
+    fn moved_toys_are_skipped_when_learning_to_select_ina() {
+        let mut friends = Friends::default();
+        friends.placed[Toy::Cat as usize] = Some(Vec3::ZERO);
+        assert_eq!(friends.choice(TENT), Some(Toy::Chick));
+        assert_eq!(friends.next_choice(TENT, 1), Some(Toy::Ina));
+        friends.placed[Toy::Ina as usize] = Some(Vec3::Z);
+        assert_eq!(friends.next_choice(TENT, 1), Some(Toy::Bird));
+    }
+
+    #[test]
+    fn every_friend_can_be_chosen_hugged_placed_and_retrieved() {
+        let tent = TENT + Vec3::Z;
+        let mut order = Toy::ALL;
+        order.rotate_right(1); // The cat precedes Ina.
+        for (steps, toy) in order.into_iter().enumerate() {
+            let mut j = Journey {
+                feet: tent,
+                ..default()
+            };
+            let mut menu = Menu::default();
+            for _ in 0..steps {
+                j.friends.cycle(tent, 1);
+            }
+            let pickup = Interaction::Pickup(toy);
+            assert_eq!(j.interaction(), Some(pickup));
+            j.interact(pickup, &mut menu);
+            assert_eq!(j.friends.held, Some(toy));
+            assert_eq!(j.interaction(), Some(Interaction::Hug));
+            j.interact(Interaction::Hug, &mut menu);
+            j.finish_hug();
+            assert_eq!(j.guide.is_some(), toy == Toy::Ina);
+            for spot in [Vec3::Z, Vec3::new(LADDER, BED, EDGE - 0.65), tent] {
+                j.feet = spot;
+                j.place_toy();
+                assert!(j.friends.held.is_none());
+                assert_eq!(j.friends.placed[toy as usize].is_none(), spot == tent);
+                assert_eq!(j.interaction(), Some(pickup));
+                j.interact(pickup, &mut menu);
+                assert!(j.friends.placed.iter().all(Option::is_none));
+            }
+        }
+    }
+
+    #[test]
+    fn ina_rejoins_at_door_after_other_cuddles() {
+        let mut j = Journey {
+            feet: TENT + Vec3::Z,
+            ..default()
+        };
+        let mut menu = Menu::default();
+        menu.open(Page::Playing);
+        for toy in [Toy::Ina, Toy::Cub] {
+            j.interact(Interaction::Pickup(toy), &mut menu);
+            j.interact(Interaction::Hug, &mut menu);
+            j.finish_hug();
+            if toy == Toy::Ina {
+                j.place_toy();
+            }
+            j.tick += 500;
+        }
+        assert_eq!(j.guide.unwrap().0, 0);
+        j.feet = EXIT + Vec3::Z;
+        assert_eq!(j.interaction(), Some(Interaction::Leave));
+        j.interact(Interaction::Leave, &mut menu);
+        assert!(j.outside());
+        assert_eq!(menu.page, Page::Playing);
+        j.garden.lit[0] = Some(1);
+        j.feet = garden::GATE;
+        j.place_toy();
+        assert_eq!(j.interaction(), Some(Interaction::Return));
+        j.interact(Interaction::Return, &mut menu);
+        assert!(!j.outside());
+        assert_eq!(j.previous, j.feet);
+        j.interact(Interaction::Leave, &mut menu);
+        assert_eq!(j.garden.lit[0], Some(1));
+        assert_eq!(j.friends.held, Some(Toy::Ina));
+        assert!(j.friends.placed[Toy::Cub as usize].is_some());
+    }
+
+    #[test]
+    fn a_toy_can_be_set_down_and_retrieved_inside_the_den() {
+        let mut j = Journey {
+            feet: Vec3::new(DEN, 0.01, -3.1),
+            ..default()
+        };
+        j.friends.pickup(Toy::Ina);
+        assert!(j.crawling());
+        assert_eq!(j.interaction(), None);
+        j.place_toy();
+        assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Ina)));
+        j.interact(Interaction::Pickup(Toy::Ina), &mut Menu::default());
+        assert!(j.crawling());
+        j.feet.z = 0.;
+        assert!(!j.crawling());
+        assert_eq!(j.interaction(), Some(Interaction::Hug));
+    }
+    fn bed_step(j: &mut Journey, press: bool, aids: Aids) {
+        j.tick += 1;
+        j.advance(Vec2::ZERO, press.then_some(j.tick), aids, 0.01, |p, v| {
+            let mut next = p + v * 0.01;
+            next.y = next.y.max(BED);
+            (next, next.y == BED)
+        });
+    }
+
+    #[test]
+    fn one_air_jump_per_landing_and_glide_only_after_awakening() {
+        for awake in [false, true] {
+            let mut j = Journey::checkpoint(awake);
+            let step = |j: &mut Journey, press: bool| {
+                j.tick += 1;
+                j.advance(
+                    Vec2::ZERO,
+                    press.then_some(j.tick),
+                    default(),
+                    0.01,
+                    |p, v| {
+                        let mut next = p + v * 0.01;
+                        next.y = next.y.max(0.01);
+                        (next, next.y == 0.01)
+                    },
+                );
+            };
+            for _ in 0..2 {
+                step(&mut j, true);
+                for _ in 0..30 {
+                    step(&mut j, false);
+                }
+                let before = j.velocity.y;
+                step(&mut j, true);
+                assert_eq!(j.velocity.y > before, awake);
+                let after = j.velocity.y;
+                step(&mut j, true);
+                assert!(j.velocity.y < after);
+                j.heart.glide = true;
+                let mut fastest = 0_f32;
+                for _ in 0..300 {
+                    step(&mut j, false);
+                    fastest = fastest.min(j.velocity.y);
+                    if j.grounded {
+                        break;
+                    }
+                }
+                assert_eq!(fastest > -1.7, awake);
+                assert!(j.grounded && !j.heart.air_used);
+            }
+        }
+    }
+
+    #[test]
+    fn awake_ina_returns_to_room_without_replacing_a_carried_friend() {
+        let mut j = Journey::checkpoint(true);
+        j.friends.pickup(Toy::Cat);
+        for outside in [false, true, false] {
+            j.cross_door(outside);
+            j.follow();
+            assert!(j.heart.companion.distance(j.feet) < 1.6);
+            assert_eq!(j.friends.held, Some(Toy::Cat));
+            assert_eq!(j.outside(), outside);
+        }
+        j.place_toy();
+        j.feet = Vec3::new(1.0, 0.01, 1.0);
+        for _ in 0..120 {
+            j.follow();
+        }
+        assert_eq!(j.interaction(), Some(Interaction::Hug));
+        j.interact(Interaction::Hug, &mut Menu::default());
+        for _ in 0..30 {
+            j.follow();
+        }
+        assert!(j.heart.companion.xz().distance(j.feet.xz()) < 0.5);
+        j.finish_hug();
+        assert!(j.awake() && j.friends.held.is_none());
+    }
+
+    #[test]
+    fn bounce_window_starts_on_landing_and_caps_height() {
+        for delay in [1, REBOUND_TICKS, REBOUND_TICKS + 1] {
+            let mut j = Journey::default();
+            j.feet.y = BED;
+            for n in 1..=7 {
+                let level = if delay > REBOUND_TICKS {
+                    1
+                } else {
+                    n.min(MAX_BOUNCE)
+                };
+                bed_step(&mut j, true, Aids::default());
+                assert_eq!(j.bounce.level, level);
+                let mut peak = j.feet.y;
+                for _ in 0..140 {
+                    bed_step(&mut j, false, Aids::default());
+                    peak = peak.max(j.feet.y);
+                    if j.grounded {
+                        break;
+                    }
+                }
+                assert!(j.grounded);
+                assert!((peak - BED - (1. + f32::from(level) * 0.25)).abs() < 0.001);
+                for _ in 1..delay {
+                    bed_step(&mut j, false, Aids::default());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_buffered_press_rebounds_on_landing() {
+        for late in [false, true] {
+            for early in [false, true] {
+                let aids = Aids { late, early };
+                let mut j = Journey::default();
+                bed_step(&mut j, true, aids);
+                for _ in 0..78 {
+                    bed_step(&mut j, false, aids);
+                }
+                assert!(!j.grounded);
+                bed_step(&mut j, true, aids);
+                for _ in 0..12 {
+                    bed_step(&mut j, false, aids);
+                }
+                assert_eq!(j.bounce.level, if early { 2 } else { 1 });
+                assert_eq!(j.grounded, !early);
+                for _ in 0..120 {
+                    bed_step(&mut j, false, aids);
+                }
+                assert!(j.grounded);
+            }
+        }
+    }
+
+    #[test]
+    fn leaving_the_bed_clears_the_boost_even_for_late_jumps() {
+        let mut j = Journey::default();
+        j.bounce.level = MAX_BOUNCE;
+        j.feet.z = EDGE;
+        j.advance(Vec2::Y, None, Aids::default(), 0.01, |p, v| {
+            (p + v * 0.01, false)
+        });
+        assert_eq!(j.bounce.level, 0);
+        j.advance(Vec2::ZERO, Some(1), Aids::default(), 0.01, |p, v| {
+            (p + v * 0.01, false)
+        });
+        assert!((j.velocity.y - (LAUNCH - GRAVITY * 0.01)).abs() < 0.001);
+        assert_eq!(j.bounce.level, 0);
+        for action in [Interaction::Slide, Interaction::Down] {
+            let mut j = Journey::default();
+            j.bounce.level = MAX_BOUNCE;
+            j.interact(action, &mut Menu::default());
+            assert_eq!(j.bounce.level, 0);
+        }
+    }
+
+    #[test]
+    fn fixed_steps_match_across_render_rates() {
+        for fps in [30, 60, 90, 120, 144] {
+            let mut j = Journey {
+                feet: Vec3::ZERO,
+                ..default()
+            };
+            let mut peak = 0.0_f32;
+            let mut jump = Some(0);
+            for frame in 1..=fps {
+                while j.tick < frame * 100 / fps {
+                    j.tick += 1;
+                    j.advance(
+                        Vec2::ZERO,
+                        std::mem::take(&mut jump),
+                        Aids::default(),
+                        0.01,
+                        |p, v| {
+                            let next = p + v * 0.01;
+                            (next.max(Vec3::ZERO), next.y <= 0.)
+                        },
+                    );
+                    peak = peak.max(j.feet.y);
+                }
+            }
+            assert!((peak - 1.1).abs() < 0.001);
+            assert!(j.grounded);
+        }
+    }
+}

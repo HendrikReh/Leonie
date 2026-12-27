@@ -1,0 +1,669 @@
+use crate::play::{CAT, Toy};
+use crate::{
+    Menu,
+    controls::Page,
+    movement::{BED, EXIT, Goal, Interaction, Journey, SPARKS, TENT},
+};
+use crate::{
+    garden,
+    heart::{self, ease},
+};
+use bevy::prelude::*;
+
+pub struct Presentation;
+impl Plugin for Presentation {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                crate::room::bind_bedroom,
+                present,
+                portrait_focus,
+                crate::room::lumies::animate,
+            )
+                .chain(),
+        );
+    }
+}
+
+#[derive(Component)]
+pub enum Part {
+    Camera,
+    Moss,
+    Glint(usize),
+    Wave(usize),
+    Player,
+    Curtains,
+    Fairy(usize),
+    Friend(Toy, Transform),
+    Pushable(usize, f32),
+    CatEye(f32),
+    Tail,
+    Pillow,
+    Mattress,
+    BounceHeart(u8),
+    Roof,
+    Guide,
+    Spark(usize),
+    Heart(usize),
+}
+
+// Start each selection with a hop, a smaller rebound, then a short rest.
+// Use simulation ticks so pausing also freezes the toy.
+fn animate_selection(t: &mut Transform, toy: Toy, ticks: u64) {
+    let (phase, height, tilt) = match ticks % 140 {
+        n @ 0..48 => (n as f32 / 48., 0.26, 0.21),
+        n @ 48..68 => ((n - 48) as f32 / 20., 0.045, 0.055),
+        _ => return,
+    };
+    let arc = 4. * phase * (1. - phase);
+    let wiggle = tilt * arc * (std::f32::consts::TAU * phase).sin();
+
+    // Most plush models have their origin at the feet. Rock around the middle
+    // so the taller toys don't swing into their neighbours.
+    let pivot = Vec3::Y * (toy.centre() * t.scale.y);
+    let centre = t.rotation * pivot;
+    t.rotation *= Quat::from_rotation_z(wiggle);
+    t.translation += Vec3::Y * (height * arc) + centre - t.rotation * pivot;
+}
+
+// Soften distant scenery during the scripted close-ups only. During play
+// even the farthest landing and collectibles stay in focus.
+fn portrait_focus(
+    mut commands: Commands,
+    game: Res<Journey>,
+    mut cameras: Query<
+        (Entity, Option<&mut bevy::post_process::dof::DepthOfField>),
+        With<Camera3d>,
+    >,
+) {
+    use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
+    for (entity, effect) in &mut cameras {
+        let Some(tick) = game.scene() else {
+            if effect.is_some() {
+                commands.entity(entity).remove::<DepthOfField>();
+            }
+            continue;
+        };
+        let s = tick as f32 * 0.01;
+        let distance = heart::camera(s).1.length();
+        let settings = DepthOfField {
+            mode: DepthOfFieldMode::Gaussian,
+            focal_distance: distance,
+            aperture_f_stops: 0.46,
+            max_circle_of_confusion_diameter: 18.,
+            max_depth: 18.,
+            ..default()
+        };
+        if let Some(mut lens) = effect {
+            *lens = settings;
+        } else {
+            commands.entity(entity).insert(settings);
+        }
+    }
+}
+
+fn present(
+    game: Res<Journey>,
+    menu: Res<Menu>,
+    time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility)>,
+    mut selection: Local<Option<(Toy, u64)>>,
+) {
+    let pos = game.previous.lerp(game.feet, fixed.overstep_fraction());
+    let facing = Quat::from_rotation_y(game.yaw);
+    let walk = game.speed.min(2.) * 0.5;
+    let climbing = matches!(game.riding(), Some(Interaction::Up | Interaction::Down));
+    let swing = game.step.sin() * if climbing { 1. } else { walk };
+    let bob = if game.grounded && !climbing {
+        swing.abs() * 0.055
+    } else {
+        0.
+    };
+    let now = game.tick as f32 * 0.01;
+    let level = f32::from(game.bounce.level);
+    let age = (game.tick - game.bounce.contact) as f32 * 0.01;
+    let spring = if level > 0. {
+        -(age * 32.).sin() * (1. - age * 3.).max(0.).powi(2) * (0.055 + level * 0.005)
+    } else {
+        0.
+    };
+    let crawl = game.crawling();
+    let scene = game.scene().map(|t| t as f32 * 0.01);
+    let s = scene.unwrap_or(-1.);
+    let hug = game.goal == Goal::Hug;
+    let stride = game.heart.step.sin() * walk;
+    // The story has its own small heart of lights. Keep the much larger
+    // interactive pulse out of the close-ups.
+    let pulse = game
+        .heart
+        .pulse
+        .map(|(start, point)| ((game.tick - start) as f32 * 0.01, point));
+    *selection = match game.interaction() {
+        Some(Interaction::Pickup(id)) => match *selection {
+            Some((last, start)) if last == id && start <= game.tick => Some((id, start)),
+            _ => Some((id, game.tick)),
+        },
+        _ => None,
+    };
+    let reaction = |i: usize| {
+        game.props.last_push[i].map_or(Vec2::ZERO, |(start, dir)| {
+            let age = (game.tick - start) as f32 * 0.01;
+            dir * (1. - age * 2.6).max(0.) * (age * 21.).cos()
+        })
+    };
+    for (part, mut t, mut visible) in &mut parts {
+        match *part {
+            Part::Camera => {
+                let overview =
+                    menu.page == Page::Title || (menu.page == Page::Options && !menu.from_pause);
+                let (focus, offset) = if overview {
+                    (Vec3::new(-2.87, 0.96, -0.6), Vec3::new(0., 6.5, 12.0))
+                } else if let Some(t) = game.travel_time() {
+                    game.flight_camera(t)
+                } else if game.passage.island && !hug {
+                    let center = crate::portal::CENTER;
+                    (
+                        center
+                            + vec3(
+                                (pos.x - center.x) * 0.63,
+                                1.97 + pos.y * 0.36,
+                                pos.z * 0.57 - 0.98,
+                            ),
+                        vec3(0., 5.48, 11.05),
+                    )
+                } else if let Some(t) = game.scene() {
+                    crate::heart::camera(t as f32 * 0.01)
+                } else if crawl {
+                    (
+                        Vec3::new(pos.x * 0.60 - 1.54, 0.61, pos.z.min(-2.2)),
+                        Vec3::new(0., 0.72, 3.88),
+                    )
+                } else if game.outside() && !hug {
+                    let x = garden::X + (pos.x - garden::X) * 0.81;
+                    (
+                        Vec3::new(x, 1.17 + 0.3 * pos.y, pos.z * 0.77 - 1.24),
+                        Vec3::new(0., 5.94, 9.18),
+                    )
+                } else if hug {
+                    (pos + Vec3::Y * 0.74, Vec3::new(0., 0.85, 3.62))
+                } else {
+                    let focus = Vec3::new(
+                        pos.x * 0.73,
+                        0.63 + pos.y.min(BED) * 0.63 + 0.21 * level,
+                        pos.z * 0.56 - 0.18,
+                    );
+                    // Ease closer at the entrance while keeping the direction of travel stable.
+                    let approach = (2.12 - pos.xz().distance(TENT.xz())).clamp(0., 1.);
+                    let close = approach * approach * (3. - 2. * approach);
+                    let centre = TENT + Vec3::new(0., 0.82 + pos.y * 0.35, 0.24);
+                    (
+                        focus.lerp(centre, close),
+                        Vec3::new(0., 5.18, 7.44).lerp(Vec3::new(0., 3.03, 3.97), close),
+                    )
+                };
+                let (focus, offset) = if overview {
+                    (focus, offset)
+                } else {
+                    game.orbit(pos, focus, offset)
+                };
+                let change_room = (t.translation.x - focus.x).abs() > 20.;
+                let k = if change_room || scene.is_some() && s > 0.9 {
+                    1.
+                } else {
+                    1. - (-7.8 * time.delta_secs()).exp()
+                };
+                let dest = Transform::from_translation(focus + offset).looking_at(focus, Vec3::Y);
+                t.translation = t.translation.lerp(dest.translation, k);
+                t.rotation = t.rotation.slerp(dest.rotation, k);
+            }
+            Part::Fairy(i) => {
+                let w = (now * 4. - i as f32 * 0.67).sin();
+                t.scale = Vec3::splat(if crawl { 0.15 + 0.045 * w } else { 0.095 });
+            }
+            Part::Curtains => {
+                *visible = if crawl {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+            }
+            Part::Player | Part::Friend(Toy::Ina, _) if crate::actors::paired(&game).is_some() => {
+                *t = Transform::from_translation(pos + Vec3::X * 0.43);
+            }
+            Part::Moss => {
+                let f = ease(s, 0.3, 2.8) - ease(s, 36., 38.);
+                *visible = if f > 0. {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                t.scale = Vec3::splat(f);
+            }
+            Part::Glint(i) => {
+                let u = ease(s, 37.95, 40.3);
+                let fade = u * (1. - ease(s, 43.6, 46.4));
+                *visible = if fade > 0. {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if fade <= 0. {
+                    continue;
+                }
+                let a = std::f32::consts::TAU * i as f32 / 48.;
+                let shape = vec3(
+                    16. * a.sin().powi(3),
+                    13. * a.cos() - 5. * (2. * a).cos() - 2. * (3. * a).cos() - (4. * a).cos(),
+                    0.,
+                );
+                t.translation = heart::PLACE
+                    + Vec3::X * 0.43
+                    + vec3(-0.185, 0.689, 0.282).lerp(vec3(0.134, 1.085, 0.04), u)
+                    + shape * (0.011 * (0.15 + u));
+                t.scale = Vec3::splat(0.021 * fade * (1. + 0.26 * (a * 5. + s * 4.).sin()));
+            }
+            Part::Player => {
+                t.translation = pos + Vec3::Y * (0.006 + if game.grounded { spring } else { 0. });
+                let impact = game.magic.impact.map_or(0., |(start, _)| {
+                    let u = ((game.tick - start) as f32 / 26.).min(1.);
+                    0.17 * (u * std::f32::consts::PI).sin()
+                });
+                t.scale = Vec3::new(1. + impact * 0.42, 1. - impact, 1. + impact * 0.42);
+                t.rotation = facing
+                    * Quat::from_rotation_x(if hug {
+                        0.12
+                    } else if game.in_tunnel() {
+                        0.58
+                    } else if game.magic.slamming {
+                        -0.21
+                    } else {
+                        0.
+                    });
+            }
+            Part::Heart(i) => {
+                let elapsed = (game.tick - game.hug_start) as f32 * 0.01 - i as f32 * 0.23;
+                *visible = if hug && (0.0..1.0).contains(&elapsed) {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                t.translation =
+                    pos + Vec3::new((i as f32 - 1.) * 0.38, 1.32 + elapsed * 0.57, 0.02);
+                t.scale = Vec3::splat((elapsed * std::f32::consts::PI).sin().max(0.));
+            }
+            Part::Wave(index) => {
+                *visible = Visibility::Hidden;
+                if let Some((age, origin)) = pulse
+                    && (0.0..1.55).contains(&age)
+                {
+                    let radius = if game.magic.big { 5.5 } else { 3. };
+                    let u = age / 1.55;
+                    let a = index as f32 * std::f32::consts::TAU / 18. + u;
+                    *visible = Visibility::Inherited;
+                    t.translation = origin
+                        + Vec3::new(
+                            radius * u * a.cos(),
+                            0.55 + 0.38 * (u * std::f32::consts::PI).sin(),
+                            radius * u * a.sin(),
+                        );
+                    t.scale = Vec3::splat((u * std::f32::consts::PI).sin());
+                }
+            }
+            Part::Friend(Toy::Ina, _) if game.awake() => {
+                if let Some((point, scale, yaw)) = game.performance() {
+                    *t = Transform::from_translation(point)
+                        .with_scale(Vec3::splat(scale))
+                        .with_rotation(
+                            Quat::from_rotation_y(yaw)
+                                * Quat::from_rotation_z((now * 8.).sin() * 0.13),
+                        );
+                    continue;
+                }
+                let yaw = if walk > 0.1 {
+                    game.yaw
+                } else {
+                    (pos.x - game.heart.companion.x).clamp(-0.55, 0.55)
+                };
+                *t = Transform::from_translation(
+                    game.heart.companion
+                        + Vec3::Y * (0.012 * (now * 3.).sin() + 0.075 * stride.abs()),
+                )
+                .with_rotation(Quat::from_rotation_y(yaw) * Quat::from_rotation_z(stride * 0.16));
+                // Land from the last shared pose and grow into the companion
+                // scale without delaying input or moving the gameplay anchor.
+                if let Some(wake) = game.heart.release {
+                    let elapsed = (game.tick - wake) as f32 * 0.01;
+                    if elapsed < 0.72 {
+                        let u = ease(elapsed, 0., 0.72);
+                        t.scale = Vec3::splat(0.5 + 0.5 * u);
+                        t.translation = (heart::PLACE + vec3(0.167, 0.696, 0.125))
+                            .lerp(t.translation, u)
+                            + Vec3::Y * (0.66 * u * (1. - u));
+                        t.rotation = Quat::from_rotation_y(-1.6).slerp(t.rotation, u);
+                    }
+                }
+            }
+            Part::Friend(id, home) => {
+                *t = home;
+                if game.friends.held == Some(id) {
+                    let offset = if crawl {
+                        Vec3::new(0., 0.73, -0.29)
+                    } else if climbing {
+                        Vec3::new(0.18, 0.52, -0.36)
+                    } else if hug {
+                        Vec3::new(0., 0.62, 0.265)
+                    } else {
+                        Vec3::new(0., 0.57 + bob * 0.35, 0.30)
+                    };
+                    t.scale = home
+                        .scale
+                        .min(Vec3::splat(if id == Toy::Ina { 1. } else { 0.64 }));
+                    t.rotation = facing
+                        * Quat::from_rotation_z(if hug { 0.23 } else { -0.17 + swing * 0.11 });
+                    t.translation =
+                        pos + facing * offset - t.rotation * Vec3::Y * (id.centre() * t.scale.y);
+                } else {
+                    if let Some(spot) = game.friends.placed[id as usize] {
+                        if (spot.y - BED).abs() < 0.02 || (spot.y - 0.07).abs() < 0.001 {
+                            t.scale =
+                                t.scale
+                                    .min(Vec3::splat(if id == Toy::Ina { 1. } else { 0.76 }));
+                        }
+                        t.translation = spot + Vec3::Y * if id == Toy::Ina { 0.545 } else { 0. };
+                        t.rotation = Quat::IDENTITY;
+                    }
+                    if game.friends.placed[id as usize].is_some_and(|p| (p.y - BED).abs() < 0.02)
+                        && level > 0.
+                    {
+                        // Follow the actual arc, including an early landing or a glide.
+                        let arc = ((pos.y - BED - 0.01) / (1. + 0.25 * level)).clamp(0., 1.);
+                        let distance = t.translation.xz().distance(game.bounce.origin.xz());
+                        t.translation.y += arc * (0.39 + 0.20 * level) * (1. - 0.08 * distance);
+                        t.rotation = Quat::from_rotation_z(
+                            arc * (age * 7. + id as usize as f32).sin() * 0.22,
+                        );
+                    } else if let Some((selected, start)) = *selection
+                        && selected == id
+                    {
+                        animate_selection(&mut t, id, game.tick - start);
+                    }
+                }
+            }
+            Part::Pushable(i, angle) => {
+                if game.props.carried == Some(i) {
+                    t.translation = pos + facing * Vec3::new(0., 0.6 + bob, 0.39);
+                    t.rotation = facing;
+                    continue;
+                }
+                let p =
+                    game.props.previous[i].lerp(game.props.positions[i], fixed.overstep_fraction());
+                let tilt = reaction(i);
+                t.translation = Vec3::new(
+                    p.x,
+                    if i == CAT {
+                        0.048
+                    } else {
+                        0.24 + 0.39 * game.props.levels[i] as f32
+                    },
+                    p.y,
+                );
+                t.rotation = Quat::from_rotation_z(-0.14 * tilt.x)
+                    * Quat::from_rotation_x(0.14 * tilt.y)
+                    * Quat::from_rotation_y(if i != CAT && game.props.levels[i] > 0 {
+                        0.
+                    } else {
+                        angle
+                    });
+                if matches!(game.interaction(),Some(Interaction::Block(b)|Interaction::Stack(b)) if b==i)
+                {
+                    t.translation.y += 0.055 * (now * 6.).sin().abs();
+                }
+            }
+            Part::CatEye(side) => {
+                let look = (pos.xz() - game.props.positions[CAT]).normalize_or_zero();
+                t.translation.x = side * 0.107 + look.x * 0.038;
+                t.translation.y = 1.16 + pos.y.min(2.) * 0.025;
+                t.scale.y = 1. + reaction(CAT).length() * 0.4;
+            }
+            Part::Tail => {
+                let angle = -0.48 - reaction(CAT).length() * 0.68;
+                t.rotation = Quat::from_rotation_z(angle);
+                t.translation = Vec3::new(0.16, 0.12, -0.09) + t.rotation * Vec3::Y * 0.29;
+            }
+            Part::Mattress => {
+                t.scale.y = 1. + spring / 0.12;
+                t.translation.y = BED - 0.12 + t.scale.y * 0.06;
+            }
+            Part::BounceHeart(i) => {
+                let t_arc = (age - f32::from(i / 2) * 0.065) / 0.82;
+                *visible = if !game.grounded
+                    && level >= 3.
+                    && i < game.bounce.level * 2
+                    && (0.0..1.0).contains(&t_arc)
+                {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if *visible == Visibility::Hidden {
+                    continue;
+                }
+                let side = if i % 2 == 0 { -1. } else { 1. };
+                let spread = f32::from(i / 2);
+                t.translation = game.bounce.origin
+                    + Vec3::new(
+                        side * (0.24 + t_arc * (1.9 - 0.28 * spread)),
+                        0.18 + 4. * t_arc * (1. - t_arc) * (0.72 + spread * 0.29),
+                        0.18,
+                    );
+                t.rotation = Quat::from_rotation_z(side * (t_arc - 0.5));
+                t.scale = Vec3::splat((t_arc * std::f32::consts::PI).sin());
+            }
+            Part::Pillow => {
+                let contact = (1.
+                    - pos.distance(Vec3::new(t.translation.x, BED, t.translation.z)) / 0.6)
+                    .max(0.);
+                t.scale = Vec3::new(
+                    1. + 0.16 * contact,
+                    1. - 0.60 * contact,
+                    1. + 0.15 * contact,
+                );
+                let lift = if level > 0. && age < 0.44 {
+                    (age * std::f32::consts::PI / 0.44).sin() * (0.05 + level * 0.036)
+                } else {
+                    0.
+                };
+                t.translation.y = 1.94 - 0.068 * contact + lift * (1. - contact);
+                t.rotation = Quat::from_rotation_z(lift * (t.translation.x + 3.85));
+            }
+            Part::Roof => {
+                *visible = if game.inside() || (pos.x > 2.65 && pos.z < TENT.z) {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+            }
+            Part::Guide => {
+                *visible = if game.goal == Goal::Follow
+                    && !game.awake()
+                    && game.scene().is_none()
+                    && !crawl
+                {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                let Some((tick, origin)) = game.guide else {
+                    continue;
+                };
+                let start = origin
+                    + if game.outside() {
+                        Vec3::new(-0.6, 1.9, -1.25)
+                    } else {
+                        Vec3::new(0., 1.02, 0.48)
+                    };
+                let elapsed = (game.tick - tick) as f32 * 0.01;
+                let goal = if game.outside() {
+                    game.garden.next_target(game.tick) + Vec3::Y * 1.25
+                } else {
+                    EXIT + Vec3::new(0., 1.48, 0.58)
+                };
+                let delta = goal - pos;
+                // Loop back to the child if she explores elsewhere. Stay in camera range.
+                let cycle = (elapsed - 0.65).max(0.) % 6.;
+                let reach = if delta.length() > 4.2 {
+                    3.4 - 2.6 * (1. - (cycle - 4.65).abs() / 1.32).max(0.)
+                } else {
+                    5.
+                };
+                let near = pos + Vec3::Y * 1.78;
+                let target = near + (goal - near).clamp_length_max(reach);
+                let f = if game.outside() {
+                    (elapsed / 1.8).min(1.)
+                } else {
+                    ((elapsed - 0.5) / 2.3).clamp(0., 1.)
+                };
+                let waypoint = (start + target) * 0.5
+                    + Vec3::new(-0.54, 1., if game.outside() { 0. } else { 1.2 });
+                let dest = start.lerp(waypoint, f).lerp(waypoint.lerp(target, f), f)
+                    + Vec3::new((now * 4.).sin() * 0.16, (now * 5.).sin() * 0.18, 0.) * f;
+                let snap = elapsed < 0.08 || t.translation.distance(dest) > 8.;
+                t.translation = t.translation.lerp(
+                    dest,
+                    if snap {
+                        1.
+                    } else {
+                        1. - (-4. * time.delta_secs()).exp()
+                    },
+                );
+                t.scale.x = 0.38 + (now * 12.).cos().abs() * 0.72;
+            }
+            Part::Spark(i) => {
+                let captured = game.sparks[i];
+                let age = game.last_spark.and_then(|(tick, p)| {
+                    (p == SPARKS[i]).then_some((game.tick - tick) as f32 * 0.01)
+                });
+                *visible = if captured && age.is_none_or(|a| a > 0.45) {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+                let f = age.unwrap_or(0.).min(0.45);
+                t.translation =
+                    SPARKS[i] + Vec3::Y * ((now * 3. + i as f32).sin() * 0.09 + f * 2.7);
+                t.rotation = Quat::from_rotation_z((now * 2. + i as f32).sin() * 0.27 + f * 5.);
+                t.scale = Vec3::splat(1. - f * 2.);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_mattress_friends_bounce_and_return_to_their_places() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Time<Fixed>>()
+            .init_resource::<Journey>()
+            .init_resource::<Menu>()
+            .add_plugins(Presentation);
+        let toys = [Toy::Cat, Toy::Ina, Toy::Bird];
+        let ids = toys.map(|id| {
+            app.world_mut()
+                .spawn((
+                    Part::Friend(id, default()),
+                    Transform::default(),
+                    Visibility::Inherited,
+                ))
+                .id()
+        });
+        let mut sample = |height: f32, level: u8| {
+            let mut j = app.world_mut().resource_mut::<Journey>();
+            j.tick += 25;
+            j.grounded = height == 0.;
+            j.feet = Vec3::new(-3.85, BED + 0.01 + height, -2.8);
+            j.previous = j.feet;
+            j.bounce.level = level;
+            j.bounce.origin = j.feet;
+            for (id, x) in toys.into_iter().zip([-5.25, -2.45, -3.85]) {
+                j.friends.placed[id as usize] = Some(Vec3::new(
+                    x,
+                    if id == Toy::Bird { 0.07 } else { BED },
+                    -3.36,
+                ));
+            }
+            app.update();
+            ids.map(|id| app.world().get::<Transform>(id).unwrap().translation)
+        };
+        let rest = sample(0., 0);
+        let low = sample(1.25, 1);
+        let high = sample(2.25, 5);
+        for i in [0, 1] {
+            assert!(low[i].y > rest[i].y + 0.4 && high[i].y > low[i].y + 0.5);
+        }
+        assert_eq!(high[2], rest[2]);
+        assert_eq!(sample(0., 5), rest);
+    }
+
+    #[test]
+    fn all_toys_rock_both_ways_and_land_at_their_original_position() {
+        let home = Transform::from_xyz(1., 0.3, 0.).with_scale(Vec3::splat(0.8));
+        for toy in Toy::ALL {
+            let at = |ticks| {
+                let mut pose = home;
+                animate_selection(&mut pose, toy, ticks);
+                pose
+            };
+            assert!(at(12).rotation.z > 0.06);
+            assert!(at(36).rotation.z < -0.06);
+            assert!((at(24).translation.y - home.translation.y - 0.26).abs() < 0.001);
+            assert!(at(58).translation.y > home.translation.y);
+            assert_eq!(at(68), home);
+            assert_eq!(at(164), at(24));
+        }
+    }
+
+    #[test]
+    fn changing_selection_restarts_the_hop_and_resets_the_previous_toy() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Time<Fixed>>()
+            .init_resource::<Journey>()
+            .init_resource::<Menu>()
+            .add_plugins(Presentation);
+        let world = app.world_mut();
+        let cat = world
+            .spawn((
+                Part::Friend(Toy::Cat, default()),
+                Transform::default(),
+                Visibility::Inherited,
+            ))
+            .id();
+        let ina = world
+            .spawn((
+                Part::Friend(Toy::Ina, default()),
+                Transform::default(),
+                Visibility::Inherited,
+            ))
+            .id();
+        world.resource_mut::<Journey>().feet = TENT;
+        let mut at = |tick, cycle| {
+            let mut game = app.world_mut().resource_mut::<Journey>();
+            game.tick = tick;
+            if cycle {
+                game.friends.cycle(TENT, 1);
+            }
+            app.update();
+            [cat, ina].map(|id| app.world().get::<Transform>(id).unwrap().translation.y)
+        };
+        assert_eq!(at(99, false), [0., 0.]);
+        assert!(at(111, false)[0] > 0.18);
+        assert_eq!(at(112, true), [0., 0.]);
+        assert_eq!(at(136, false), [0., 0.26]);
+    }
+}

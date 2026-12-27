@@ -1,0 +1,1751 @@
+//! Release smoke test. Inject inputs into the app only, never the OS.
+//! Exercise the real controller mapping, physics, menu, animation and renderer.
+use crate::{
+    Journey, Menu,
+    controls::{Click, MouseInput, Page},
+    movement::{Goal, Interaction},
+    play::{CAT, HOMES, Toy},
+    settings::{Device, Profiles},
+};
+use bevy::{
+    prelude::*,
+    render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
+    ui::UiGlobalTransform,
+};
+
+#[derive(Default)]
+pub struct Run {
+    frame: usize,
+    finished: bool,
+    step: usize,
+    wait: usize,
+    pad: bool,
+    samples: Vec<f32>,
+    rung: Option<Vec3>,
+    peaks: Vec<f32>,
+    peak: f32,
+    shot: bool,
+    browsed: usize,
+    story_shot: usize,
+    film_frame: u64,
+    pause_at: Option<u64>,
+    holding: Option<KeyCode>,
+}
+
+// Feed a logical cursor position directly to the game. The desktop pointer stays put.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct MouseDriver<'w, 's> {
+    buttons: ResMut<'w, ButtonInput<MouseButton>>,
+    mouse: ResMut<'w, MouseInput>,
+    targets: Query<
+        'w,
+        's,
+        (
+            &'static Click,
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+        ),
+    >,
+    cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>,
+    target: Option<Res<'w, CaptureTarget>>,
+    profiles: ResMut<'w, Profiles>,
+    dragging: Local<'s, bool>,
+}
+impl MouseDriver<'_, '_> {
+    fn click(&mut self, target: Click) {
+        let (_, node, t) = self
+            .targets
+            .iter()
+            .find(|(c, _, _)| **c == target)
+            .unwrap_or_else(|| panic!("Missing mouse action {target:?}"));
+        self.mouse.test_cursor = Some(t.translation * node.inverse_scale_factor());
+        self.buttons.press(MouseButton::Left);
+    }
+    fn play(&mut self, key: KeyCode, feet: Vec3) {
+        use KeyCode::*;
+        match key {
+            Space => self.buttons.press(MouseButton::Right),
+            KeyQ => self.click(Click::Previous),
+            KeyR => self.click(Click::Next),
+            KeyE => self.click(Click::Action),
+            KeyF => self.click(Click::Place),
+            KeyC => self.click(Click::Slam),
+            _ => {
+                let direction = match key {
+                    KeyW => Vec2::NEG_Y,
+                    KeyS => Vec2::Y,
+                    KeyA => Vec2::NEG_X,
+                    KeyD => Vec2::X,
+                    _ => panic!("Unexpected mouse action {key:?}"),
+                };
+                let (camera, t) = self.cameras.single().unwrap();
+                self.mouse.test_cursor =
+                    Some(camera.world_to_viewport(t, feet).unwrap() + direction * 85.);
+                self.buttons.press(MouseButton::Left);
+                // Keep a drag held even when the camera moves a button under the pointer.
+                if *self.dragging {
+                    self.buttons.clear_just_pressed(MouseButton::Left);
+                }
+                *self.dragging = true;
+            }
+        }
+    }
+}
+
+#[derive(Resource)]
+pub(crate) struct CaptureTarget(Handle<Image>);
+
+pub(crate) fn prepare_capture(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    camera: Single<Entity, With<Camera3d>>,
+) {
+    use bevy::{
+        camera::RenderTarget,
+        render::render_resource::{TextureFormat, TextureUsages},
+    };
+    if std::env::var_os("LEONIE_OFFSCREEN").is_none() {
+        return;
+    }
+    // There is no vertical sync on an image target. Use the same input duration
+    // as the 60 Hz window route even when Metal renders several hundred FPS.
+    commands.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f64(1. / 60.),
+    ));
+    let mut image = Image::new_target_texture(1280, 800, TextureFormat::Rgba8UnormSrgb, None);
+    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let handle = images.add(image);
+    commands.entity(*camera).insert((
+        RenderTarget::Image(handle.clone().into()),
+        IsDefaultUiCamera,
+        bevy::camera::ShadowLodOrigin,
+    ));
+    commands.insert_resource(CaptureTarget(handle));
+}
+
+// A Metal surface can occasionally yield a uniform readback. Flag it explicitly
+// and try the next rendered frame before accepting an image for visual review.
+fn capture(commands: &mut Commands, path: String, retries: u8, image: Option<Handle<Image>>) {
+    let mut save = save_to_disk(path.clone());
+    commands
+        .spawn(
+            image
+                .clone()
+                .map_or_else(Screenshot::primary_window, Screenshot::image),
+        )
+        .observe(
+            move |event: On<ScreenshotCaptured>, mut commands: Commands| {
+                let blank = event.image.data.as_ref().is_none_or(|data| {
+                    data.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .step_by(101)
+                        .all(|p| p == &data[..4])
+                });
+                if blank {
+                    if retries > 0 {
+                        capture(&mut commands, path.clone(), retries - 1, image.clone());
+                        return;
+                    }
+                    eprintln!("Empty screenshot after retries: {path}");
+                }
+                save(event);
+            },
+        );
+}
+
+pub(crate) fn drive(
+    mut pointer: MouseDriver,
+    mut run: Local<Run>,
+    (mut game, mut menu, time): (ResMut<Journey>, ResMut<Menu>, Res<Time<Real>>),
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut pads: Query<&mut Gamepad>,
+    mut commands: Commands,
+    (mut exit, pending): (MessageWriter<AppExit>, Query<(), With<Screenshot>>),
+) {
+    let output =
+        std::env::var("LEONIE_DATA_DIR").expect("Use a scratch LEONIE_DATA_DIR for playtest");
+    if std::env::var_os("LEONIE_ROOM_TEST").is_some() {
+        return;
+    }
+    let r = &mut *run;
+    if r.frame == 0 && std::env::var_os("LEONIE_PAD_TEST").is_some() {
+        r.pad = true;
+    }
+    r.frame += 1;
+    if r.frame > 80 {
+        r.samples.push(time.delta_secs() * 1000.);
+    }
+    assert!(
+        r.frame < 20000,
+        "Blocked on step {} at {:?}, grounded {}, menu {:?}",
+        r.step,
+        game.feet,
+        game.grounded,
+        menu.page
+    );
+    // Metal readbacks can outlive the last input step. Bevy despawns each
+    // screenshot after its observer runs, including any blank-frame retries.
+    if r.finished {
+        if pending.is_empty() {
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
+    if r.frame == 45 && pads.is_empty() {
+        println!("No physical pad, using virtual gamepad");
+        commands.spawn((Gamepad::default(), Name::new("Virtual test pad")));
+    }
+    if r.frame < 60 {
+        return;
+    }
+    let mut pad = pads.iter_mut().next().unwrap();
+    if r.frame == 60 {
+        pointer.profiles.progress = default();
+        let magic = std::env::var_os("LEONIE_MAGIC_TEST").is_some();
+        let rescue = std::env::var_os("LEONIE_LUMIES_TEST").is_some();
+        let portal = std::env::var_os("LEONIE_PORTAL_TEST").is_some();
+        if portal || rescue || magic || std::env::var_os("LEONIE_TOYS_TEST").is_some() {
+            menu.open(Page::Playing);
+            let slot = pointer.profiles.active;
+            pointer.profiles.preferences[slot].device =
+                if std::env::var_os("LEONIE_MOUSE_TEST").is_some() {
+                    Device::Mouse
+                } else if r.pad {
+                    Device::Controller
+                } else {
+                    Device::Keyboard
+                };
+            r.step = if magic || rescue || portal {
+                *game = Journey::checkpoint(true);
+                r.wait = 42;
+                if portal {
+                    180
+                } else if rescue {
+                    150
+                } else {
+                    120
+                }
+            } else {
+                100
+            };
+        } else if std::env::var_os("LEONIE_SCENE_TEST").is_some() {
+            *game = Journey::checkpoint(false);
+            menu.open(Page::Playing);
+            r.step = 65;
+            r.wait = 20;
+        }
+        println!(
+            "Gamepad VID/PID {:?} / {:?}",
+            pad.vendor_id(),
+            pad.product_id()
+        );
+    }
+    pad.digital_mut().reset_all();
+    pad.analog_mut().set(GamepadAxis::LeftStickX, 0.);
+    pad.analog_mut().set(GamepadAxis::LeftStickY, 0.);
+    keys.reset_all();
+    let mouse = std::env::var_os("LEONIE_MOUSE_TEST").is_some();
+    *pointer.dragging &= pointer.buttons.pressed(MouseButton::Left) && r.wait == 0;
+    pointer.buttons.reset_all();
+    if let Some(key) = r.holding {
+        if mouse {
+            let b = if key == KeyCode::Space {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            };
+            pointer.buttons.press(b);
+            pointer.buttons.clear_just_pressed(b);
+        } else if r.pad {
+            let b = match key {
+                KeyCode::Space => GamepadButton::South,
+                KeyCode::KeyE => GamepadButton::North,
+                _ => GamepadButton::West,
+            };
+            pad.digital_mut().press(b);
+            pad.digital_mut().clear_just_pressed(b);
+        } else {
+            keys.press(key);
+            keys.clear_just_pressed(key);
+        }
+    }
+    if r.wait > 0 {
+        r.wait -= 1;
+        return;
+    }
+    let device = if mouse {
+        "mouse"
+    } else if r.pad {
+        "pad"
+    } else {
+        "keys"
+    };
+    let target = pointer.target.as_ref().map(|t| t.0.clone());
+    let mut shoot = |name: &str| {
+        if std::env::var_os("LEONIE_SCREENSHOTS").is_none() {
+            return;
+        }
+        capture(
+            &mut commands,
+            format!("{output}/{device}-{name}.png"),
+            4,
+            target.clone(),
+        );
+    };
+    if std::env::var_os("LEONIE_LOOK_TEST").is_some() {
+        let (_, camera) = pointer.cameras.single().unwrap();
+        let forward = camera.forward();
+        let mut stick = Vec2::ZERO;
+        match r.frame {
+            60 => {
+                menu.open(Page::Playing);
+                let slot = pointer.profiles.active;
+                pointer.profiles.preferences[slot] = crate::settings::Preferences {
+                    device: Device::Controller,
+                    ..default()
+                };
+                game.feet = vec3(0., 0.01, 2.9);
+                game.previous = game.feet;
+            }
+            110..=148 => stick = Vec2::X,
+            181 => {
+                assert!(forward.x > 0.79 && forward.z.abs() < 0.09, "{forward:?}");
+                assert!(game.feet.x.abs() < 0.05);
+                shoot("look");
+            }
+            190..=201 => {
+                pad.analog_mut().set(GamepadAxis::LeftStickY, 1.);
+            }
+            208 => {
+                assert!(game.feet.x > 0.8, "{:?}", game.feet);
+                pad.digital_mut().press(GamepadButton::RightThumb);
+            }
+            266 => {
+                assert!(forward.z < -0.78 && forward.x.abs() < 0.05);
+                shoot("center");
+            }
+            280 => {
+                *game = Journey::checkpoint(true);
+                game.feet = crate::garden::at(0., 0.01, 3.);
+                game.previous = game.feet;
+            }
+            310..=327 => stick = Vec2::Y,
+            360 => {
+                assert!(forward.y.abs() < 0.18, "{forward:?}");
+                shoot("up");
+            }
+            370..=447 => stick = Vec2::NEG_X,
+            480 => {
+                assert!(forward.z > 0.95, "{forward:?}");
+                shoot("behind");
+            }
+            490..=528 => stick = Vec2::NEG_Y,
+            562 => {
+                assert!(forward.y < -0.78 && forward.z > 0.);
+                shoot("down");
+            }
+            580 => {
+                game.passage.island = true;
+                game.feet = crate::portal::LAND;
+                game.previous = game.feet;
+            }
+            581..=619 => stick = Vec2::Y,
+            655 => {
+                assert!(forward.z > 0.9);
+                shoot("island-reverse");
+            }
+            670 => {
+                *game = Journey::default();
+                game.feet = vec3(0., 0.01, 0.8);
+                game.previous = game.feet;
+            }
+            695..=772 => stick = Vec2::X,
+            810 => {
+                assert!(forward.z > 0.78);
+                shoot("room-reverse");
+            }
+            830 => {
+                menu.from_pause = true;
+                menu.open(Page::Options);
+                menu.cursor = 6;
+                pad.digital_mut().press(GamepadButton::DPadLeft);
+            }
+            834 => {
+                assert_eq!(pointer.profiles.prefs().speed_percent(), 75);
+                pad.digital_mut().press(GamepadButton::DPadDown);
+            }
+            839 => pad.digital_mut().press(GamepadButton::South),
+            850 => {
+                let saved = Profiles::load().prefs();
+                assert!(saved.invert_y && saved.speed_percent() == 75);
+                shoot("camera-options");
+            }
+            860 => {
+                menu.open(Page::Playing);
+                *game = Journey::default();
+                game.feet = vec3(0., 0.01, 1.);
+                game.previous = game.feet;
+            }
+            900..=917 => stick = Vec2::Y,
+            950 => {
+                assert!((forward.y + 0.80).abs() < 0.04, "{forward:?}");
+                menu.open(Page::Options);
+                menu.cursor = 6;
+                keys.press(KeyCode::ArrowRight);
+            }
+            954 => keys.press(KeyCode::ArrowDown),
+            958 => keys.press(KeyCode::Enter),
+            965 => {
+                let saved = Profiles::load().prefs();
+                assert!(!saved.invert_y && saved.speed_percent() == 100);
+                println!(
+                    "Look passed: orbit, hold, walk, R3, tilt, reverse, speed and invert via pad and keyboard"
+                );
+                r.finished = true;
+            }
+            _ => {}
+        }
+        pad.analog_mut().set(GamepadAxis::RightStickX, stick.x);
+        pad.analog_mut().set(GamepadAxis::RightStickY, stick.y);
+        return;
+    }
+    if mouse && r.step < 12 {
+        match r.step {
+            0 => pointer.click(Click::Row(1)),
+            1 => {
+                assert_eq!(menu.page, Page::Options);
+                let prefs = pointer.profiles.prefs();
+                let change = if prefs.device != Device::Mouse {
+                    Some(2)
+                } else if prefs.tips {
+                    Some(3)
+                } else if !prefs.speech {
+                    Some(4)
+                } else if prefs.text {
+                    Some(5)
+                } else if prefs.speed_percent() != 125 {
+                    Some(6)
+                } else if !prefs.invert_y {
+                    Some(7)
+                } else {
+                    None
+                };
+                if let Some(row) = change {
+                    pointer.click(Click::Row(row));
+                    r.wait = 6;
+                    return;
+                }
+            }
+            2 => shoot("settings"),
+            3 => pointer.click(Click::Row(8)),
+            4 => {
+                pointer.click(Click::Row(0));
+                r.wait = 42;
+            }
+            5 => {
+                assert_eq!(menu.page, Page::Playing);
+                let prefs = pointer.profiles.prefs();
+                assert!(!prefs.tips && prefs.speech && !prefs.text);
+                assert!(prefs.invert_y && prefs.speed_percent() == 125);
+                shoot("no-tips");
+            }
+            6 => pointer.click(Click::Pause),
+            7 => {
+                assert_eq!(menu.page, Page::Pause);
+                pointer.click(Click::Row(1));
+            }
+            8 => {
+                let prefs = pointer.profiles.prefs();
+                if !prefs.tips || prefs.speech {
+                    pointer.click(Click::Row(if !prefs.tips { 3 } else { 4 }));
+                    r.wait = 6;
+                    return;
+                }
+                pointer.click(Click::Row(5));
+            }
+            9 => pointer.click(Click::Row(8)),
+            10 => pointer.click(Click::Row(0)),
+            _ => {
+                let prefs = pointer.profiles.prefs();
+                assert!(prefs.tips && !prefs.speech && prefs.text);
+                assert_eq!(menu.page, Page::Playing);
+            }
+        }
+        r.step += 1;
+        r.wait = r.wait.max(7);
+        return;
+    }
+    // Browse the full pile with tips hidden on keyboard. Restore the scratch
+    // profile before continuing the usual pickup and cuddle route.
+    if r.step == 27 && !mouse && !r.pad {
+        let slot = pointer.profiles.active;
+        pointer.profiles.preferences[slot].tips = r.browsed == Toy::ALL.len();
+    }
+    let feet = game.feet;
+    let mut press = |key, button| {
+        if mouse {
+            pointer.play(key, feet);
+        } else if r.pad {
+            pad.digital_mut().press(button);
+        } else {
+            keys.press(key);
+        }
+    };
+    use GamepadButton::*;
+    use KeyCode::*;
+    let x = game.feet.x;
+    let z = game.feet.z;
+    let mut next = true;
+    use crate::{
+        enchantment::{BUNNIES, DOOR, Wonder::*},
+        garden::{CAPS, CARROT, PICNIC, POND},
+    };
+    let travel = |game: &mut Journey, destination: Vec3| {
+        game.feet = destination + Vec3::Y * 0.01;
+        game.previous = game.feet;
+        game.heart.companion = game.feet + vec3(0.82, 0.58, 0.);
+        game.yaw = 0.;
+    };
+    match r.step {
+        180 => {
+            travel(&mut game, crate::garden::at(-4.37, 0., -1.96));
+            r.wait = 32;
+        }
+        181 => {
+            press(KeyF, West);
+            r.wait = 417;
+        }
+        182 => {
+            assert!(game.lumies.portal_ready());
+            assert_eq!(game.magic.hearts, 0);
+            shoot("guide");
+        }
+        183 => {
+            travel(&mut game, crate::garden::at(0., 0., -1.23));
+            r.wait = 41;
+        }
+        184 => {
+            shoot("arch");
+        }
+        185 => {
+            if game.travel_time().is_none() {
+                press(KeyW, DPadUp);
+                return;
+            }
+            r.wait = 106;
+        }
+        186 => {
+            assert_eq!(game.travel_line(), Some(crate::voice::Line::Invite));
+            shoot("invitation");
+        }
+        187 => {
+            if !game.in_tunnel() {
+                return;
+            }
+            r.wait = 38;
+        }
+        188 => {
+            shoot("tunnel");
+        }
+        189 => {
+            if (mouse || r.pad) && game.feet.x > crate::portal::SKY.x - 1.58 {
+                press(KeyA, DPadLeft);
+                return;
+            }
+            r.wait = 43;
+        }
+        190 => {
+            assert_eq!(game.passage.dust != 0, mouse || r.pad);
+            shoot("stardust");
+        }
+        191 => {
+            if game.travel_time().unwrap() < crate::portal::DESCEND + 45 {
+                return;
+            }
+            shoot("island");
+        }
+        192 => {
+            if !game.passage.island {
+                return;
+            }
+            assert_eq!(game.travel_line(), Some(crate::voice::Line::Chapter));
+            assert_eq!(game.lumies.saved, 1);
+            assert!(game.grounded);
+            assert!(pointer.profiles.resume().passage.island);
+            r.wait = 62;
+        }
+        193 => {
+            shoot("chapter");
+            r.wait = 153;
+        }
+        194 => {
+            if game.feet.z > 0.08 {
+                press(KeyW, DPadUp);
+                return;
+            }
+            r.wait = 38;
+        }
+        195 => {
+            assert_eq!(game.garden_hint(), Some(crate::voice::Line::WakeTree));
+            shoot("root");
+        }
+        196 => {
+            press(KeyF, West);
+            r.wait = 87;
+        }
+        197 => {
+            assert!(game.passage.bloomed);
+            shoot("bloom");
+        }
+        198 => {
+            let dust = game.passage.dust;
+            *game = pointer.profiles.resume();
+            assert!(game.passage.island && game.passage.bloomed);
+            assert_eq!(game.passage.dust, dust);
+            r.wait = 46;
+        }
+        199 => {
+            if game.feet.x > crate::portal::BACK.x + 0.12 {
+                press(KeyA, DPadLeft);
+                return;
+            }
+            r.wait = 34;
+        }
+        200 => {
+            assert_eq!(game.interaction(), Some(Interaction::BackGarden));
+            shoot("apple");
+        }
+        201 => {
+            press(KeyE, North);
+            r.wait = 42;
+        }
+        202 => {
+            assert!(game.enchanted() && game.lumies.portal_ready());
+            assert!(!pointer.profiles.resume().passage.island);
+            assert!(game.passage.bloomed);
+            assert_eq!(game.passage.start, None);
+            shoot("back");
+            r.wait = 20;
+        }
+        203 => {
+            println!(
+                "Portal passed ({device}), Fips alone, dust {}, island, bloom, resume and return",
+                game.passage.dust.count_ones()
+            );
+            r.finished = true;
+            return;
+        }
+        150 => {
+            travel(&mut game, crate::garden::at(-3.13, 0., -0.64));
+            r.wait = 48;
+        }
+        151 => {
+            shoot("birdhouse");
+            travel(&mut game, crate::garden::at(-4.37, 0., -1.96));
+            r.wait = 35;
+        }
+        152 => {
+            assert_eq!(game.garden_hint(), Some(crate::voice::Line::BubbleWave));
+            shoot("bubble");
+        }
+        153 => {
+            press(KeyF, West);
+            r.wait = 44;
+        }
+        154 => {
+            assert!(game.lumies.portal_ready());
+            assert_eq!(game.magic.hearts, 0);
+            shoot("flight");
+            r.wait = 57;
+        }
+        155 => {
+            shoot("fips");
+            r.wait = 119;
+        }
+        156 => {
+            travel(&mut game, POND + Vec3::Z * 0.68);
+            r.wait = 188;
+        }
+        157 => {
+            assert_eq!(game.garden_hint(), Some(crate::voice::Line::PondGlide));
+            press(Space, South);
+            r.holding = Some(Space);
+            r.wait = 66;
+        }
+        158 => {
+            assert!(game.lumies.has(crate::lumies::Lumie::Blubbi));
+            r.holding = None;
+            shoot("blubbi");
+            r.wait = 165;
+        }
+        159 => {
+            travel(&mut game, DOOR + vec3(-0.49, 0., 1.24));
+            r.wait = 42;
+        }
+        160 => {
+            assert_eq!(game.interaction(), Some(Interaction::Investigate));
+            press(KeyE, North);
+            r.wait = 136;
+        }
+        161 => {
+            assert!(game.lumies.has(crate::lumies::Lumie::Knoepfchen));
+            shoot("knoepfchen");
+            r.wait = 146;
+        }
+        162 => {
+            assert_eq!(game.garden_reaction(), Some(crate::voice::Line::Trio));
+            shoot("trio");
+            r.wait = 141;
+        }
+        163 => {
+            *game = pointer.profiles.resume();
+            assert!(game.lumies.portal_ready());
+            assert_eq!(game.lumies.saved, 7);
+            assert_eq!(game.magic.hearts.count_ones(), 2);
+            assert!(game.garden_reaction().is_none());
+            r.wait = 60;
+        }
+        164 => {
+            shoot("reunion");
+            r.wait = 20;
+        }
+        165 => {
+            travel(&mut game, crate::garden::GATE);
+            r.wait = 24;
+        }
+        166 => {
+            assert_eq!(game.interaction(), Some(Interaction::Return));
+            press(KeyE, North);
+            r.wait = 26;
+        }
+        167 => {
+            assert!(!game.outside());
+            travel(&mut game, crate::movement::EXIT + Vec3::Z * 0.9);
+            r.wait = 24;
+        }
+        168 => {
+            assert_eq!(game.interaction(), Some(Interaction::Leave));
+            press(KeyE, North);
+            r.wait = 48;
+        }
+        169 => {
+            assert!(game.enchanted());
+            assert_eq!(game.lumies.saved, 7);
+            shoot("return");
+            r.wait = 20;
+        }
+        170 => {
+            println!(
+                "Lumies 3/3, portal after Fips, both optional rescues and resume passed ({device})"
+            );
+            r.finished = true;
+            return;
+        }
+        120 => {
+            shoot("ready");
+            r.wait = 15;
+        }
+        121 => {
+            press(KeyF, West);
+            r.wait = 75;
+        }
+        122 => {
+            assert!(game.magic.knows(Flowers));
+            assert!(game.performance().is_some());
+            shoot("launch");
+        }
+        123 => {
+            if game.magic.acting(game.tick) {
+                return;
+            }
+            travel(&mut game, CAPS[0]);
+            r.wait = 24;
+        }
+        124 => {
+            press(Space, South);
+            r.wait = 18;
+        }
+        125 => {
+            assert!(!game.grounded);
+            press(Space, South);
+            r.wait = 15;
+        }
+        126 => {
+            assert!(game.magic.knows(Spring));
+            shoot("spring");
+        }
+        127 => {
+            if !game.grounded {
+                return;
+            }
+            travel(&mut game, POND);
+            r.wait = 30;
+        }
+        128 => {
+            press(Space, South);
+            r.holding = Some(Space);
+            r.wait = 40;
+        }
+        129 => {
+            assert!(game.magic.knows(Bubbles));
+            r.holding = None;
+            shoot("glide");
+        }
+        130 => {
+            if !game.grounded {
+                return;
+            }
+            travel(&mut game, CARROT);
+            r.wait = 35;
+        }
+        131 => {
+            press(Space, South);
+            r.wait = 16;
+        }
+        132 => {
+            press(KeyC, East);
+            r.wait = 30;
+        }
+        133 => {
+            assert_eq!(menu.page, Page::Playing);
+            assert!(game.magic.knows(Roots));
+            shoot("carrot-slam");
+        }
+        134 => {
+            travel(&mut game, DOOR + Vec3::Z * 0.96);
+            r.wait = 30;
+        }
+        135 => {
+            assert_eq!(game.interaction(), Some(Interaction::Investigate));
+            press(KeyE, North);
+            r.wait = 106;
+        }
+        136 => {
+            assert!(game.magic.knows(Door));
+            shoot("wall");
+        }
+        137 => {
+            if game.magic.acting(game.tick) {
+                return;
+            }
+            travel(&mut game, BUNNIES + Vec3::Z * 3.6);
+            r.wait = 26;
+        }
+        138 => {
+            assert_eq!(game.aim(false), None);
+            assert_eq!(game.aim(true), Some(Hats));
+            press(KeyF, West);
+            r.holding = Some(KeyF);
+            r.wait = 72;
+        }
+        139 => {
+            assert!(game.magic.big && game.magic.knows(Hats));
+            r.holding = None;
+            travel(&mut game, BUNNIES + Vec3::Z * 0.96);
+            r.wait = 45;
+        }
+        140 => shoot("hats"),
+        141 => {
+            travel(&mut game, PICNIC + Vec3::Z * 0.69);
+            r.wait = 35;
+        }
+        142 => {
+            press(KeyE, North);
+            r.wait = 60;
+        }
+        143 => {
+            assert!(!game.magic.knows(Picnic));
+            if game.goal == Goal::Hug {
+                return;
+            }
+            r.wait = 20;
+        }
+        144 => {
+            press(KeyE, North);
+            r.holding = Some(KeyE);
+            r.wait = 60;
+        }
+        145 => {
+            r.holding = None;
+            assert!(game.magic.knows(Picnic));
+            shoot("embrace");
+        }
+        146 => {
+            if game.goal == Goal::Hug {
+                return;
+            }
+            assert_eq!(game.magic.hearts, 127);
+            assert_eq!(pointer.profiles.resume().magic.hearts, 127);
+            travel(&mut game, crate::garden::at(0., 0., 0.));
+            r.wait = 50;
+        }
+        147 => {
+            r.wait = 265;
+        }
+        148 => {
+            shoot("seven");
+            r.wait = 36;
+        }
+        149 => {
+            println!(
+                "Garden 7/7, all discoveries, short and long cuddle and resume passed ({device})"
+            );
+            r.finished = true;
+            return;
+        }
+        // Put the player next to each prop, then exercise the actual action bindings.
+        100 => {
+            *game = Journey::default();
+            let g = &mut *game;
+            for toy in Toy::ALL {
+                g.friends.pickup(toy);
+                if toy != Toy::Cat {
+                    g.friends.put_down(g.feet, 0., &g.props);
+                }
+            }
+            r.wait = 24;
+        }
+        101 => press(KeyF, West),
+        102 => {
+            assert!(
+                game.friends
+                    .placed
+                    .iter()
+                    .flatten()
+                    .all(|p| p.y == crate::movement::BED)
+            );
+            assert!(game.friends.held.is_none());
+            press(Space, South);
+            r.wait = 21;
+        }
+        103 => {
+            assert_eq!(game.bounce.level, 1);
+            shoot("plush-jump");
+        }
+        104 => {
+            *game = Journey::default();
+            game.feet = Vec3::new(crate::movement::DEN, 0.01, -2.14);
+            game.previous = game.feet;
+            game.yaw = std::f32::consts::PI;
+            game.friends.pickup(Toy::Bunny);
+            r.wait = 35;
+        }
+        105 => press(KeyF, West),
+        106 => {
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Bunny)));
+            shoot("plush-den");
+        }
+        107 => press(KeyE, North),
+        108 => {
+            assert_eq!(game.friends.held, Some(Toy::Bunny));
+            *game = Journey::default();
+            game.feet = Vec3::new(4.15, 0.01, 1.9);
+            game.previous = game.feet;
+            r.wait = 35;
+        }
+        109 => {
+            assert_eq!(game.interaction(), Some(Interaction::Block(3)));
+            press(KeyE, North);
+        }
+        110 => {
+            assert_eq!(game.interaction(), Some(Interaction::Stack(1)));
+            press(KeyE, North);
+        }
+        111 => {
+            assert_eq!(game.props.levels[3], 1);
+            shoot("tower");
+        }
+        112 => {
+            press(KeyE, North);
+        }
+        113 => {
+            assert_eq!(game.props.carried, Some(3));
+            press(KeyF, West);
+        }
+        114 => {
+            assert!(game.props.carried.is_none());
+            assert_eq!(game.props.levels[3], 0);
+            println!("Plush and stacking checks passed ({device})");
+            r.finished = true;
+            return;
+        }
+        0 => {
+            assert_eq!(menu.page, Page::Title);
+            shoot("title");
+        }
+        1 => press(ArrowDown, DPadDown),
+        2 => press(Enter, South),
+        3 => {
+            assert_eq!(menu.page, Page::Options);
+            shoot("settings");
+            press(Enter, South);
+        }
+        4 => press(ArrowDown, DPadDown),
+        5 => press(Enter, South),
+        6 => shoot("early-jump"),
+        7 => press(ArrowUp, DPadUp),
+        8 => press(Enter, South),
+        9 => press(ArrowDown, DPadDown),
+        10 => press(Enter, South),
+        11 => press(Escape, East),
+        12 => {
+            if menu.page == Page::Title {
+                press(Enter, South);
+                r.wait = 50;
+                return;
+            }
+            assert_eq!(menu.page, Page::Playing);
+            let h = game.feet.y - crate::movement::BED;
+            if !game.grounded {
+                if r.peaks.len() == 4 && h < r.peak && !r.shot {
+                    shoot("bounce");
+                    r.shot = true;
+                }
+                r.peak = r.peak.max(h);
+                return;
+            }
+            if r.peak > 0. {
+                r.peaks.push(r.peak);
+                r.peak = 0.;
+            }
+            if r.peaks.len() < 6 {
+                if r.peaks.is_empty() {
+                    shoot("bedroom");
+                }
+                press(Space, South);
+                r.wait = 4;
+                return;
+            }
+            println!("Mattress peak heights: {:?}", r.peaks);
+            assert!(r.peaks[..5].windows(2).all(|a| a[1] > a[0] + 0.18));
+            assert!((r.peaks[5] - r.peaks[4]).abs() < 0.05);
+            r.peaks.clear();
+            r.shot = false;
+        }
+        13 => {
+            if !game.grounded {
+                return;
+            }
+            let target = if r.pad {
+                Interaction::Down
+            } else {
+                Interaction::Slide
+            };
+            if game.interaction() == Some(target) {
+                press(KeyE, North);
+            } else {
+                next = false;
+                if r.pad {
+                    press(KeyA, DPadLeft);
+                } else {
+                    press(KeyD, DPadRight);
+                }
+            }
+        }
+        14 => {
+            if game.riding().is_some() || game.feet.y > 0.1 {
+                return;
+            }
+            shoot("rug");
+        }
+        15 => {
+            if !r.pad {
+                r.step = 20;
+                return;
+            }
+            if game.feet.y < 0.96 {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                assert_eq!(game.riding(), Some(Interaction::Up));
+                r.rung = Some(game.feet);
+                r.wait = 18;
+            }
+        }
+        16 => {
+            assert_eq!(Some(game.feet), r.rung);
+            shoot("ladder");
+        }
+        17 => {
+            if game.feet.y > 0.56 {
+                press(KeyS, DPadDown);
+                next = false;
+            } else {
+                assert_eq!(game.riding(), Some(Interaction::Down));
+            }
+        }
+        18 => {
+            if game.riding().is_some() {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                assert!(game.on_bed());
+                assert_eq!(
+                    game.interaction(),
+                    Some(Interaction::Down),
+                    "top {:?} grounded {}",
+                    game.feet,
+                    game.grounded
+                );
+            }
+        }
+        19 => {
+            if game.on_bed() || game.riding().is_some() {
+                press(KeyS, DPadDown);
+                next = false;
+            } else {
+                assert_eq!(
+                    game.interaction(),
+                    Some(Interaction::Up),
+                    "bottom {:?} grounded {}",
+                    game.feet,
+                    game.grounded
+                );
+            }
+        }
+        20 => {
+            if z < 2.1 {
+                press(KeyS, DPadDown);
+            } else if x > -3.72 {
+                press(KeyA, DPadLeft);
+            } else if x < -3.98 {
+                press(KeyD, DPadRight);
+            } else {
+                r.step = 60;
+                return;
+            }
+            next = false;
+        }
+        60 => {
+            if z > -3.16 {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                assert!(game.crawling());
+                r.wait = 25;
+            }
+        }
+        61 => {
+            shoot("den");
+            press(Space, South);
+        }
+        62 => {
+            assert!(game.grounded && game.crawling());
+            if x < -3.10 {
+                press(KeyD, DPadRight);
+                next = false;
+            }
+        }
+        63 => {
+            assert!(game.crawling());
+            shoot("den-side");
+        }
+        64 => {
+            if z < 2.1 {
+                press(KeyS, DPadDown);
+                next = false;
+            } else {
+                assert!(!game.crawling());
+                r.step = 21;
+                return;
+            }
+        }
+        21 => {
+            if x < HOMES[CAT].x - 0.04 {
+                press(KeyD, DPadRight);
+                next = false;
+            }
+        }
+        22 => {
+            if z > -1.54 {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                assert!(
+                    game.props.positions[CAT].distance(HOMES[CAT]) > 0.22,
+                    "cat at {:?}, player {:?}",
+                    game.props.positions[CAT],
+                    game.feet
+                );
+                shoot("wooden-cat");
+            }
+        }
+        23 => {
+            if z < 2.1 {
+                press(KeyS, DPadDown);
+                next = false;
+            }
+        }
+        24 => {
+            if x < 3.98 {
+                press(KeyD, DPadRight);
+                next = false;
+            }
+        }
+        25 => {
+            if z > -1.0 {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                r.wait = 30;
+            }
+        }
+        26 => {
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+            shoot("tent");
+            r.wait = 8;
+        }
+        27 if r.browsed < Toy::ALL.len() => {
+            let expected = Toy::ALL[Toy::ALL.len() - 1 - r.browsed];
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(expected)));
+            press(KeyQ, LeftTrigger);
+            r.browsed += 1;
+            shoot(&format!("cycle-{:02}", r.browsed));
+            r.wait = 7;
+            return;
+        }
+        27 => {
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+            r.browsed = 0;
+            press(KeyR, RightTrigger);
+        }
+        28 => {
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Ina)));
+            shoot("choose");
+        }
+        29 => press(KeyQ, LeftTrigger),
+        30 => {
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+            press(KeyE, North);
+        }
+        31 => {
+            assert_eq!(game.friends.held, Some(Toy::Cat));
+            press(KeyE, North);
+            r.wait = 32;
+        }
+        32 => {
+            assert_eq!(game.goal, Goal::Hug);
+            shoot("pink-cat");
+        }
+        33 => {
+            if game.goal == Goal::Hug {
+                return;
+            }
+            assert!(game.guide.is_none());
+            press(KeyF, West);
+        }
+        34 => {
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+            press(KeyR, RightTrigger);
+        }
+        35 => assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Ina))),
+        36 => {
+            press(KeyE, North);
+        }
+        37 => {
+            assert_eq!(game.goal, Goal::Carry);
+            press(KeyE, North);
+            r.wait = 38;
+        }
+        38 => {
+            assert_eq!(game.goal, Goal::Hug);
+            shoot("hug");
+        }
+        39 => {
+            if game.goal != Goal::Follow {
+                return;
+            }
+            if z < 0.7 {
+                press(KeyS, DPadDown);
+                next = false;
+            }
+        }
+        40 => {
+            assert_eq!(menu.page, Page::Playing);
+            assert_eq!(game.goal, Goal::Follow);
+            assert_eq!(game.friends.held, Some(Toy::Ina));
+            press(KeyF, West);
+        }
+        41 => {
+            assert!(game.friends.held.is_none());
+            assert!(game.friends.placed[Toy::Ina as usize].is_some());
+            assert_eq!(game.interaction(), Some(Interaction::Pickup(Toy::Ina)));
+            shoot("rug-ina");
+        }
+        42 => {
+            if x > 0.46 {
+                press(KeyA, DPadLeft);
+                next = false;
+            }
+        }
+        43 => {
+            if game.interaction() == Some(Interaction::Leave) {
+                press(KeyE, North);
+            } else {
+                press(KeyW, DPadUp);
+                next = false;
+            }
+        }
+        44 => {
+            assert!(game.outside());
+            assert_eq!(menu.page, Page::Playing);
+            assert_eq!(game.friends.held, Some(Toy::Ina));
+            r.wait = 45;
+        }
+        45 if r.pad => {
+            shoot("garden");
+            r.step = 80;
+            return;
+        }
+        // Explore both sides without following the guide, then rejoin the path.
+        80 => {
+            if x > crate::garden::X - 8.32 {
+                press(KeyA, DPadLeft);
+                next = false;
+            }
+        }
+        81 => {
+            assert!(game.garden.cat_start.is_some());
+            if z > 0.22 {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                shoot("hidden-path");
+            }
+        }
+        82 => {
+            if x < crate::garden::X - 5.8 {
+                press(KeyD, DPadRight);
+                next = false;
+            } else {
+                assert!(game.garden.carrot_start.is_some());
+                r.wait = 23;
+            }
+        }
+        83 => {
+            shoot("carrot");
+        }
+        84 => {
+            // Clear the east end of the hedge before turning towards the picnic.
+            if x < crate::garden::X - 3.92 {
+                press(KeyD, DPadRight);
+                next = false;
+            } else if z < 4.96 {
+                press(KeyS, DPadDown);
+                next = false;
+            }
+        }
+        85 => {
+            if x < crate::garden::X + 5.9 {
+                press(KeyD, DPadRight);
+                next = false;
+            } else {
+                assert!(game.garden.picnic_start.is_some());
+                r.wait = 16;
+            }
+        }
+        86 => shoot("picnic"),
+        87 => {
+            if z > 0.84 {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                assert!(game.garden.frog_start.is_some());
+                r.wait = 20;
+            }
+        }
+        88 => shoot("frog"),
+        89 => {
+            if x > crate::garden::X + 0.10 {
+                press(KeyA, DPadLeft);
+                next = false;
+            } else {
+                assert!(game.grounded && game.garden.lit == [None; 3]);
+                r.step = 46;
+                r.wait = 7;
+                return;
+            }
+        }
+        45 => {
+            if z > 5.32 {
+                shoot("garden");
+            }
+            if z > 1.3 {
+                press(KeyW, DPadUp);
+                next = false;
+            }
+        }
+        46 => {
+            assert!(game.grounded);
+            press(Space, South);
+        }
+        47 => {
+            if !game.grounded {
+                return;
+            }
+            assert!(game.garden.lit[0].is_some());
+            if x >= crate::garden::X {
+                shoot("first-bud");
+            }
+            if x > crate::garden::X - 3.05 {
+                press(KeyA, DPadLeft);
+                next = false;
+            }
+        }
+        48 => {
+            if z > -1.65 {
+                press(KeyW, DPadUp);
+                next = false;
+            }
+        }
+        49 => press(Space, South),
+        50 => {
+            if !game.grounded {
+                return;
+            }
+            assert!(game.garden.lit[1].is_some());
+            if x < crate::garden::X + 3.05 {
+                press(KeyD, DPadRight);
+                next = false;
+            }
+        }
+        51 => press(Space, South),
+        52 => {
+            if !game.grounded {
+                return;
+            }
+            assert!(game.garden.lit[2].is_some());
+            r.wait = 22;
+        }
+        53 => {
+            shoot("trail");
+            r.wait = 70;
+        }
+        54 => {
+            if !game.garden.complete(game.tick) {
+                return;
+            }
+            shoot("stone");
+        }
+        55 => {
+            if x > crate::garden::X + 0.12 {
+                press(KeyA, DPadLeft);
+                next = false;
+            }
+        }
+        56 => {
+            if z < 6.12 {
+                press(KeyS, DPadDown);
+                next = false;
+            }
+        }
+        57 => {
+            assert_eq!(game.interaction(), Some(Interaction::Return));
+            press(KeyE, North);
+        }
+        58 => {
+            assert!(!game.outside());
+            if game.interaction() != Some(Interaction::Leave) {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                press(KeyE, North);
+            }
+        }
+        59 => {
+            assert!(game.outside() && game.garden.complete(game.tick));
+            if game.interaction() != Some(Interaction::Inspect) {
+                press(KeyW, DPadUp);
+                next = false;
+            } else {
+                r.step = 65;
+                r.wait = 25;
+                return;
+            }
+        }
+        65 => {
+            shoot("heart");
+            r.wait = 7;
+        }
+        66 => {
+            press(KeyE, North);
+            r.film_frame = 0;
+            r.pause_at = None;
+            r.wait = if std::env::var_os("LEONIE_FILM").is_some() {
+                0
+            } else {
+                32
+            };
+        }
+        67 => {
+            if let Some(age) = game.scene() {
+                if std::env::var_os("LEONIE_FILM").is_some() && age / 5 >= r.film_frame {
+                    shoot(&format!("frame-{:04}", r.film_frame));
+                    r.film_frame += 1;
+                    return;
+                }
+                if !mouse && std::env::var_os("LEONIE_FILM").is_none() && age >= 3920 {
+                    match r.pause_at {
+                        None => {
+                            press(Escape, Start);
+                            r.pause_at = Some(age);
+                            r.wait = 22;
+                            return;
+                        }
+                        Some(t) if menu.page == Page::Pause => {
+                            assert_eq!(t, age, "story clock advanced during pause");
+                            println!("Pause held the hug at {age} ticks");
+                            press(Escape, Start);
+                            r.wait = 5;
+                            return;
+                        }
+                        Some(t) => assert!(age > t, "failed to resume"),
+                    }
+                }
+                let shots = [
+                    (365, "glow"),
+                    (840, "band"),
+                    (1010, "bloom"),
+                    (1400, "stir"),
+                    (2010, "sneeze"),
+                    (2450, "ina"),
+                    (3200, "wish"),
+                    (3970, "hugback"),
+                ];
+                if let Some(&(tick, name)) = shots.get(r.story_shot)
+                    && age >= tick
+                {
+                    shoot(name);
+                    r.story_shot += 1;
+                }
+                return;
+            }
+            assert!(game.awake() && game.friends.held.is_none());
+            assert!(pointer.profiles.resume().awake());
+            let mut restored = Profiles::load().resume();
+            assert!(restored.awake());
+            restored.start_scene();
+            assert!(restored.scene().is_none() && restored.heart.release.is_none());
+            r.wait = 100;
+        }
+        68 => {
+            press(KeyF, West);
+            r.wait = 22;
+        }
+        69 => {
+            assert!(
+                game.heart
+                    .pulse
+                    .is_some_and(|(start, _)| game.tick - start < 140)
+            );
+            shoot("pulse");
+            r.wait = 28;
+        }
+        70 => {
+            if game.magic.acting(game.tick) {
+                return;
+            }
+            press(KeyE, North);
+            r.wait = 35;
+        }
+        71 => {
+            assert_eq!(game.goal, Goal::Hug);
+            shoot("another-hug");
+            r.wait = 12;
+        }
+        72 => {
+            println!(
+                "Finished route using {}",
+                if mouse {
+                    "simulated mouse clicks"
+                } else if r.pad {
+                    "injected gamepad buttons"
+                } else {
+                    "injected keyboard buttons"
+                }
+            );
+            if r.pad || mouse {
+                r.samples.sort_by(f32::total_cmp);
+                let n = r.samples.len();
+                println!(
+                    "{} frame samples, median {:.2} ms, p95 {:.2} ms",
+                    n,
+                    r.samples[n / 2],
+                    r.samples[n * 95 / 100]
+                );
+                r.finished = true;
+                return;
+            }
+            r.pad = true;
+            menu.open(Page::Title);
+            pointer.profiles.progress = default();
+            r.story_shot = 0;
+            r.browsed = 0;
+            r.step = 0;
+            r.wait = 35;
+            return;
+        }
+        _ => unreachable!(),
+    }
+    if next {
+        println!("step {} position {:?}", r.step, game.feet);
+        r.step += 1;
+        r.wait = r.wait.max(5);
+    }
+}
+
+// Verify the actual skinned skeletons after TransformSystems::Propagate.
+// The right palm holds the opposite side of Ina when she turns to face Leonie.
+pub fn check_hug(
+    game: Res<Journey>,
+    joints: Query<(&Name, &GlobalTransform), With<bevy::animation::AnimatedBy>>,
+) {
+    if !game.scene().is_some_and(|t| (3970..3975).contains(&t)) {
+        return;
+    }
+    let at = |key: &str| {
+        joints
+            .iter()
+            .find(|(name, _)| name.as_str() == key)
+            .expect("missing hug joint")
+            .1
+            .translation()
+    };
+    let error = at("Grip.R").distance(at("Carry.L"));
+    println!("Hug grip error: {error:.5} m");
+    assert!(error < 0.004, "Ina slipped out of Leonie's hand");
+}
+
+// Art review uses a scratch profile, never a new camera or light in normal play.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inspect_room(
+    mut commands: Commands,
+    mut game: ResMut<Journey>,
+    mut frame: Local<usize>,
+    mut camera: Single<&mut Transform, With<Camera3d>>,
+    target: Option<Res<CaptureTarget>>,
+    mut exit: MessageWriter<AppExit>,
+    pending: Query<(), With<Screenshot>>,
+    mut ui: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+    mut lights: Query<&mut DirectionalLight>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    mut window: Single<&mut PointLight, With<crate::room::BedroomLight>>,
+    parts: Query<&crate::view::Part>,
+    surfaces: Query<(
+        &bevy::gltf::GltfMaterialName,
+        &Mesh3d,
+        &MeshMaterial3d<StandardMaterial>,
+    )>,
+    meshes: Res<Assets<Mesh>>,
+    materials: Res<Assets<StandardMaterial>>,
+    textures: Res<Assets<Image>>,
+) {
+    use crate::view::Part;
+    *frame += 1;
+    for mut visibility in &mut ui {
+        *visibility = Visibility::Hidden;
+    }
+    let views = [
+        ("door", vec3(-0.74, 6.6, 12.85), vec3(0., 1.58, -0.52)),
+        ("gallery", vec3(-2.01, 2.67, 1.52), vec3(-6.48, 2.35, -0.23)),
+        ("loft", vec3(-3.2, 3.85, 2.52), vec3(-3.84, 2.58, -3.)),
+        ("hoodie", vec3(-3.65, 2.92, -1.16), vec3(-3.85, 2.72, -2.8)),
+        ("tent", vec3(1.44, 3.33, 4.35), vec3(4.32, 2.26, -1.92)),
+        ("teddy", vec3(2.87, 4.53, -1.29), vec3(3.21, 4.11, -3.74)),
+        ("craft", vec3(1.19, 3.48, 1.69), vec3(7.08, 2.38, -0.18)),
+        (
+            "pillows",
+            vec3(-3.85, 4.98, -1.48),
+            vec3(-3.85, 1.86, -3.42),
+        ),
+        ("witch", vec3(38.99, 1.04, 5.14), vec3(39.76, 0.77, 3.)),
+        ("friends", vec3(40.48, 0.93, 5.34), vec3(40.06, 0.74, 3.)),
+        (
+            "apple-garden",
+            vec3(40., 2.34, 11.95),
+            vec3(40., 1.92, -0.42),
+        ),
+        ("night", vec3(-0.74, 6.6, 12.85), vec3(0., 1.58, -0.52)),
+        (
+            "night-hoodie",
+            vec3(-3.65, 2.92, -1.16),
+            vec3(-3.85, 2.72, -2.8),
+        ),
+        ("night-loft", vec3(-3.2, 3.85, 2.52), vec3(-3.84, 2.58, -3.)),
+        (
+            "night-teddy",
+            vec3(2.87, 4.53, -1.29),
+            vec3(3.21, 4.11, -3.74),
+        ),
+    ];
+    let age = frame.saturating_sub(80);
+    let Some(&(name, eye, focus)) = views.get(age / 22) else {
+        assert!(age < views.len() * 22 + 600, "Room capture timed out");
+        if pending.is_empty() {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    if matches!(name, "witch" | "friends" | "apple-garden") && !game.outside() {
+        *game = Journey::checkpoint(true);
+        game.feet = crate::garden::at(-0.4, 0.01, 3.);
+        game.previous = game.feet;
+        game.heart.companion = crate::garden::at(0.52, 0.59, 3.04);
+    } else if name.starts_with("night") && game.outside() {
+        *game = Journey::default();
+    }
+    **camera = Transform::from_translation(eye).looking_at(focus, Vec3::Y);
+    if name.starts_with("night") {
+        for mut sun in &mut lights {
+            sun.illuminance = 320.;
+            sun.color = Color::srgb(0.65, 0.72, 1.);
+        }
+        ambient.brightness = 170.;
+        ambient.color = Color::srgb(0.67, 0.74, 1.);
+        window.intensity = 16000.;
+    }
+    if *frame > 80 && age % 22 == 13 {
+        assert_eq!(
+            parts.iter().filter(|p| matches!(p, Part::Pillow)).count(),
+            2
+        );
+        assert_eq!(
+            parts
+                .iter()
+                .filter(|p| matches!(p, Part::Pushable(..)))
+                .count(),
+            5
+        );
+        assert_eq!(parts.iter().filter(|p| matches!(p, Part::Roof)).count(), 3);
+        for key in ["Wolle", "Flor 0", "Himbeere", "Kakao"] {
+            let (_, mesh, paint) = surfaces
+                .iter()
+                .find(|(n, _, _)| n.0 == key)
+                .expect("character surface");
+            assert!(
+                meshes
+                    .get(&mesh.0)
+                    .unwrap()
+                    .contains_attribute(Mesh::ATTRIBUTE_UV_0),
+                "missing UVs on {key}"
+            );
+            assert!(
+                materials
+                    .get(&paint.0)
+                    .unwrap()
+                    .base_color_texture
+                    .as_ref()
+                    .is_some_and(|handle| textures.contains(handle.id())),
+                "missing texture on {key}"
+            );
+        }
+        let output = std::env::var("LEONIE_DATA_DIR").unwrap();
+        capture(
+            &mut commands,
+            format!("{output}/{name}.png"),
+            4,
+            target.as_ref().map(|t| t.0.clone()),
+        );
+    }
+}

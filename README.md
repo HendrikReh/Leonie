@@ -1,0 +1,238 @@
+# Leonie & Ina – Das Geheimnis der Zaubersteine
+
+## Mein Kinderzimmer und der verzauberte Garten
+
+Doppelklicke im Finder auf **Mein Kinderzimmer.command**. Wähle **Los geht’s!** und gehe auf dem Hochbett nach links zur Leiter oder nach rechts zur Rutsche. Drücke <img src="assets/controls/triangle.png" width="28" alt="dreieck">, sobald der Hinweis erscheint. Im rosa Zelt warten deine Kuscheltiere. Wer versteckt sich dort?
+
+Die fünf Sterne kannst du unterwegs sammeln. Auch ohne Sterne lässt sich die Gartentür öffnen. Die Kamera folgt Leonie automatisch. Mit dem rechten Stick kannst du dich umsehen. Beim Loslassen bleibt die Blickrichtung erhalten. Drücke den rechten Stick (R3) für die gewohnte Ansicht. Der linke Stick bewegt Leonie immer in Blickrichtung, wenn du ihn nach vorne schiebst. Die deutschen Stimmen sind im Spiel enthalten und funktionieren auch ohne Internet.
+
+| Aktion | DualSense | Tastatur |
+| --- | --- | --- |
+| Laufen und Menüauswahl | <img src="assets/controls/stick.png" width="28" alt="linker stick"> oder <img src="assets/controls/dpad.png" width="28" alt="steuerkreuz"> | WASD oder Pfeiltasten |
+| Bestätigen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Eingabe oder Leertaste |
+| Springen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Leertaste |
+| Leiter selbst klettern | <img src="assets/controls/stick.png" width="28" alt="stick"> hoch oder runter, loslassen zum Anhalten | W/S oder Pfeil hoch/runter |
+| Kuscheltier aussuchen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
+| Hochheben, kuscheln, Bauklotz nehmen oder stapeln, Herzstein berühren | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
+| Hinsetzen, zurücklegen, Bauklotz absetzen oder mit freien Händen zaubern | <img src="assets/controls/square.png" width="28" alt="viereck"> | F |
+| Leiter automatisch, Rutsche, Tür | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
+| Pause | <img src="assets/controls/options.png" width="28" alt="options"> oder am Boden <img src="assets/controls/circle.png" width="28" alt="kreis"> | Escape oder P |
+| In der Luft stampfen, sobald Ina im Garten wach ist | <img src="assets/controls/circle.png" width="28" alt="Kreis"> | C |
+| Zurück | <img src="assets/controls/circle.png" width="28" alt="kreis"> | Escape |
+| Neu starten | Pause → Neu starten | F5 |
+
+### Spielen im Zimmer
+
+Hüpf auf dem Hochbett! Drücke bei jeder Landung wieder die Sprungtaste. Du hast dafür eine Dreiviertelsekunde Zeit. Bei jedem Sprung geht es etwas höher, bis du beim fünften Sprung die volle Höhe erreichst. Ab dem dritten Sprung fliegen bunte Herzen. Wenn du kurz stehen bleibst oder das Bett verlässt, beginnt die Reihe von vorn.
+
+Im Zelt kannst du **alle zwölf Kuscheltiere** aussuchen. Das ausgewählte Tier hüpft und wackelt unter dem pulsierenden Herzpfeil. Drücke <img src="assets/controls/triangle.png" width="28" alt="dreieck"> einmal zum Hochheben und noch einmal zum Kuscheln. Auch die Tiere ganz hinten sind in Reichweite.
+
+Nimm ein Tier mit aufs Hochbett oder die Rutsche. Mit <img src="assets/controls/square.png" width="28" alt="viereck"> setzt du es ab. Auf der Matratze und in der Höhle gibt es jeweils zwölf Plätze. Das Tier setzt sich in deiner Nähe auf einen freien Platz. Wenn du auf dem Bett hüpfst, springen alle Tiere auf der Matratze mit. Je höher du springst, desto höher fliegen sie. Stehen mehrere Tiere beieinander, kannst du wie im Zelt zwischen ihnen wechseln.
+
+Im Zelt kommt es zurück an seinen Platz. Wenn in deiner Nähe kein Platz frei ist, wartet es ebenfalls im Zelt. Geh wieder hin, um es hochzuheben. Ina kommt nach dem Kuscheln an der Gartentür mit, auch wenn sie noch auf dem Bett sitzt.
+
+Lauf gegen die Holzkatze neben der Rutsche oder die vier Bauklötze, um sie zu verschieben. Für einen Turm gehst du zu einem Bauklotz und drückst <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**. Geh damit zum nächsten Klotz und drück dieselbe Taste zum Stapeln. Alle vier passen aufeinander. Du kannst einen Turm als Ganzes schieben und von oben wieder abbauen. Mit <img src="assets/controls/square.png" width="28" alt="Viereck"> oder **F** stellst du den Klotz einzeln auf den Boden. Mit der Maus klickst du auf **Klotz nehmen**, **Stapeln** oder **Absetzen**.
+
+Probier aus, was die Katze mit ihrem Schwanz macht und wie die beiden Kissen auf dem Bett nachgeben. Beim Neustart stehen alle Sachen wieder an ihrem Platz.
+
+### Die Kuschelhöhle
+
+Lauf vom blauen Teppich zwischen Leiter und Rutsche auf die rosa Vorhänge zu. Leonie geht von selbst auf alle viere. Du kannst dein Kuscheltier mitnehmen, es in der Höhle hinsetzen und wieder hochheben. Um herauszukommen, bewege dich nach unten zum Teppich. Auch aus einer Ecke findest du so zur Öffnung zurück.
+
+### Dem Schmetterling in den Garten folgen
+
+Kuschle mit Ina und folge dem Schmetterling bis zum Herz an der Glastür. Mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder **Garten** geht es auf die Terrasse. Du kannst dich in Ruhe umschauen. Der Schmetterling kommt zurück. Wer versteckt sich hinter der Hecke? Was passiert am Teich?
+
+Am Apfelbaum gibt es drei gepunktete Pilze. Spring auf einen Pilz oder stell dich darauf und hüpf einmal hoch. Eine Spur fliegt zur passenden Blüte. Die Reihenfolge ist egal und es gibt kein Zeitlimit. Sind alle drei Blüten offen, geh zum Herzstein unter dem Baum.
+
+### Inas erste Umarmung
+
+Berühre den Stein mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder einem Klick auf **Berühren**. Schau auf Inas Nase! Du kannst die Szene jederzeit pausieren. Danach läuft Ina mit dir mit. Geh zu ihr und drück die Kuscheltaste, wenn du sie noch einmal umarmen möchtest.
+
+Im Zimmer trägt Leonie ihre Paillettenschleife. Zum Krabbeln in die Höhle nimmt sie die Kopfbedeckung ab. Nach der ersten erwiderten Umarmung trägt sie das Hexenkleid mit dem wippenden Hut. Die Szene dauert 46,5 Sekunden. Beim erneuten Kuscheln drückt Ina dich gleich wieder.
+
+Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** eine Herzwelle aus. Probier das neben den Blumen am Baum. Drück in der Luft ein zweites Mal die Sprungtaste für den Doppelsprung. Halte die Taste beim Fallen zum Schweben gedrückt. Mit der Maus benutzt du dafür die rechte Maustaste.
+
+Zwischen den zwei goldenen Kugeln auf der Terrasse kannst du ins Zimmer zurückkehren. Die wache Ina kommt mit. Du kannst weiter mit allen anderen Kuscheltieren spielen.
+
+**Weiter im Garten** steht zur Verfügung, sobald alle drei Blüten offen sind. Nach der ersten Umarmung geht es dort mit der wachen Ina weiter. **Von Anfang an** oder **Neu starten** beginnt eine neue Spielrunde auf dem Bett. Der freigeschaltete Garten bleibt im Startmenü erhalten. Die Plätze von Spielzeug und Bauklötzen gelten für die aktuelle Runde.
+
+### Mit Ina durch den verzauberten Garten
+
+Nach dem Erwachen kannst du mit Ina **sieben Gartenherzen** entdecken. Sie flattern über Orten, an denen sich etwas ausprobieren lässt. Für jedes gefundene Herz leuchtet ein Schmuckstück am Apfelbaum. Die Herzen bleiben pro Profil gespeichert. Die Reihenfolge ist frei und du kannst jede Überraschung wiederholen.
+
+Ein Kreis aus Lichtpunkten zeigt dir, wo deine Herzwelle ankommt. Halte <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** für eine größere Welle. Springst du von einem Pilz, trägt er dich besonders hoch. In der Luft kannst du noch einmal springen, schweben oder mit <img src="assets/controls/circle.png" width="28" alt="Kreis">, **C** oder **Stampfen** nach unten sausen.
+
+Zum Kuscheln drückst du in Inas Nähe <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder **Kuscheln**. Halte die Taste etwas länger, um gemeinsam den Herzenszauber auszulösen. Vor der kleinen Tür am Schuppen schlüpft Ina auf dieselbe Taste hinein und findet anschließend zu dir zurück.
+
+<details>
+<summary>Für Eltern – Wo sind die sieben Herzen?</summary>
+
+| Ort | Was ihr ausprobieren könnt |
+| --- | --- |
+| Große Blume am Baum | Eine Herzwelle lässt die Blumen singen und Ina in die Luft hüpfen. |
+| Einer der drei Pilze | Einmal abspringen und in der Luft ein zweites Mal drücken. |
+| Teich | Springen und beim Fallen die Sprungtaste oder die rechte Maustaste halten. |
+| Möhrenbeet | Hochspringen und im Beet aufstampfen. |
+| Schuppen | Ina durch die kleine Tür schicken und auf die Wandzeichen achten. |
+| Häschen | Eine Herzwelle zu ihnen schicken. |
+| Picknickdecke | Ina mit freien Händen länger als eine halbe Sekunde im Arm halten. |
+
+</details>
+
+### Die ersten drei Lumies
+
+Sobald Ina wach ist, könnt ihr im Garten drei kleine Freunde retten. Wer schläft denn da am Vogelhäuschen? Die Lumies begleiten euch durch den Garten und kommen mit **Weiter im Garten** wieder mit. Oben rechts siehst du die Lumies und die Gartenherzen getrennt. Es gibt keine Zeitbegrenzung.
+
+<details>
+<summary>Für Eltern – Wo sind Fips, Blubbi und Knöpfchen?</summary>
+
+| Lumie | So könnt ihr helfen |
+| --- | --- |
+| Fips | Am blauen Pilz neben dem Vogelhäuschen auf den leuchtenden Kreis um die Blase achten. Mit freien Händen <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** drücken. Fips landet auf Inas Kopf. |
+| Blubbi | Am Teich mit <img src="assets/controls/cross.png" width="28" alt="Kreuz">, der **Leertaste** oder der **rechten Maustaste** springen und beim Fallen weiter gedrückt halten. |
+| Knöpfchen | Vor der kleinen Tür am Schuppen mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder **Ina schicken** die Igelin auf Entdeckungsreise schicken. |
+
+Die Reihenfolge ist frei. Bereits gefundene Gartenherzen stehen den Rettungen nicht im Weg. Jede Rettung zählt pro Profil einmal. Wiederholt die Herzwelle, um die kleinen Begleiter hüpfen zu sehen. Nach Fips’ Rettung funkelt ein Bogen am Apfelbaum. Ihr könnt den Bogen jederzeit betreten oder erst die anderen Lumies suchen.
+
+</details>
+
+### Mit Fips zum Herzbaum
+
+Fips fliegt von Inas Kopf zum Apfelbaum. Sobald sich der funkelnde Wurzelbogen geöffnet hat, lauft von vorne auf die Mitte des Tors zu. Ina lädt euch zum Flug ein. Ihr könnt sofort mit Fips losziehen. Blubbi und Knöpfchen kommen mit, wenn ihr sie schon gefunden habt.
+
+Im Sternentunnel fliegt Leonie von selbst vorwärts. Mit <img src="assets/controls/stick.png" width="28" alt="linker Stick">, **WASD**, den Pfeiltasten oder durch Ziehen mit gedrückter linker Maustaste steuert ihr nach links, rechts, oben und unten. Alle acht Sterne sind freiwillig. Auch ohne einen einzigen Stern landet ihr sicher.
+
+**Kapitel 1 – Der Herzbaum** beginnt auf einer schwebenden Insel. Lauft zum kahlen Baum und probiert die Herzwelle aus. Auf der linken Seite der Insel wartet ein roter Apfel. Mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder der Schaltfläche **Garten** geht es von dort zurück.
+
+Nach der Landung steht im Startmenü **Weiter am Herzbaum**. Wenn ihr mit dem Apfel zurückreist, heißt der Eintrag wieder **Weiter im Garten**. Der Sternenstaub und die Blüten bleiben pro Profil gespeichert. Auf späteren Flügen könnt ihr weitere Sterne einsammeln. Jeder Stern zählt nur einmal.
+
+### Einstellungen
+
+Öffne **Einstellungen** im Startmenü oder in der Pause. Wähle **Steuerung** mehrmals aus, um zwischen **Automatisch**, **Controller**, **Tastatur** und **Maus** zu wechseln. Bei **Automatisch** folgen die Spieltipps dem zuletzt benutzten Gerät. Bei einer festen Auswahl steuert nur dieses Gerät Leonie. Du kannst die Menüs weiterhin mit allen Geräten bedienen und jederzeit mit Escape pausieren. Fehlt der gewählte Controller, übernimmt vorübergehend die Tastatur.
+
+- **Sprache** lässt dich die Ziele, Hinweise und Leonies Sätze hören.
+- **Text** zeigt die Sätze und Ziele zum Mitlesen. Du kannst Sprache und Text einzeln oder zusammen einschalten und auch beides ausschalten.
+- **Rechter Stick** stellt die Empfindlichkeit in fünf Stufen von 50 % bis 150 % ein. Wähle mit links oder rechts oder bestätige mehrmals. 100 % ist die bisherige Geschwindigkeit.
+- **Y-Achse umkehren** lässt dich nach unten schauen, wenn du den rechten Stick nach oben bewegst. Standardmäßig ist die Umkehr aus. Laufen, Klettern und Fliegen bleiben gleich.
+- **Spieltipps** ergänzt die Ziele um Hinweise zur Umgebung und zur Steuerung. Schalte die Tipps aus, wenn du lieber alles selbst entdeckst.
+
+Am Anfang sind alle drei Optionen aktiv. Die Menüs, die Sterne, der Herzpfeil und die anklickbaren Maustasten bleiben immer verfügbar.
+
+**Mit der Maus spielen**
+
+Halte die linke Maustaste gedrückt und zeige von Leonie aus in die Richtung, in die sie laufen oder klettern soll. Lass los, um stehen zu bleiben. Zum Springen klickst du rechts oder auf **Springen**. Klicke für Aktionen wie **Rutschen**, **Hochheben** oder **Kuscheln** auf die Knöpfe am unteren Bildrand. Im Zelt wechselst du mit dem Mausrad oder den Pfeilen das Kuscheltier. Klicke auf **Pause**, um die Einstellungen zu ändern.
+
+Beide Sprunghilfen sind anfangs aktiv und lassen sich einzeln ein- und ausschalten.
+
+- **Später abspringen** gibt dir noch 150 ms Zeit, wenn du über eine Kante gelaufen bist.
+- **Sprung vormerken** merkt sich einen bis zu 180 ms vor der Landung gedrückten Sprung für die nächste Bodenberührung.
+
+Im Startmenü wechselt **Profil** zwischen Leonie und Test. Die Einstellungen und der erreichte Gartenabschnitt bleiben pro Profil unter `~/Library/Application Support/Leonie/Prototype-0.1/settings.json` erhalten.
+
+## Entwicklung auf dem Mac
+
+Getestet auf Apple Silicon mit Rust 1.100.1, Bevy 0.20.1 und Avian3D 0.8.0. Benötigt werden Cargo, die Xcode Command Line Tools und beim ersten Build Zugang zu den Abhängigkeiten. Im Projektverzeichnis ausführen.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/target"
+cargo run --release --locked
+```
+
+Prüfungen im selben Terminal ausführen.
+
+```sh
+cargo fmt --check
+cargo test --release --locked
+cargo clippy --release --locked --all-targets --all-features -- -D warnings
+```
+
+### Kinderzimmer in Blender
+
+Die bearbeitbare Szene liegt in `art/zimmer/Kinderzimmer.blend`. Im Spiel lädt Bevy `assets/zimmer/Kinderzimmer.glb`. Leonie, Ina und die auswählbaren Kuscheltiere fügt das Spiel separat hinzu. Als Vorlagen dienten die Zimmerfotos. Die Spielassets enthalten modellierte Motive und prozedurale Stoffe. Die Fotos bleiben außerhalb des Projekts.
+
+Das Hochbett steht links, das Schlosszelt rechts vom Gartenausgang. Die Terrassentür, die beiden Eingänge und die Rutsche folgen den vorhandenen Spielwegen. Die Spielküche und der Maltisch stehen in einer seitlichen Nische. Die Spielwelt ist für die Kamera verbreitert.
+
+Die Modelle von Leonie und Ina enthalten eingebettete Stoff- und Haartexturen. Nach dem Kopieren neuer untexturierter Figurenexporte fügt `python3 art/zimmer/textiles.py` die passenden Texturkoordinaten und Oberflächen hinzu. Bereits texturierte Figuren bleiben erhalten.
+
+Der Blender-Export verwendet Meter und schreibt eine `game_id` je Baugruppe. `src/room.rs` verbindet die beweglichen Baugruppen mit dem Spiel. Die Matratze ist 12 cm dick, die Ziernaht liegt 3,5 mm über der Sprungfläche. Die Spielphysik bleibt auch bei ausgeblendetem Zeltdach aktiv. Bei einer manuellen Bearbeitung die Namen und Mittelpunkte der beweglichen Objekte beibehalten.
+
+Mit Blender 5.3.1 lässt sich der Raum neu erzeugen. Der erste Befehl überschreibt die Szene und die exportierten Zimmerdateien. Manuelle Änderungen vorher in einer eigenen Kopie sichern.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/zimmer/build.py
+cargo test --release --locked room_tests
+mkdir -p target/zimmer-review
+LEONIE_DATA_DIR="$PWD/target/zimmer-review" LEONIE_OFFSCREEN=1 LEONIE_ROOM_TEST=1 cargo run --release --locked --features playtest
+/Applications/Blender.app/Contents/MacOS/Blender -b art/zimmer/Kinderzimmer.blend --python-exit-code 1 --python art/zimmer/still.py
+cargo build --release --locked
+```
+
+Der Grafiktest speichert Ansichten im Tageslicht und bei gedämpftem Abendlicht. Die Abendbeleuchtung ist eine Materialprobe. Die separate Cycles-Studie in `target/Kuschelmoment.png` zeigt die Umarmung auf dem Bett für den Lichtvergleich. Die erste erwiderte Umarmung findet im Spiel weiterhin am Apfelbaum statt.
+
+### Apfelgarten in Blender
+
+Der folgende Befehl erzeugt `art/garten/Apfelgarten.blend` und `assets/garten/Apfelgarten.glb` neu. Manuelle Änderungen vorher sichern.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/garten/build.py
+cargo test --release --locked room_tests
+```
+
+Der Export enthält die Farben an den Meshes. Bevy platziert die Szene am Gartenursprung und steuert Portal, Sammelobjekte und Interaktionen. Beim Ändern der Pilzkappen müssen ihre Mittelpunkte und Höhen zu den Landeflächen passen. Der Grafiktest mit `LEONIE_ROOM_TEST=1` speichert zusätzlich die Ansichten `witch.png`, `friends.png` und `apple-garden.png` im Testverzeichnis.
+
+### Figuren und Spieltests
+
+Die animierten Figuren liegen in `assets/leonie/Leonie.glb` und `assets/ina/Ina.glb`. Die zwei Dateien in `assets/pair/` liefern die synchronisierten Bewegungen der Umarmung. Beide Animationen laufen auf den bereits sichtbaren Skeletten. Bei einem neuen Blender-Export prüft `cargo test --release --locked actors::` die Clip-Reihenfolge, die Gelenkpfade und die Dauer. Die deutsche Sprachausgabe läuft weiterhin über die Einstellungen des aktiven Profils.
+
+Die Blender-Quellen liegen unter `art/leonie/` und `art/ina/`. Das jeweilige Skript `model.py` erzeugt die Blender-Datei und das Spielmodell neu und überschreibt manuelle Änderungen. Wer eine von Hand bearbeitete Szene exportiert, verwendet beim Blender-Aufruf die Argumente `-b art/leonie/Leonie.blend --python-exit-code 1 --python art/leonie/export.py` oder `-b art/ina/Ina.blend --python-exit-code 1 --python art/ina/export.py`. Anschließend die Stofftexturen einbetten und beide Modelle prüfen.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/leonie/model.py
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/ina/model.py
+python3 art/zimmer/textiles.py
+python3 art/leonie/validate.py
+python3 art/ina/validate.py
+```
+
+Der grafische Test braucht eine aktive macOS-Sitzung. Er steuert die Tastatur- und Gamepad-Eingaben innerhalb von Bevy, prüft die Höhle, die Leiter und die Rutsche, folgt dem Schmetterling bis zum Herzstein, prüft Inas Erwachen, den Zauber und eine weitere Umarmung und gibt die Bildzeiten aus. Die Controller-Route testet zusätzlich die Abstecher im Garten. Der zweite Aufruf testet die Maus mit Klicks auf die angezeigten Schaltflächen und simuliert das Ziehen bei gedrückter Maustaste. Ein virtuelles Gamepad übernimmt, wenn kein Gerät angeschlossen ist. Die tatsächliche Tastenbelegung am Gerät muss separat geprüft werden.
+
+```sh
+mkdir -p "$PWD/target/playtest" "$PWD/target/mouse-check"
+LEONIE_DATA_DIR="$PWD/target/playtest" cargo run --release --locked --features playtest
+LEONIE_MOUSE_TEST=1 LEONIE_DATA_DIR="$PWD/target/mouse-check" cargo run --release --locked --features playtest
+cargo build --release --locked
+```
+
+Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
+
+Mit `LEONIE_MAGIC_TEST=1` startet der Test nach Inas Erwachen und setzt Leonie nacheinander an die sieben Orte. Er prüft die tatsächlichen Tasten und Mausschaltflächen sowie die freigeschalteten Herzen. `LEONIE_OFFSCREEN=1` rendert die Testkamera direkt in eine Bildtextur bei simulierten 60 Hz. Die Zeitwerte dieses Modus sind keine Leistungsmessung. Nutze für jeden Lauf ein eigenes Testverzeichnis.
+
+Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
+
+Mit `LEONIE_LUMIES_TEST=1` prüft der Test die drei Rettungen, den Hinweis am Baum nach Fips allein, das Laden und einen Abstecher ins Zimmer. Für diese Route wird Leonie jeweils an den Spielort gesetzt. Die Aktionen laufen über die gewählte Eingabesteuerung.
+
+Mit `LEONIE_LOOK_TEST=1 LEONIE_PAD_TEST=1 LEONIE_OFFSCREEN=1` prüft der Test Kamerafahrt, Rückansichten, R3 und das Speichern von Empfindlichkeit und Y-Umkehr. Mit `LEONIE_TOYS_TEST=1` prüft der Test gezielt die Kuscheltiere und den Turm, mit `LEONIE_SCENE_TEST=1` startet er direkt am gelösten Baum. `LEONIE_PAD_TEST=1` wählt den Controller. Für Bildschirmfotos zusätzlich `LEONIE_SCREENSHOTS=1` vor den Testbefehl setzen. Der letzte Build stellt die interaktive Version unter `target/release/leonie` wieder her.
+
+### Leonies eigene Stimme
+
+Doppelklicke auf **Stimmenstudio.command**. Beim ersten Start baut der Mac das kleine Aufnahmeprogramm mit Swift. Wähle einen Satz, etwa **Ich habe dich lieb!**. Klicke auf **Aufnehmen**, erlaube dem Studio den Mikrofonzugriff und warte auf **Sprich jetzt**. Mit **Stopp** endet die Aufnahme, spätestens nach sieben Sekunden.
+
+Mit **Anhören** kannst du die Probe prüfen und mit **Neu aufnehmen** noch einmal beginnen. Klicke vor dem Wechsel zu einem anderen Satz auf **Übernehmen**, wenn du die Probe behalten möchtest. Das Spiel verwendet sie beim nächsten Abspielen des Satzes automatisch. **Eigene Aufnahme entfernen** legt die gespeicherte Datei nach einer Rückfrage in den Papierkorb. Danach übernimmt wieder die Mädchenstimme.
+
+Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Die vier Sätze sind „Ich habe dich lieb!“, „Du hast mir gefehlt!“, „Noch höher!“ und „Hui!“. Die letzten beiden gehören zu den Spieltipps.
+
+### Mitgelieferte deutsche Stimmen
+
+Die Satzliste in `src/voice.rs` liefert die Texte und die Zuordnung zu den Clips in `assets/voices`. Bevy spielt sie direkt aus der ausführbaren Datei ab. Die Erzählerin, die Mädchenstimme und Inas Stimme wurden lokal aus Text mit [Qwen3-TTS VoiceDesign](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit) erzeugt. Das Modell bekommt keine persönlichen Aufnahmen. Das Spiel und das Studio funktionieren ohne das Modell.
+
+Nur zur Neuproduktion der synthetischen Stimmen auf Apple Silicon benötigt man die folgende Umgebung. Für das Herunterladen der Pakete und Modellgewichte wird Internet benötigt.
+
+```sh
+uv venv --python 3.12 target/voice-lab/env
+uv pip install --python target/voice-lab/env/bin/python mlx-audio==0.6.13 soundfile
+target/voice-lab/env/bin/hf download mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit --revision f90d617701d9f7f4ca499291e0b57f2b3c2fd2ee --local-dir target/voice-lab/model
+target/voice-lab/env/bin/python tools/make_voices.py
+```
+
+Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.

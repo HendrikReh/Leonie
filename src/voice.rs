@@ -1,0 +1,540 @@
+use crate::{
+    Journey, Menu, Profiles,
+    controls::Page,
+    movement::{Goal, Interaction, MAX_BOUNCE},
+    play::{CAT, Toy},
+};
+use bevy::prelude::*;
+
+// tools/make_voices.py reads these same lines. A missing recording fails the build.
+macro_rules! lines {
+    ($($id:ident, $speaker:ident, $text:literal;)+) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Component)]
+        pub enum Line { $($id,)+ }
+        impl Line {
+            #[cfg(test)]
+            const ALL: &[Self] = &[$(Self::$id,)+];
+            pub fn text(self) -> &'static str {
+                match self { $(Self::$id => $text,)+ }
+            }
+            fn personal_file(self) -> Option<&'static str> {
+                match self { $(Self::$id => (stringify!($speaker) == "Leonie").then_some(concat!(stringify!($id), ".wav")),)+ }
+            }
+            fn clip(self) -> AudioSource {
+                let bytes: &[u8] = match self {
+                    $(Self::$id => include_bytes!(concat!("../assets/voices/", stringify!($id), ".ogg")),)+
+                };
+                AudioSource { bytes: bytes.into() }
+            }
+        }
+    };
+}
+
+lines! {
+    Birdhouse, Guide, "Wer schläft denn da am Vogelhäuschen?";
+    BubbleWave, Guide, "Schick der Blase eine Herzwelle!";
+    PondGlide, Guide, "Schwebe über den Teich!";
+    Trio, Guide, "Alle drei Lumies sind frei!";
+    Fips, Ina, "Huch, Fips sitzt auf meinem Kopf!";
+    Blubbi, Ina, "Blubbi! Du kannst ja fliegen!";
+    Button, Ina, "Komm raus, Knöpfchen!";
+    Apple, Ina, "Schau mal, der Apfelbaum funkelt!";
+    FollowFips, Guide, "Folge Fips zum Apfelbaum!";
+    Tunnel, Guide, "Flieg durch den Sternenstaub!";
+    Chapter, Guide, "Kapitel eins. Der Herzbaum.";
+    BackGarden, Guide, "Zurück in den Garten";
+    Invite, Ina, "Komm, Leonie! Wir gehen zusammen durch das Tor!";
+    Island, Ina, "Da ist ja eine Insel!";
+    Bud, Ina, "Der Herzbaum blüht!";
+    EnterArch, Guide, "Geh durch das funkelnde Tor!";
+    WakeTree, Guide, "Schick dem Herzbaum eine Herzwelle!";
+    AtTree, Guide, "Erkunde die Insel mit Ina!";
+    Find, Guide, "Wo ist Ina?";
+    CuddleIna, Guide, "Kuschle mit Ina!";
+    Cuddle, Guide, "Kuschelzeit!";
+    Love, Leonie, "Ich habe dich lieb!";
+    Missed, Leonie, "Du hast mir gefehlt!";
+    Follow, Guide, "Folge dem Schmetterling!";
+    Bed, Guide, "Geh zur Leiter oder zur Rutsche.";
+    Tent, Guide, "Schau im rosa Zelt nach!";
+    Choose, Guide, "Kuscheltier wechseln";
+    PickUp, Guide, "Hochheben";
+    Cat, Guide, "Schieb die Holzkatze an!";
+    Door, Guide, "Zur Tür mit dem Herz!";
+    BedIna, Guide, "Ina sitzt auf dem Bett.";
+    FloorIna, Guide, "Ina sitzt auf dem Boden.";
+    Higher, Leonie, "Noch höher!";
+    Bounce, Guide, "Weiterhüpfen!";
+    Slide, Guide, "Rutschen";
+    Whee, Leonie, "Hui!";
+    Up, Guide, "Hochklettern";
+    Down, Guide, "Runterklettern";
+    Climb, Guide, "Hoch oder runter klettern";
+    Garden, Guide, "In den Garten";
+    Den, Guide, "Ab in die Kuschelhöhle!";
+    Home, Guide, "Zurück ins Kinderzimmer";
+    Tree, Guide, "Zum Apfelbaum!";
+    Caps, Guide, "Spring auf die drei Zauberpilze!";
+    Gem, Guide, "Da ist der Herzstein!";
+    TakeBlock, Guide, "Bauklotz nehmen";
+    Stack, Guide, "Oben draufstellen";
+    Build, Guide, "Zum Stapeln zu einem anderen Klotz gehen";
+    Touch, Guide, "Berühre den Herzstein!";
+    Explore, Guide, "Entdeckt zusammen den Garten!";
+    Magic, Guide, "Herzenszauber!";
+    Fly, Guide, "Zweimal springen und zum Schweben gedrückt halten";
+    PlayRoom, Guide, "Im Zimmer spielen";
+    Glow, Guide, "Der Herzstein leuchtet.";
+    Within, Guide, "Die Magie war schon immer in dir, Leonie.";
+    Stir, Guide, "Schau mal, Ina bewegt sich!";
+    Listen, Leonie, "Ina? Kannst du mich hören?";
+    Talk, Leonie, "Du kannst ja sprechen!";
+    Sneeze, Ina, "Hatschi!";
+    Name, Ina, "Leonie?";
+    Really, Ina, "Du bist es wirklich!";
+    Wish, Ina, "Weißt du, was ich schon immer machen wollte?";
+    Hold, Ina, "Dich auch mal drücken!";
+    Bloom, Guide, "Schick den Blumen eine Herzwelle!";
+    Leap, Guide, "Spring auf dem Pilz zweimal!";
+    Float, Guide, "Halte den Sprung zum Schweben!";
+    Dive, Guide, "Spring hoch und saus nach unten!";
+    Slam, Guide, "Stampf auf den Boden!";
+    Peek, Guide, "Lass Ina durch die kleine Tür schlüpfen!";
+    Hats, Guide, "Verzaubere die Häschen!";
+    Tea, Guide, "Halte Ina beim Picknick fest im Arm!";
+    Together, Guide, "Halt die Kuscheltaste gedrückt!";
+    Charge, Guide, "Halte den Zauber für eine große Welle!";
+    Whoosh, Ina, "Huch! Ich kann ja fliegen!";
+    Cloud, Ina, "Bis zu den Wolken!";
+    Pop, Ina, "Oh, eine Seifenblase!";
+    Found, Ina, "Schau mal, was ich gefunden habe!";
+    Carrot, Ina, "So eine riesige Möhre!";
+    Fancy, Ina, "Hihi! Die haben ja Hüte auf!";
+    Cheers, Ina, "Auf uns zwei!";
+    Seven, Ina, "Alle Herzen leuchten!";
+    Song, Ina, "Hör mal, die Blumen singen!";
+    PetalCall, Guide, "La!";
+    PetalReply, Guide, "Lu!";
+    PetalHigh, Guide, "Li!";
+    LoveToo, Ina, "Ich hab dich auch lieb!";
+}
+
+impl Line {
+    pub fn main(game: &Journey) -> Self {
+        if let Some(line) = game.travel_line() {
+            return line;
+        }
+        if let Some(line) = game.scene_line() {
+            return line;
+        }
+        if game.enchanted()
+            && game.goal != Goal::Hug
+            && let Some(line) = game.garden_reaction()
+        {
+            return line;
+        }
+        match game.goal {
+            Goal::Find => Self::Find,
+            Goal::Carry if game.friends.held == Some(Toy::Ina) => Self::CuddleIna,
+            Goal::Carry => Self::Cuddle,
+            Goal::Hug if game.friends.held == Some(Toy::Ina) || game.friends.held.is_none() => {
+                Self::Love
+            }
+            Goal::Hug => Self::Missed,
+            Goal::Follow if game.awake() => {
+                if game.outside() {
+                    if game.passage.island {
+                        Self::AtTree
+                    } else if game.arch_open() > 0.98 && !game.passage.returned {
+                        Self::FollowFips
+                    } else if !game.lumies.portal_ready() && game.tick >= game.heart.woke_at + 500 {
+                        Self::Birdhouse
+                    } else {
+                        Self::Explore
+                    }
+                } else {
+                    Self::PlayRoom
+                }
+            }
+            Goal::Follow if game.outside() && game.garden.complete(game.tick) => Self::Gem,
+            Goal::Follow if game.outside() && game.garden.found_tree => Self::Caps,
+            Goal::Follow if game.outside() => Self::Tree,
+            Goal::Follow => Self::Follow,
+        }
+    }
+
+    pub fn hint(game: &Journey) -> Option<Self> {
+        use Interaction as I;
+        if game.scene().is_some() || game.passage.start.is_some() {
+            return None;
+        }
+        if game.crawling() && game.interaction().is_none() {
+            return Some(Self::Den);
+        }
+        if let Some(line) = game.garden_hint() {
+            return Some(line);
+        }
+        if game.heart.pulse.is_some_and(|(t, _)| game.tick - t < 145)
+            && game.goal != Goal::Hug
+            && game.interaction() == Some(I::Hug)
+        {
+            return Some(Self::Magic);
+        }
+        if game.awake() && !game.grounded && game.riding().is_none() {
+            return Some(Self::Fly);
+        }
+        if let Some(action) = game.interaction() {
+            return match action {
+                I::Slide => Some(Self::Slide),
+                I::Up => Some(Self::Up),
+                I::Down => Some(Self::Down),
+                I::Pickup(_) if game.friends.next_choice(game.feet, 1).is_some() => {
+                    Some(Self::Choose)
+                }
+                I::Pickup(_) => Some(Self::PickUp),
+                I::Hug => None, // The main objective already asks for a hug.
+                I::Leave => Some(Self::Garden),
+                I::Return => Some(Self::Home),
+                I::Inspect => Some(Self::Touch),
+                I::BackGarden => Some(Self::BackGarden),
+                I::Investigate => Some(Self::Peek),
+                I::Block(_) => Some(Self::TakeBlock),
+                I::Stack(_) => Some(Self::Stack),
+            };
+        }
+        if game.props.carried.is_some() {
+            return Some(Self::Build);
+        }
+        if let Some(ride) = game.riding() {
+            return Some(if ride == I::Slide {
+                Self::Whee
+            } else {
+                Self::Climb
+            });
+        }
+        if game.goal == Goal::Hug || game.outside() {
+            return None;
+        }
+        Some(if game.bounce.level == MAX_BOUNCE {
+            Self::Bounce
+        } else if game.bounce.level > 0 {
+            Self::Higher
+        } else if game.feet.y < 0.25 && game.feet.xz().distance(game.props.positions[CAT]) < 1.38 {
+            Self::Cat
+        } else if game.awake() {
+            return None;
+        } else if game.goal == Goal::Follow {
+            Self::Door
+        } else if let Some(spot) = game.friends.placed[Toy::Ina as usize] {
+            if spot.y > 1. {
+                Self::BedIna
+            } else {
+                Self::FloorIna
+            }
+        } else if game.on_bed() {
+            Self::Bed
+        } else {
+            Self::Tent
+        })
+    }
+}
+
+pub struct Voices;
+impl Plugin for Voices {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, speak);
+        #[cfg(feature = "playtest")]
+        app.add_systems(Update, |started: Query<&Line, Added<AudioSink>>| {
+            for line in &started {
+                println!("Audio sink started: {line:?}");
+            }
+        });
+    }
+}
+
+// A take is local to this Mac. Only Leonie's lines may be overridden.
+// Read on cue so a freshly approved take works without restarting the game.
+fn personal_take(line: Line, folder: &std::path::Path) -> Option<AudioSource> {
+    use std::{fs, io::Cursor};
+    let path = folder.join(line.personal_file()?);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > 512_000 {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let mut wav = hound::WavReader::new(Cursor::new(&bytes)).ok()?;
+    let spec = wav.spec();
+    if spec.channels != 1
+        || spec.sample_rate != 24_000
+        || spec.bits_per_sample != 16
+        || spec.sample_format != hound::SampleFormat::Int
+        || !(3_600..=192_000).contains(&wav.duration())
+    {
+        return None;
+    }
+    let peak = wav
+        .samples::<i16>()
+        .try_fold(0, |peak, sample| sample.map(|s| peak.max(s.unsigned_abs())))
+        .ok()?;
+    (peak > 100).then(|| AudioSource {
+        bytes: bytes.into(),
+    })
+}
+
+#[derive(Default)]
+struct Narration {
+    tick: u64,
+    main: Option<Line>,
+    main_due: u64,
+    hint: Option<Line>,
+    due: u64,
+    heard: std::collections::HashSet<Line>,
+}
+
+impl Narration {
+    fn next(&mut self, game: &Journey, tips: bool, busy: bool) -> Option<Line> {
+        let tick = game.tick;
+        self.tick = tick;
+        if game.scene().is_some() {
+            let cue = game.scene_line();
+            if cue == self.main {
+                return None;
+            }
+            self.main = cue;
+            self.hint = None;
+            return cue;
+        }
+        if let Some(line) = game.travel_line().or_else(|| {
+            if game.enchanted() && game.goal != Goal::Hug {
+                game.garden_reaction()
+            } else {
+                None
+            }
+        }) {
+            if self.main == Some(line) {
+                return None;
+            }
+            self.main = Some(line);
+            self.hint = None;
+            return Some(line);
+        }
+        let main = Line::main(game);
+        let hint = if tips { Line::hint(game) } else { None };
+        if hint != self.hint {
+            self.hint = hint;
+            // Do not narrate every toy or every action Leonie runs past.
+            self.due = tick
+                + match hint {
+                    Some(Line::Whee | Line::Slam) => 0,
+                    Some(Line::Den) => 15,
+                    Some(Line::Higher) => 15,
+                    Some(Line::Bed | Line::Tent | Line::Door) => 240,
+                    _ => 75,
+                };
+        }
+        if self.main != Some(main) {
+            self.main = Some(main);
+            // Skip the pickup instruction if she immediately starts a hug.
+            self.main_due = tick + if game.goal == Goal::Carry { 40 } else { 0 };
+        }
+        // A child's own take can be longer than the hug animation.
+        if game.goal == Goal::Follow && busy && self.main_due != u64::MAX {
+            return None;
+        }
+        if tick >= self.main_due {
+            self.main_due = u64::MAX;
+            if game.goal == Goal::Hug || self.heard.insert(main) {
+                return Some(main);
+            }
+        }
+        hint.filter(|line| !busy && tick >= self.due && self.heard.insert(*line))
+    }
+}
+
+fn speak(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    game: Res<Journey>,
+    profiles: Res<Profiles>,
+    mut sources: ResMut<Assets<AudioSource>>,
+    playing: Query<(Entity, &Line, Option<&AudioSink>)>,
+    mut state: Local<Narration>,
+) {
+    let prefs = profiles.prefs();
+    let paused = menu.page == Page::Pause || (menu.page == Page::Options && menu.from_pause);
+    let reset = !prefs.speech || (!paused && menu.page != Page::Playing) || game.tick < state.tick;
+    if reset {
+        *state = default();
+    }
+    let next = if prefs.speech && menu.page == Page::Playing {
+        state.next(&game, prefs.tips, !playing.is_empty())
+    } else {
+        None
+    };
+    for (entity, line, sink) in &playing {
+        let muted_hint = !prefs.tips && Some(*line) != state.main && line.personal_file().is_none();
+        if reset || next.is_some() || muted_hint || (game.scene() == Some(0)) {
+            if let Some(sink) = sink {
+                sink.stop();
+            }
+            commands.entity(entity).despawn();
+        } else if let Some(sink) = sink {
+            if paused && !sink.is_paused() {
+                sink.pause();
+            } else if !paused && sink.is_paused() {
+                sink.play();
+            }
+        }
+    }
+    if let Some(line) = next {
+        let personal = personal_take(line, &profiles.voice_dir());
+        #[cfg(feature = "playtest")]
+        println!("Speech: {line:?} personal={}", personal.is_some());
+        let clip = personal.unwrap_or_else(|| line.clip());
+        commands.spawn((
+            line,
+            AudioPlayer::new(sources.add(clip)),
+            PlaybackSettings::DESPAWN,
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::movement::TENT;
+
+    #[test]
+    fn all_recordings_are_distinct_decodable_and_audible() {
+        let mut words = std::collections::HashSet::new();
+        let mut clips = std::collections::HashSet::new();
+        for &line in Line::ALL {
+            assert!(words.insert(line.text()));
+            let clip = line.clip();
+            assert!(clips.insert(clip.bytes.clone()));
+            let samples: Vec<_> = clip.decoder().collect();
+            assert!(samples.len() > 5_000, "{line:?} too short");
+            assert!(samples.iter().any(|x| x.abs() > 0.05), "{line:?} silent");
+        }
+    }
+
+    #[test]
+    fn speech_and_text_switches_are_independent() {
+        let mut app = App::new();
+        app.init_resource::<Assets<AudioSource>>()
+            .init_resource::<Journey>()
+            .init_resource::<Profiles>()
+            .init_resource::<Menu>()
+            .add_plugins(Voices);
+        app.world_mut().resource_mut::<Menu>().open(Page::Playing);
+        for (speech, text) in [
+            (true, true),
+            (true, false),
+            (false, true),
+            (false, false),
+            (true, false),
+        ] {
+            let prefs = &mut app.world_mut().resource_mut::<Profiles>().preferences[0];
+            prefs.speech = speech;
+            prefs.text = text;
+            app.update();
+            let world = app.world_mut();
+            assert_eq!(
+                world.query::<&Line>().iter(world).count(),
+                usize::from(speech)
+            );
+            assert_eq!(world.resource::<Profiles>().prefs().text, text);
+        }
+    }
+
+    #[test]
+    fn cycling_every_toy_speaks_one_neutral_hint() {
+        let mut game = Journey::default();
+        game.feet = TENT;
+        let mut voice = Narration::default();
+        assert_eq!(voice.next(&game, true, false), Some(Line::Find));
+        game.tick = 100;
+        assert_eq!(voice.next(&game, true, true), None);
+        assert_eq!(voice.next(&game, true, false), Some(Line::Choose));
+        for _ in Toy::ALL {
+            game.friends.cycle(TENT, 1);
+            game.tick += 100;
+            assert_eq!(Line::hint(&game), Some(Line::Choose));
+            assert_eq!(voice.next(&game, true, false), None);
+        }
+    }
+
+    #[test]
+    fn dialogue_plays_once_in_order_even_with_hints_off() {
+        let mut j = Journey::checkpoint(false);
+        j.start_scene();
+        let mut voice = Narration::default();
+        let mut heard = Vec::new();
+        for t in 0..crate::heart::LENGTH {
+            if let Some(line) = voice.next(&j, false, false) {
+                heard.push((t, line));
+                assert_eq!(Some(line), j.scene_line());
+                assert_eq!(voice.next(&j, false, true), None);
+            }
+            j.tick += 1;
+        }
+        assert_eq!(heard, crate::heart::CUES);
+        j.wake();
+        assert_eq!(voice.next(&j, false, false), Some(Line::Explore));
+    }
+
+    #[test]
+    fn immediate_hug_skips_the_prompt_and_precedes_the_butterfly() {
+        let mut game = Journey::default();
+        let mut voice = Narration::default();
+        game.friends.pickup(Toy::Ina);
+        game.goal = Goal::Carry;
+        assert_eq!(voice.next(&game, false, false), None);
+        game.tick = 10;
+        game.goal = Goal::Hug;
+        assert_eq!(voice.next(&game, false, true), Some(Line::Love));
+        game.tick += 100;
+        assert_eq!(voice.next(&game, false, false), None);
+        game.tick += 60;
+        game.goal = Goal::Follow;
+        assert_eq!(voice.next(&game, false, true), None);
+        game.tick += 65;
+        assert_eq!(voice.next(&game, false, false), Some(Line::Follow));
+        game.tick += 500;
+        assert_eq!(voice.next(&game, false, false), None);
+    }
+}
+
+#[cfg(test)]
+mod recording_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn only_a_valid_matching_local_take_overrides_leonie() {
+        let dir = std::env::temp_dir().join(format!("leonie-voice-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Love.wav");
+        fs::write(&path, b"incomplete").unwrap();
+        assert!(personal_take(Line::Love, &dir).is_none());
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 24_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        for n in 0..6_000 {
+            writer.write_sample((n % 400 - 200) as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        assert_eq!(
+            personal_take(Line::Love, &dir).unwrap().decoder().count(),
+            6_000
+        );
+        assert!(personal_take(Line::Missed, &dir).is_none());
+        fs::copy(&path, dir.join("Find.wav")).unwrap();
+        assert!(personal_take(Line::Find, &dir).is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

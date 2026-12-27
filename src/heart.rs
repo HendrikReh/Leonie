@@ -1,0 +1,208 @@
+//! The story clock is the fixed simulation clock. Pausing freezes both actors,
+//! the dialogue and the flower effects, regardless of the rendering frame rate.
+use crate::{Journey, garden, movement::Goal, play::Toy, voice::Line};
+use bevy::prelude::*;
+
+pub const LENGTH: u64 = 4650;
+pub const PLACE: Vec3 = garden::at(-0.74, 0.01, -1.62);
+pub const WRIST: Vec3 = Vec3::new(0.165, 0.686, 0.233);
+pub const CUES: &[(u64, Line)] = &[
+    (130, Line::Glow),
+    (620, Line::Within),
+    (1210, Line::Stir),
+    (1560, Line::Listen),
+    (1990, Line::Sneeze),
+    (2330, Line::Name),
+    (2540, Line::Really),
+    (2840, Line::Talk),
+    (3190, Line::Wish),
+    (3550, Line::Hold),
+    (3910, Line::Love),
+    (4180, Line::LoveToo),
+];
+pub fn ease(t: f32, a: f32, b: f32) -> f32 {
+    let f = ((t - a) / (b - a)).clamp(0., 1.);
+    f * f * (3. - 2. * f)
+}
+#[derive(Default)]
+pub struct Heart {
+    pub woke_at: u64,
+    pub release: Option<u64>,
+    start: Option<u64>,
+    pub pulse: Option<(u64, Vec3)>,
+    pub companion: Vec3,
+    pub step: f32,
+    pub air_used: bool,
+    pub glide: bool,
+}
+impl Journey {
+    pub fn scene(&self) -> Option<u64> {
+        self.heart.start.map(|start| self.tick - start)
+    }
+    pub fn awake(&self) -> bool {
+        self.friends.awake
+    }
+    pub fn scene_line(&self) -> Option<Line> {
+        let age = self.scene()?;
+        CUES.iter()
+            .rev()
+            .find(|(t, _)| age >= *t && age < *t + 270)
+            .map(|p| p.1)
+    }
+    pub fn start_scene(&mut self) {
+        if self.awake()
+            || self.scene().is_some()
+            || !self.outside()
+            || !self.garden.complete(self.tick)
+        {
+            return;
+        }
+        self.friends.pickup(Toy::Ina);
+        self.heart.start = Some(self.tick);
+        self.goal = Goal::Follow;
+        self.feet = PLACE;
+        self.previous = PLACE;
+        self.yaw = 0.76;
+        self.speed = 0.;
+        self.grounded = true;
+    }
+    pub fn wake(&mut self) {
+        self.heart.release = self.heart.start.map(|_| self.tick);
+        self.heart.start = None;
+        self.heart.woke_at = self.tick;
+        self.friends.held = None;
+        self.friends.placed[Toy::Ina as usize] = None;
+        self.friends.awake = true;
+        self.heart.companion = PLACE + Vec3::new(0.91, 0.58, 0.17);
+        self.goal = Goal::Follow;
+        self.cast();
+    }
+    pub fn checkpoint(awake: bool) -> Self {
+        let mut game = Self::default();
+        game.tick = 300;
+        game.garden.lit = [Some(0); 3];
+        game.garden.found_tree = true;
+        game.guide = Some((0, PLACE));
+        game.feet = PLACE;
+        game.previous = PLACE;
+        game.goal = Goal::Follow;
+        if awake {
+            game.wake();
+            game.heart.pulse = None;
+        } else {
+            game.friends.pickup(Toy::Ina);
+        }
+        game
+    }
+    pub fn cast(&mut self) {
+        if self.awake() {
+            self.heart.pulse = Some((self.tick, self.feet));
+        }
+    }
+    pub fn follow(&mut self) {
+        if !self.awake() {
+            return;
+        }
+        if self.passage.start.is_some() {
+            self.heart.companion = self.feet + vec3(0.94, 0.61, 0.06);
+            return;
+        }
+        if let Some((p, _, _)) = self.performance() {
+            self.heart.companion = p;
+            return;
+        }
+        let delta = self.feet - self.heart.companion;
+        let mut target = self.feet + Vec3::Y * 0.58;
+        let gap = delta.xz().length();
+        if self.goal == Goal::Hug && self.friends.held.is_none() {
+            target += Vec3::new(0.17, 0.11, 0.41);
+        } else if self.riding().is_some() || self.crawling() {
+            target += Quat::from_rotation_y(self.yaw) * Vec3::new(0.27, 0.17, -0.36);
+        } else {
+            // Come back into view when Leonie stops, including after a cuddle.
+            if self.speed < 0.1 && self.grounded {
+                let left = if self.on_bed() {
+                    self.feet.x > -2.72
+                } else if self.passage.island {
+                    self.feet.x > crate::portal::CENTER.x + 4.4
+                } else if self.outside() {
+                    self.feet.x > garden::X + 8.
+                } else {
+                    self.feet.x > 5.
+                };
+                target += Vec3::new(if left { -0.88 } else { 0.88 }, 0., 0.08);
+            } else {
+                let away = (-delta.xz()).try_normalize().unwrap_or(Vec2::X);
+                target += Vec3::new(away.x, 0., away.y) * gap.clamp(0.72, 1.08);
+            }
+            if self.on_bed() {
+                target.x = target.x.clamp(-5.84, -1.87);
+                target.z = target.z.clamp(-3.88, -2.14);
+            } else if self.passage.island {
+                target = crate::portal::island_floor(target);
+            } else if self.outside() {
+                target.x = target.x.clamp(garden::X - 9., garden::X + 9.);
+                target.z = target.z.clamp(-4.65, 7.3);
+                target.y = target.y.max(0.58 + garden::floor(target));
+            }
+        }
+        let offset = target - self.heart.companion;
+        if gap > 10. {
+            self.heart.companion = target;
+        } else {
+            let step = offset.clamp_length_max(if self.goal == Goal::Hug { 0.11 } else { 0.072 });
+            self.heart.companion += step;
+            self.heart.step += step.length() * 4.6;
+        }
+    }
+}
+
+// Camera and actors share the same landmarks and clock. Each transition is
+// eased from a held pose to make space for the German lines and the sneeze.
+pub fn camera(s: f32) -> (Vec3, Vec3) {
+    let close = ease(s, 9., 13.7) - ease(s, 21.3, 25.5);
+    let hug = ease(s, 34., 38.9) - ease(s, 43.6, 46.5);
+    let wide = 1. - ease(s, 5., 9.) + ease(s, 44., 46.5);
+    let focus = PLACE
+        + vec3(0.47, 0.72 + 0.32 * wide, 0.086)
+            .lerp(vec3(1.132, 0.59, 0.086), close)
+            .lerp(vec3(0.125, 0.84, 0.086), hug);
+    (
+        focus,
+        vec3(
+            -0.08,
+            0.29 + 0.41 * wide - 0.16 * close - 0.17 * hug,
+            2.25 + 1.6 * wide - 1.11 * close - 0.60 * hug,
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_a_solved_tree_can_wake_one_ina() {
+        let mut j = Journey::default();
+        j.start_scene();
+        assert_eq!(j.scene(), None);
+        j = Journey::checkpoint(false);
+        j.feet = garden::STONE.with_y(0.01);
+        j.friends.held = None;
+        j.friends.placed[Toy::Ina as usize] = Some(garden::GATE);
+        j.start_scene();
+        assert_eq!(j.scene(), Some(0));
+        assert!(j.friends.placed[Toy::Ina as usize].is_none());
+        for &(t, line) in CUES {
+            j.tick = 300 + t;
+            assert_eq!(j.scene_line(), Some(line));
+        }
+        j.wake();
+        j.start_scene();
+        assert_eq!(j.scene(), None);
+        assert!(j.awake());
+        assert_ne!(j.friends.choice(crate::movement::TENT), Some(Toy::Ina));
+        j.feet = crate::movement::TENT;
+        j.follow();
+        assert!(j.heart.companion.distance(j.feet) < 1.5);
+    }
+}

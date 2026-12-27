@@ -1,0 +1,796 @@
+use crate::{
+    Journey, Menu, Profiles,
+    controls::{Click, Page},
+    movement::{Goal, Interaction},
+    play::Toy,
+    settings::Device,
+    voice::Line,
+};
+use ButtonPic::*;
+use bevy::{
+    asset::RenderAssetUsages,
+    image::{CompressedImageFormats, ImageSampler, ImageType},
+    prelude::*,
+};
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+enum ButtonPic {
+    Cross,
+    Circle,
+    Triangle,
+    Square,
+    Stick,
+    Dpad,
+    OptionsButton,
+    L1,
+    R1,
+}
+
+#[derive(Resource)]
+struct Pictures(HashMap<ButtonPic, Handle<Image>>);
+
+fn icon_image(images: &mut Assets<Image>, bytes: &[u8]) -> Handle<Image> {
+    let image = Image::from_buffer(
+        bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::linear(),
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .expect("valid embedded icon");
+    images.add(image)
+}
+
+fn load_pictures(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    // Embed the artwork in the executable so it also works outside the project folder.
+    let files: [(ButtonPic, &[u8]); 9] = [
+        (Cross, include_bytes!("../assets/controls/cross.png")),
+        (Circle, include_bytes!("../assets/controls/circle.png")),
+        (Triangle, include_bytes!("../assets/controls/triangle.png")),
+        (Square, include_bytes!("../assets/controls/square.png")),
+        (Stick, include_bytes!("../assets/controls/stick.png")),
+        (Dpad, include_bytes!("../assets/controls/dpad.png")),
+        (
+            OptionsButton,
+            include_bytes!("../assets/controls/options.png"),
+        ),
+        (L1, include_bytes!("../assets/controls/l1.png")),
+        (R1, include_bytes!("../assets/controls/r1.png")),
+    ];
+    let pictures = files
+        .into_iter()
+        .map(|(key, data)| (key, icon_image(&mut images, data)))
+        .collect();
+    commands.insert_resource(Pictures(pictures));
+    commands.spawn((
+        ToyMarker,
+        ImageNode::new(icon_image(
+            &mut images,
+            include_bytes!("../assets/toy-marker.png"),
+        )),
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            ..default()
+        },
+        GlobalZIndex(1),
+    ));
+}
+
+impl Pictures {
+    fn show(&self, parent: &mut ChildSpawnerCommands, button: ButtonPic, size: f32) {
+        parent.spawn((
+            ImageNode::new(self.0[&button].clone()),
+            Node {
+                width: px(size),
+                height: px(size),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ));
+    }
+    fn row(
+        &self,
+        parent: &mut ChildSpawnerCommands,
+        face: &Typeface,
+        items: &[(ButtonPic, &str)],
+        colour: Color,
+    ) {
+        parent.spawn(prompt_row()).with_children(|row| {
+            for &(button, description) in items {
+                self.show(row, button, 29.);
+                if !description.is_empty() {
+                    row.spawn((
+                        face.label(description, 16., colour),
+                        Node {
+                            margin: UiRect::right(px(6)),
+                            ..default()
+                        },
+                    ));
+                }
+            }
+        });
+    }
+}
+fn prompt_row() -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        column_gap: px(7),
+        ..default()
+    }
+}
+
+pub struct Interface;
+impl Plugin for Interface {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, (load_typeface, load_pictures))
+            .add_systems(Update, display)
+            .add_systems(
+                PostUpdate,
+                position_marker
+                    .after(TransformSystems::Propagate)
+                    .before(bevy::ui::UiSystems::Layout),
+            );
+    }
+}
+#[derive(Component)]
+pub(crate) struct ToyTop(pub Toy);
+
+#[derive(Component)]
+struct ToyMarker;
+
+// Project a single marker above the pile so even toys in the back row stay selectable
+// by sight. Its size is independent of each plush toy's model scale and the camera zoom.
+fn position_marker(
+    game: Res<Journey>,
+    menu: Res<Menu>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera3d>>,
+    toys: Query<(&ToyTop, &GlobalTransform)>,
+    mut marker: Single<&mut Node, With<ToyMarker>>,
+) {
+    let (camera, view) = *camera;
+    let point = match (menu.page, game.interaction()) {
+        (Page::Playing, Some(Interaction::Pickup(id))) => toys
+            .iter()
+            .find(|(top, _)| top.0 == id)
+            .and_then(|(_, t)| camera.world_to_viewport(view, t.translation()).ok()),
+        _ => None,
+    };
+    let Some(point) = point else {
+        marker.display = Display::None;
+        return;
+    };
+    // One slow pulse every 1.4 seconds. The tip stays just above the selected toy.
+    let pulse = (std::f32::consts::TAU * (game.tick % 140) as f32 / 140.).sin();
+    let size = 58. + 6. * pulse;
+    marker.display = Display::Flex;
+    marker.width = px(size);
+    marker.height = px(size);
+    marker.left = px(point.x - size * 0.5);
+    marker.top = px((point.y - size - 4. - 3. * pulse).max(0.));
+}
+
+#[derive(Component)]
+struct Overlay;
+
+#[derive(PartialEq)]
+struct Layout {
+    scene: bool,
+    page: Page,
+    cursor: usize,
+    pad: bool,
+    mouse: bool,
+    tips: bool,
+    text: bool,
+    mouse_actions: Vec<(Click, &'static str)>,
+    count: usize,
+    lumies: u32,
+    title: String,
+    hint: String,
+    icon: Option<ButtonPic>,
+    controls: &'static [(ButtonPic, &'static str)],
+    keyboard: &'static str,
+    rows: Vec<String>,
+}
+
+const INK: Color = Color::srgb(0.16, 0.10, 0.30);
+const PLUM: Color = Color::srgb(0.36, 0.16, 0.51);
+const CREAM: Color = Color::srgb(1., 0.97, 0.91);
+const ROSE: Color = Color::srgb(0.76, 0.12, 0.36);
+
+#[derive(Resource)]
+struct Typeface(Handle<Font>);
+
+// The built-in subset omits umlauts. Use a locally installed macOS font.
+fn load_typeface(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
+    let font = [
+        "Arial Rounded Bold.ttf",
+        "Trebuchet MS Bold.ttf",
+        "Arial.ttf",
+    ]
+    .iter()
+    .find_map(|name| {
+        std::fs::read(std::path::Path::new("/System/Library/Fonts/Supplemental").join(name)).ok()
+    })
+    .map(|data| fonts.add(Font::from_bytes(data)))
+    .unwrap_or_default();
+    commands.insert_resource(Typeface(font));
+}
+
+impl Typeface {
+    fn label(&self, s: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+        (
+            Text::new(s),
+            TextFont::from_font_size(size).with_font(self.0.clone()),
+            TextColor(color),
+        )
+    }
+}
+fn panel() -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        border_radius: BorderRadius::all(px(22)),
+        padding: UiRect::axes(px(22), px(13)),
+        ..default()
+    }
+}
+
+fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> {
+    let mut buttons = if game.crawling() {
+        vec![]
+    } else {
+        vec![(Click::Jump, "Springen")]
+    };
+    if game.scene().is_some() || game.passage.start.is_some() {
+        return vec![(Click::Pause, "Pause")];
+    }
+    if game.enchanted() && !game.grounded {
+        buttons.push((Click::Slam, "Stampfen"));
+    }
+    let choice = game.interaction();
+    if can_cycle {
+        buttons.push((Click::Previous, "<"));
+        buttons.push((Click::Next, ">"));
+    }
+    if let Some(action) = choice {
+        buttons.push((
+            Click::Action,
+            match action {
+                Interaction::Block(_) => "Klotz nehmen",
+                Interaction::Stack(_) => "Stapeln",
+                Interaction::Pickup(_) => "Hochheben",
+                Interaction::Hug => "Kuscheln",
+                Interaction::Leave => "Garten",
+                Interaction::Return => "Zimmer",
+                Interaction::Inspect => "Berühren",
+                Interaction::BackGarden => "Garten",
+                Interaction::Investigate => "Ina schicken",
+                Interaction::Down => "Runter",
+                Interaction::Up => "Hoch",
+                Interaction::Slide => "Rutschen",
+            },
+        ));
+    } else if matches!(game.riding(), Some(Interaction::Up | Interaction::Down)) {
+        buttons.push((Click::Action, "Weiterklettern"));
+    }
+    if game.friends.held.is_some() && game.goal != Goal::Hug && game.riding().is_none() {
+        buttons.push((
+            Click::Place,
+            if game.inside() {
+                "Zurücklegen"
+            } else {
+                "Hinsetzen"
+            },
+        ));
+    }
+    if game.props.carried.is_some() {
+        buttons.push((Click::Place, "Absetzen"));
+    }
+    if game.awake() && game.friends.held.is_none() && game.props.carried.is_none() {
+        buttons.push((Click::Place, "Zaubern"));
+    }
+    buttons.push((Click::Pause, "Pause"));
+    buttons
+}
+
+fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, &str)]) {
+    ui.spawn(Node {
+        position_type: PositionType::Absolute,
+        bottom: px(14),
+        ..prompt_row()
+    })
+    .with_children(|bar| {
+        for &(target, text) in actions {
+            bar.spawn((
+                target,
+                Node {
+                    padding: UiRect::axes(px(18), px(12)),
+                    ..panel()
+                },
+                BackgroundColor(if target == Click::Action { ROSE } else { PLUM }),
+                children![face.label(text, 18., CREAM)],
+            ));
+        }
+    });
+}
+
+fn display(
+    mut commands: Commands,
+    old: Query<Entity, With<Overlay>>,
+    mut cache: Local<Option<Layout>>,
+    game: Res<Journey>,
+    menu: Res<Menu>,
+    profiles: Res<Profiles>,
+    (face, pictures): (Res<Typeface>, Res<Pictures>),
+) {
+    let device = menu.device(&profiles);
+    let pad = device == Device::Controller;
+    let mouse = device == Device::Mouse;
+    let text = profiles.prefs().text;
+    let tips = text && profiles.prefs().tips && game.goal != Goal::Hug && game.scene().is_none();
+    let mut icon = None;
+    let play = menu.page == Page::Playing;
+    let title = match menu.page {
+        Page::Title => "Leonie & Ina",
+        Page::Options => "Einstellungen",
+        Page::Pause => "Kleine Pause",
+        Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
+        Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
+        Page::Playing => Line::main(&game).text(),
+    };
+    let cue = Line::hint(&game);
+    let can_cycle = play && cue == Some(Line::Choose);
+    let hint = if play {
+        if game.passage.start.is_some() {
+            String::new()
+        } else if let Some(line) = game.garden_hint() {
+            let (button, key, mouse_key) = match line {
+                Line::EnterArch => (Stick, "WASD", "Ziehen"),
+                Line::Slam => (Circle, "C", "Stampfen"),
+                Line::Leap | Line::PondGlide | Line::Float | Line::Dive | Line::Fly => {
+                    (Cross, "Leertaste", "Rechtsklick")
+                }
+                Line::Peek | Line::Tea | Line::Together => (Triangle, "E", "Kuscheln"),
+                _ => (Square, "F", "Zaubern"),
+            };
+            if pad {
+                icon = Some(button);
+                line.text().into()
+            } else if mouse && line == Line::Peek {
+                line.text().into()
+            } else if mouse {
+                format!("{mouse_key}   {}", line.text())
+            } else {
+                format!("[ {key} ]   {}", line.text())
+            }
+        } else if (game.enchanted() || game.passage.island)
+            && (game.lumies.celebration(game.tick).is_some()
+                || (game.friends.held.is_none() && game.interaction() == Some(Interaction::Hug))
+                || (game.garden_reaction().is_some() && game.interaction().is_none()))
+        {
+            String::new()
+        } else if can_cycle {
+            let switch = Line::Choose.text();
+            match device {
+                Device::Controller => switch.to_owned(),
+                Device::Mouse => format!("Mausrad   {switch}"),
+                _ => format!("Q   /   R     {switch}"),
+            }
+        } else if let Some(act) = game.interaction() {
+            let verb = match act {
+                Interaction::Hug => "Kuscheln",
+                Interaction::Down if !pad && !mouse => "Runterklettern oder S halten",
+                Interaction::Up if !pad && !mouse => "Hochklettern oder W halten",
+                _ => cue.map_or("Kuscheln", Line::text),
+            };
+            let action = if pad {
+                icon = Some(Triangle);
+                ""
+            } else if mouse {
+                ""
+            } else {
+                "[ E ]   "
+            };
+            format!("{action}{verb}")
+        } else if let Some(ride) = game.riding() {
+            match ride {
+                Interaction::Slide => Line::Whee.text().into(),
+                _ if pad => {
+                    icon = Some(Stick);
+                    Line::Climb.text().into()
+                }
+                _ if mouse => "Zieh die Maus hoch oder runter.".into(),
+                _ => "Mit W und S klettern".into(),
+            }
+        } else if game.bounce.level > 0 {
+            let action = if pad {
+                icon = Some(Cross);
+                ""
+            } else if mouse {
+                "Rechtsklick   "
+            } else {
+                "[ Leertaste ]   "
+            };
+            format!("{action}{}", cue.map_or("", Line::text))
+        } else {
+            cue.map_or("", Line::text).into()
+        }
+    } else if profiles.warning {
+        "Speichern fehlgeschlagen".into()
+    } else if menu.missing_pad(&profiles) {
+        "Controller fehlt. Die Tastatur ist aktiv.".into()
+    } else {
+        match menu.page {
+            Page::Title => "Das Geheimnis der Zaubersteine",
+            Page::Pause if game.at_tree() => "Am Herzbaum",
+            Page::Pause if game.in_tunnel() => "Im Sternentunnel",
+            Page::Pause if game.outside() => "Im Garten",
+            Page::Pause => "Mein Kinderzimmer",
+            Page::Options => match menu.cursor {
+                0 => "Spring noch kurz nach der Kante ab.",
+                1 if pad => {
+                    icon = Some(Cross);
+                    "Kurz vor der Landung drücken"
+                }
+                1 if mouse => "Klicke kurz vor der Landung rechts.",
+                1 => "Drück kurz vor dem Landen die Leertaste, um gleich zu springen.",
+                2 if mouse => "Zum Laufen die linke Maustaste halten.",
+                2 => "Wähle, womit du spielen möchtest.",
+                3 => "Zusätzliche Tipps beim Spielen.",
+                4 => "Stimmen und Hinweise hören.",
+                5 => "Ziele und Sätze mitlesen.",
+                6 => "Wie schnell drehst du die Kamera?",
+                7 if profiles.prefs().invert_y => "Stick nach oben bewegt den Blick nach unten.",
+                7 => "Stick nach oben bewegt den Blick nach oben.",
+                _ => "Deine Auswahl wird automatisch gespeichert.",
+            },
+            _ => "",
+        }
+        .into()
+    };
+    let (controls, keyboard): (&[(ButtonPic, &str)], &str) = if game.in_tunnel() {
+        (
+            &[(Stick, "Fliegen"), (OptionsButton, "Pause")],
+            "WASD   Fliegen    Esc   Pause",
+        )
+    } else if game.passage.start.is_some() {
+        (&[(OptionsButton, "Pause")], "Esc   Pause")
+    } else if game.props.carried.is_some() {
+        (&[(Square, "Absetzen")], "F   Absetzen")
+    } else if game.crawling() && game.friends.held.is_some() {
+        (
+            &[(Square, "Hinsetzen"), (Stick, "Krabbeln")],
+            "F   Hinsetzen     WASD   Krabbeln",
+        )
+    } else if game.crawling() {
+        (
+            &[(Stick, "Krabbeln"), (OptionsButton, "Pause")],
+            "WASD   Krabbeln     Esc   Pause",
+        )
+    } else if matches!(game.riding(), Some(Interaction::Up | Interaction::Down)) {
+        (
+            &[(Triangle, "Weiterklettern"), (OptionsButton, "Pause")],
+            "E   Weiterklettern     Esc   Pause",
+        )
+    } else if can_cycle {
+        (&[(Triangle, "Hochheben")], "E   Hochheben")
+    } else if game.friends.held.is_some() && game.goal != Goal::Hug && game.riding().is_none() {
+        if game.outside() {
+            (
+                &[(Cross, "Springen"), (Square, "Hinsetzen")],
+                "Leertaste   Springen     F   Hinsetzen",
+            )
+        } else if game.inside() {
+            (&[(Square, "Zurück ins Zelt")], "F   Zurück ins Zelt")
+        } else {
+            (&[(Square, "Hinsetzen")], "F   Hinsetzen")
+        }
+    } else if game.enchanted() && game.garden_hint() == Some(Line::Dive) {
+        (
+            &[(Cross, "Springen"), (Circle, "In der Luft stampfen")],
+            "Leertaste   Springen     C   In der Luft stampfen",
+        )
+    } else if game.enchanted() && !game.grounded {
+        (
+            &[(Circle, "Stampfen"), (Cross, "Schweben")],
+            "C   Stampfen     Leertaste halten   Schweben",
+        )
+    } else if (game.enchanted() || game.passage.island)
+        && game.interaction() == Some(Interaction::Hug)
+    {
+        (
+            &[
+                (Triangle, "Kuscheln"),
+                (Square, "Zaubern"),
+                (Cross, "Springen"),
+            ],
+            "E   Kuscheln     F   Zaubern     Leertaste   Springen",
+        )
+    } else if game.awake() {
+        (
+            &[(Square, "Zaubern"), (Cross, "Springen")],
+            "F   Zaubern     Leertaste   Springen",
+        )
+    } else if game.bounce.level > 0 {
+        (
+            &[(Stick, "Lenken"), (OptionsButton, "Pause")],
+            "WASD   Lenken     Esc   Pause",
+        )
+    } else if matches!(
+        game.interaction(),
+        Some(Interaction::Up | Interaction::Down)
+    ) {
+        (
+            &[
+                (Stick, "Selbst klettern"),
+                (Cross, "Springen"),
+                (OptionsButton, "Pause"),
+            ],
+            "WASD   Laufen     Leertaste   Springen     Esc   Pause",
+        )
+    } else {
+        (
+            &[
+                (Stick, "Laufen"),
+                (Cross, "Springen"),
+                (OptionsButton, "Pause"),
+            ],
+            "WASD   Laufen     Leertaste   Springen     Esc   Pause",
+        )
+    };
+    let layout = Layout {
+        scene: game.scene().is_some(),
+        mouse,
+        tips,
+        text,
+        mouse_actions: if play && mouse {
+            mouse_actions(&game, can_cycle)
+        } else {
+            Vec::new()
+        },
+        controls,
+        keyboard,
+        icon,
+        page: menu.page,
+        cursor: menu.cursor,
+        pad,
+        lumies: game.lumies.saved.count_ones(),
+        count: if game.in_tunnel() || game.at_tree() {
+            game.passage.dust.count_ones() as usize
+        } else if game.enchanted() {
+            game.magic.hearts.count_ones() as usize
+        } else if game.outside() {
+            game.garden.blossoms(game.tick)
+        } else {
+            game.sparks.iter().filter(|s| **s).count()
+        },
+        title: title.into(),
+        hint,
+        rows: menu.entries(&profiles),
+    };
+    if cache.as_ref() == Some(&layout) {
+        return;
+    }
+    for e in old.iter() {
+        commands.entity(e).despawn();
+    }
+    let mut root = commands.spawn((
+        Overlay,
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            align_items: AlignItems::Center,
+            justify_content: if play {
+                JustifyContent::Center
+            } else {
+                JustifyContent::FlexStart
+            },
+            padding: UiRect::horizontal(percent(4)),
+            ..default()
+        },
+    ));
+    root.with_children(|ui| {
+        if play {
+            if game.scene().is_some() {
+                if text && !layout.title.is_empty() {
+                    ui.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            bottom: px(if mouse { 83. } else { 32. }),
+                            ..panel()
+                        },
+                        BackgroundColor(INK),
+                        children![face.label(layout.title.clone(), 25., CREAM)],
+                    ));
+                }
+                if mouse {
+                    mouse_bar(ui, &face, &layout.mouse_actions);
+                }
+                return;
+            }
+            if text {
+                ui.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: px(20),
+                        left: px(22),
+                        ..panel()
+                    },
+                    BackgroundColor(CREAM),
+                    children![face.label(layout.title.clone(), 22., INK)],
+                ));
+            }
+            ui.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(20),
+                    right: px(22),
+                    ..panel()
+                },
+                BackgroundColor(INK),
+                children![face.label(
+                    if game.in_tunnel() || game.at_tree() {
+                        format!(
+                            "Sternenstaub   {} / {}",
+                            layout.count,
+                            crate::portal::DUST.len()
+                        )
+                    } else if game.enchanted() {
+                        format!(
+                            "Lumies   {} / 3     Gartenherzen   {} / 7",
+                            layout.lumies, layout.count
+                        )
+                    } else if game.outside() {
+                        format!("Blüten   {} / 3", layout.count)
+                    } else {
+                        format!("Sterne   {} / 5", layout.count)
+                    },
+                    20.,
+                    CREAM
+                )],
+            ));
+            if mouse {
+                mouse_bar(ui, &face, &layout.mouse_actions);
+            }
+            if !tips {
+                return;
+            }
+            ui.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    bottom: px(if mouse { 72. } else { 22. }),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5),
+                    ..panel()
+                },
+                BackgroundColor(INK),
+            ))
+            .with_children(|bar| {
+                if !layout.hint.is_empty() {
+                    bar.spawn(prompt_row()).with_children(|line| {
+                        if can_cycle && pad {
+                            pictures.show(line, L1, 36.);
+                            pictures.show(line, R1, 36.);
+                        } else if let Some(key) = layout.icon {
+                            pictures.show(line, key, 36.);
+                        }
+                        line.spawn(face.label(layout.hint.clone(), 21., CREAM));
+                    });
+                }
+                let rose = Color::srgb(1., 0.77, 0.84);
+                if pad {
+                    pictures.row(bar, &face, layout.controls, rose);
+                } else if mouse {
+                    if game.in_tunnel() {
+                        bar.spawn(face.label("Links halten und ziehen   Fliegen", 15., rose));
+                    } else if game.passage.start.is_some() {
+                        bar.spawn(face.label("Pause", 15., rose));
+                    } else if game.garden_hint() == Some(Line::Dive) {
+                        bar.spawn(face.label("In der Luft auf Stampfen klicken", 15., rose));
+                    } else if game.crawling() {
+                        bar.spawn(face.label("Links halten   Krabbeln", 15., rose));
+                    } else if !can_cycle {
+                        bar.spawn(face.label(
+                            "Links halten   Laufen     Rechtsklick   Springen",
+                            15.,
+                            rose,
+                        ));
+                    }
+                } else {
+                    bar.spawn(face.label(layout.keyboard, 15., rose));
+                }
+            });
+        } else {
+            ui.spawn((
+                Node {
+                    width: px(430),
+                    max_width: percent(96),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(if menu.page == Page::Options { 6. } else { 12. }),
+                    padding: UiRect::all(px(26)),
+                    border_radius: BorderRadius::all(px(32)),
+                    ..panel()
+                },
+                BackgroundColor(CREAM),
+            ))
+            .with_children(|list| {
+                list.spawn(face.label(
+                    if game.outside()
+                        && (menu.page == Page::Pause
+                            || menu.from_pause && menu.page == Page::Options)
+                    {
+                        if game.at_tree() {
+                            "AM HERZBAUM"
+                        } else if game.in_tunnel() {
+                            "IM STERNENTUNNEL"
+                        } else {
+                            "IM GARTEN"
+                        }
+                    } else {
+                        "MEIN KINDERZIMMER"
+                    },
+                    15.,
+                    ROSE,
+                ));
+                list.spawn(face.label(layout.title.clone(), 44., INK));
+                list.spawn(prompt_row()).with_children(|line| {
+                    if let Some(key) = layout.icon {
+                        pictures.show(line, key, 30.);
+                    }
+                    line.spawn((
+                        face.label(layout.hint.clone(), 17., PLUM),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                });
+                for (i, s) in layout.rows.iter().enumerate() {
+                    let selected = i == layout.cursor;
+                    list.spawn((
+                        Click::Row(i),
+                        Node {
+                            width: percent(100),
+                            padding: UiRect::axes(
+                                px(14),
+                                px(if menu.page == Page::Options { 8. } else { 13. }),
+                            ),
+                            ..panel()
+                        },
+                        BackgroundColor(if selected {
+                            ROSE
+                        } else {
+                            Color::srgb(0.94, 0.88, 0.96)
+                        }),
+                        children![face.label(
+                            s.clone(),
+                            20.,
+                            if selected { Color::WHITE } else { INK }
+                        )],
+                    ));
+                }
+                if pad {
+                    pictures.row(
+                        list,
+                        &face,
+                        &[(Dpad, "Wählen"), (Cross, "OK"), (Circle, "Zurück")],
+                        PLUM,
+                    );
+                } else {
+                    list.spawn(face.label(
+                        if mouse {
+                            "Zum Auswählen klicken"
+                        } else {
+                            "Pfeiltasten   /   Enter   /   Esc"
+                        },
+                        15.,
+                        PLUM,
+                    ));
+                }
+            });
+        }
+    });
+    *cache = Some(layout);
+}

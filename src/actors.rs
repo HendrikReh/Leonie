@@ -1,0 +1,418 @@
+//! The scene roots stay attached to the original gameplay anchors. Only the
+//! animation sample changes when the story takes over from the controller.
+use crate::{
+    Journey,
+    movement::{Goal, Interaction},
+    play::Toy,
+    view::Part,
+    voice::Line,
+};
+use bevy::{
+    animation::AnimatedBy,
+    app::AnimationSystems,
+    gltf::{GltfExtras, GltfMaterialName},
+    prelude::*,
+};
+use std::collections::HashMap;
+
+pub struct Actors;
+impl Plugin for Actors {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PostStartup, spawn)
+            .add_systems(Update, (bind, animate).chain())
+            .add_systems(PostUpdate, follow_light.before(TransformSystems::Propagate))
+            .add_systems(
+                PostUpdate,
+                adjust
+                    .after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+            );
+    }
+}
+
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Actor {
+    Leonie,
+    Ina,
+}
+impl Actor {
+    fn file(self) -> &'static str {
+        match self {
+            Self::Leonie => "leonie/Leonie.glb",
+            Self::Ina => "ina/Ina.glb",
+        }
+    }
+    fn story(self) -> &'static str {
+        match self {
+            Self::Leonie => "pair/leonie.glb",
+            Self::Ina => "pair/ina.glb",
+        }
+    }
+}
+#[derive(Component)]
+struct Rig(Actor, HashMap<String, AnimationNodeIndex>);
+#[derive(Component)]
+struct Wardrobe(String);
+
+fn spawn(mut commands: Commands, server: Res<AssetServer>, parts: Query<(Entity, &Part)>) {
+    // A broad fill and a warm rim rotate with the camera. Keep the range
+    // short so the distant scenery retains its own lighting.
+    for (offset, intensity, rgb) in [
+        (vec3(-1.3, 1.05, -1.05), 62000., 0xffca8c),
+        (vec3(0.86, 0.46, 1.1), 29000., 0xffe6da),
+    ] {
+        commands.spawn((
+            PortraitLight(offset, intensity),
+            PointLight {
+                color: crate::room::colour(rgb),
+                intensity,
+                radius: 0.55,
+                range: 3.7,
+                ..default()
+            },
+        ));
+    }
+    for (entity, part) in &parts {
+        let actor = match part {
+            Part::Player => Actor::Leonie,
+            Part::Friend(Toy::Ina, _) => Actor::Ina,
+            _ => continue,
+        };
+        commands.spawn((
+            actor,
+            ChildOf(entity),
+            WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(actor.file()))),
+        ));
+    }
+}
+
+#[derive(Component)]
+struct PortraitLight(Vec3, f32);
+
+fn follow_light(
+    game: Res<Journey>,
+    camera: Query<&Transform, (With<Camera3d>, Without<PortraitLight>)>,
+    mut lights: Query<(&PortraitLight, &mut Transform, &mut PointLight)>,
+) {
+    let Ok(camera) = camera.single() else { return };
+    let yaw = camera.rotation.to_euler(EulerRot::YXZ).0;
+    let strength = if game.scene().is_some() {
+        1.
+    } else if game.outside() {
+        0.64
+    } else {
+        0.20
+    };
+    for (light, mut transform, mut point) in &mut lights {
+        point.intensity = light.1 * strength;
+        transform.translation = game.feet + Vec3::Y * 0.91 + Quat::from_rotation_y(yaw) * light.0;
+    }
+}
+
+fn bind(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+    extras: Query<(Entity, &GltfExtras), Added<GltfExtras>>,
+    materials: Query<(Entity, &GltfMaterialName), Added<GltfMaterialName>>,
+) {
+    for (entity, material) in &materials {
+        if material.0 == "Herzstein" {
+            commands.entity(entity).insert(Wardrobe("gem".into()));
+        }
+    }
+    for (entity, extra) in &extras {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&extra.value) else {
+            continue;
+        };
+        let actor = match value["game_id"].as_str() {
+            Some("leonie.rig") => Actor::Leonie,
+            Some("ina.rig") => Actor::Ina,
+            Some(id @ ("leonie.day" | "leonie.witch" | "leonie.bow")) => {
+                commands.entity(entity).insert(Wardrobe(id.to_string()));
+                continue;
+            }
+            _ => continue,
+        };
+        let names = clip_names(actor);
+        let clips = (0..names.len())
+            .map(|i| server.load(GltfAssetLabel::Animation(i).from_asset(actor.file())))
+            .chain(std::iter::once(
+                server.load(GltfAssetLabel::Animation(0).from_asset(actor.story())),
+            ));
+        let (graph, nodes) = AnimationGraph::from_clips(clips);
+        let tracks = names
+            .iter()
+            .copied()
+            .chain(["Story"])
+            .map(str::to_owned)
+            .zip(nodes)
+            .collect();
+        commands
+            .entity(entity)
+            .insert((AnimationGraphHandle(graphs.add(graph)), Rig(actor, tracks)));
+    }
+}
+
+// Both exported roots share the same origin, 43 cm to the right of Leonie's feet.
+pub fn paired(game: &Journey) -> Option<f32> {
+    if let Some(t) = game.scene() {
+        return Some(t as f32 * 0.01);
+    }
+    (game.goal == Goal::Hug && game.awake() && game.friends.held.is_none())
+        .then(|| 36.4 + (game.tick - game.hug_start) as f32 * 0.022)
+}
+
+fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
+    if let Some(s) = paired(g) {
+        return ("Story", s);
+    }
+    let t = g.tick as f32 * 0.01;
+    let run = |phase: f32| {
+        (
+            "Run",
+            phase.rem_euclid(std::f32::consts::TAU) * 0.8 / std::f32::consts::TAU,
+        )
+    };
+    if actor == Actor::Ina {
+        if !g.awake() {
+            return if g.friends.held == Some(Toy::Ina) {
+                ("Carry", t % 2.)
+            } else {
+                ("Plush", t % 2.)
+            };
+        }
+        if matches!(
+            g.travel_line(),
+            Some(Line::Invite | Line::Island | Line::Bud)
+        ) || (g.enchanted() && g.garden_reaction().is_some_and(|line| line != Line::Trio))
+        {
+            return ("Talk", t % 2.);
+        }
+        return if g.speed > 0.1 {
+            run(g.heart.step)
+        } else {
+            ("Plush", t % 2.)
+        };
+    }
+    if let Some(f) = g.slide_progress() {
+        return ("Slide", f * 2.6);
+    }
+    if g.riding().is_some() || g.crawling() {
+        return ("Idle", t % 3.);
+    }
+    if g.goal == Goal::Hug {
+        return ("Hug", (g.tick - g.hug_start) as f32 * 0.015);
+    }
+    if g.friends.held.is_some() || g.props.carried.is_some() {
+        return ("Carry", t % 2.4);
+    }
+    if !g.grounded {
+        return (
+            "Jump",
+            (0.64 - 0.055 * g.vertical_speed()).clamp(0.24, 0.96),
+        );
+    }
+    if let Some((start, _)) = g.heart.pulse
+        && g.tick - start < 86
+        && g.speed < 0.1
+    {
+        return ("Magic", (g.tick - start) as f32 * 0.027);
+    }
+    if g.speed > 0.1 {
+        run(g.step)
+    } else {
+        ("Idle", t % 3.)
+    }
+}
+
+fn animate(
+    g: Res<Journey>,
+    mut players: Query<(&mut AnimationPlayer, &Rig)>,
+    mut outfits: Query<(&Wardrobe, &mut Visibility)>,
+    mut roots: Query<(&Actor, &mut Transform)>,
+) {
+    for (mut player, rig) in &mut players {
+        let (name, s) = sample(rig.0, &g);
+        let node = rig.1[name];
+        if player.animation(node).is_none() {
+            player.stop_all();
+        }
+        player.play(node).pause().set_seek_time(s);
+    }
+    let witch = g.awake() && !g.crawling();
+    for (id, mut vis) in &mut outfits {
+        let show = match id.0.as_str() {
+            "leonie.witch" => witch,
+            "leonie.bow" => !witch && !g.crawling(),
+            "gem" => g.awake() || g.scene().is_some_and(|t| t >= 890),
+            _ => !witch,
+        };
+        *vis = if show {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for (actor, mut root) in &mut roots {
+        *root = if *actor == Actor::Leonie || paired(&g).is_some() {
+            Transform::IDENTITY
+        } else if g.friends.held == Some(Toy::Ina) {
+            Transform::from_xyz(0., -0.21, 0.).with_scale(Vec3::splat(0.44))
+        } else {
+            Transform::from_xyz(0., -0.545, 0.).with_scale(Vec3::splat(0.88))
+        };
+    }
+}
+
+// Override only the joints whose movement depends on gameplay, after sampling
+// the authored pose and before Bevy computes the final skinning matrices.
+fn adjust(
+    g: Res<Journey>,
+    rigs: Query<&Rig>,
+    mut joints: Query<(&Name, &AnimatedBy, &mut Transform)>,
+) {
+    if paired(&g).is_some() {
+        return;
+    }
+    let climb = matches!(g.riding(), Some(Interaction::Up | Interaction::Down));
+    let crawl = g.crawling();
+    let track = sample(Actor::Leonie, &g).0;
+    for (name, by, mut bone) in &mut joints {
+        if !rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie) {
+            continue;
+        }
+        let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
+        let swing = g.step.sin() * if side == "L" { 1. } else { -1. };
+        let angle = match joint {
+            "Root" if track == "Jump" => {
+                bone.translation.y = 0.444;
+                continue;
+            }
+            "Root" if crawl => {
+                bone.translation.y = 0.28;
+                continue;
+            }
+            "Spine" if crawl => 1.2,
+            "Head" if crawl => -0.96,
+            "Arm" if crawl => -1.2 + swing * 0.4,
+            "Thigh" if crawl => -0.4 - swing * 0.3,
+            "Shin" if crawl => 1.88,
+            "Arm" if climb => -1.88 + swing * 0.62,
+            "Thigh" if climb => -0.55 - swing * 0.52,
+            "Shin" if climb => 0.65 + swing * 0.55,
+            "Thigh" if track == "Carry" && g.speed > 0.1 => swing * 0.62,
+            "Shin" if track == "Carry" && g.speed > 0.1 => 0.65 * swing.max(0.),
+            _ => continue,
+        };
+        bone.rotation = Quat::from_rotation_x(angle);
+    }
+}
+
+fn clip_names(actor: Actor) -> &'static [&'static str] {
+    match actor {
+        Actor::Leonie => &[
+            "Idle", "Wave", "Run", "Jump", "Slide", "Carry", "Hug", "Magic",
+        ],
+        Actor::Ina => &["Plush", "Carry", "Wake", "Talk", "Run", "Hug", "Sleep"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::heart::{CUES, LENGTH};
+
+    fn glb(path: &str) -> serde_json::Value {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("assets")
+                .join(path),
+        )
+        .unwrap();
+        assert_eq!(&bytes[..4], b"glTF");
+        let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&bytes[20..20 + length]).unwrap()
+    }
+
+    #[test]
+    fn exported_tracks_and_joint_paths_agree() {
+        for actor in [Actor::Ina, Actor::Leonie] {
+            let model = glb(actor.file());
+            let pair = glb(actor.story());
+            let names = model["animations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| a["name"].as_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(names, clip_names(actor));
+            let clip = &pair["animations"][0];
+            let end = clip["samplers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    let index = s["input"].as_u64().unwrap() as usize;
+                    pair["accessors"][index]["max"][0].as_f64().unwrap()
+                })
+                .fold(0., f64::max);
+            assert!(end * 100. >= LENGTH as f64 - 1.);
+            fn path(file: &serde_json::Value, mut node: usize) -> Vec<&str> {
+                let nodes = file["nodes"].as_array().unwrap();
+                let mut out = vec![];
+                loop {
+                    out.push(nodes[node]["name"].as_str().unwrap());
+                    let Some(parent) = nodes.iter().position(|n| {
+                        n["children"]
+                            .as_array()
+                            .is_some_and(|children| children.iter().any(|id| id == node))
+                    }) else {
+                        break;
+                    };
+                    node = parent;
+                }
+                out
+            }
+            for channel in clip["channels"].as_array().unwrap() {
+                let src = channel["target"]["node"].as_u64().unwrap() as usize;
+                let dst = model["nodes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .position(|n| n["name"] == pair["nodes"][src]["name"])
+                    .unwrap();
+                assert_eq!(path(&model, dst), path(&pair, src));
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_first_hug_runs_the_whole_story() {
+        let mut game = Journey::checkpoint(false);
+        game.goal = Goal::Hug;
+        game.hug_start = game.tick;
+        assert_eq!(sample(Actor::Leonie, &game).0, "Hug");
+        assert_eq!(sample(Actor::Ina, &game).0, "Carry");
+        game.start_scene();
+        let start = game.tick;
+        for &(tick, _) in CUES {
+            game.tick = start + tick;
+            let expected = ("Story", tick as f32 * 0.01);
+            assert_eq!(sample(Actor::Leonie, &game), expected);
+            assert_eq!(sample(Actor::Ina, &game), expected);
+        }
+        game.tick = start + LENGTH;
+        game.wake();
+        assert_eq!(paired(&game), None);
+        assert_eq!(game.heart.release, Some(game.tick));
+        assert_eq!(Journey::checkpoint(true).heart.release, None);
+        game.hug_start = game.tick;
+        game.goal = Goal::Hug;
+        for _ in 0..160 {
+            assert!((36.39..40.).contains(&paired(&game).unwrap()));
+            assert_eq!(game.scene_line(), None);
+            game.tick += 1;
+        }
+    }
+}
