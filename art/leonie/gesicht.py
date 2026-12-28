@@ -41,26 +41,46 @@ SIDES = [(-1, ".L"), (1, ".R")]
 # --- eyelids and smile, shared by the sculpture, the paint and the rig --------
 
 
-WIDE = 0.0308  # half the width of the eye opening
+WIDE = 0.0304  # half the width of the eye opening
+TILT = 0.176  # ten degrees, the outer corner sits higher than the inner one
+
+
+def almond(u, wide, tip):
+    """Full in the middle and pointed at both corners. A higher tip is sharper."""
+    return np.clip(1 - (u / wide) ** 2, 0, 1) ** tip
 
 
 def lid_low(u):
-    return -0.0142 * np.clip(1 - (u / WIDE) ** 2, 0, 1) ** 0.72 + 0.075 * u
+    """The lower lid is deepest towards the outer corner."""
+    return -0.0113 * almond(u, WIDE, 0.86) * (1 + 0.16 * u / WIDE) + TILT * u
 
 
 def lid_open(u):
     """Edge of the open upper lid. The highest point sits towards the nose."""
-    skew = u + 0.0022
-    return 0.0160 * np.clip(1 - (skew / (WIDE + 0.0026)) ** 2, 0, 1) ** 0.62 + 0.085 * u
+    return 0.0146 * almond(u, WIDE, 0.80) * (1 - 0.16 * u / WIDE) + TILT * u
 
 
 def lid_fold(u):
-    return 0.0208 * np.clip(1 - (u / (WIDE + 0.0020)) ** 2, 0, 1) ** 0.62 + 0.085 * u
+    return 0.0190 * almond(u, WIDE + 0.0020, 0.74) * (1 - 0.12 * u / WIDE) + TILT * u
+
+
+LIPS = 0.0380  # half the width of the mouth
 
 
 def smile(x):
+    """A gentle smile: almost straight, only the corners rise a little."""
     a = np.abs(x)
-    return 0.9220 + 0.0102 * (a / 0.034) ** 2 + 0.0016 * step(0.024, 0.037, a)
+    return 0.9226 + 0.0050 * (a / 0.034) ** 2 + 0.0012 * step(0.026, 0.040, a)
+
+
+def bow(x):
+    """A very soft Cupid's bow."""
+    return 1 - 0.13 * bell(x / 0.0062) + 0.05 * bell((np.abs(x) - 0.0105) / 0.0075)
+
+
+def slit(a):
+    """Half the height of the gap that keeps the two lips apart in the sculpture."""
+    return 0.00092 * np.clip(1.7 - (a / 0.0235) ** 2, 0, 1)
 
 
 # --- the head -----------------------------------------------------------------
@@ -68,8 +88,9 @@ def smile(x):
 
 def skull(p):
     d = egg(p, (0, 0.022, 1.092), (0.142, 0.163, 0.150))
-    d = join(d, egg(p, (0, -0.031, 0.991), (0.117, 0.118, 0.126)), 0.055)
-    d = join(d, egg(p, (0, -0.045, 0.942), (0.092, 0.094, 0.069)), 0.052)
+    # An oval with full cheeks down to the mouth, then it rounds into a small chin.
+    d = join(d, egg(p, (0, -0.031, 0.993), (0.0953, 0.118, 0.126)), 0.050)
+    d = join(d, egg(p, (0, -0.047, 0.9418), (0.0799, 0.093, 0.0602)), 0.052)
     return join(d, egg(p, (0, -0.062, 1.095), (0.108, 0.085, 0.080)), 0.05)
 
 
@@ -78,36 +99,35 @@ def head(p):
     a = np.abs(x)
     q = np.stack([a, y, z], 1)
     d = skull(p)
-    d = join(d, ball(q, (0.0590, -0.0835, 0.9640), 0.0535), 0.045)
-    d = join(d, ball(p, (0, -0.1090, 0.8900), 0.0240), 0.050)
+    d = join(d, ball(q, (0.0420, -0.0788, 0.9851), 0.0561), 0.045)
+    d = join(d, ball(p, (0, -0.1130, 0.8849), 0.0241), 0.044)
     # The sockets are shallow, so the lids sit softly between brow and cheek.
     d = cut(d, egg(q, (0.057, -0.174, 1.018), (0.040, 0.036, 0.027)), 0.026)
     # Nose
     d = join(d, rod(p, (0, -0.1335, 1.016), (0, -0.1515, 0.978), 0.0060, 0.0105), 0.034)
     d = join(d, ball(p, (0, -0.1555, 0.9710), 0.0142), 0.013)
-    d = join(d, ball(q, (0.0128, -0.1495, 0.9670), 0.0084), 0.0075)
-    d = cut(d, egg(q, (0.0062, -0.1590, 0.9582), (0.0040, 0.0060, 0.0026)), 0.0032)
+    d = join(d, ball(q, (0.0162, -0.1475, 0.9676), 0.0092), 0.0095)
+    d = cut(d, egg(q, (0.0084, -0.1570, 0.9582), (0.0040, 0.0052, 0.0019)), 0.0036)
     front = step(-0.06, -0.10, y)
     # Lips. Low relief on the surface with a fold between them.
     v = z - smile(x)
-    w = np.clip(1 - (a / 0.0355) ** 2, 0, 1)
-    bow = 1 - 0.26 * bell(x / 0.0052) + 0.10 * bell((a - 0.0085) / 0.006)
-    tall = 0.0082 * w**0.75 * bow + 1e-5
+    w = np.clip(1 - (a / LIPS) ** 2, 0, 1)
+    tall = 0.0092 * w**0.85 * bow(x) + 1e-5
     upper = np.where(v >= 0, np.clip(1 - (v / tall - 0.36) ** 2 / 0.41, 0, 1), 0)
-    full = 0.0112 * w**0.72 + 1e-5
+    full = 0.0124 * w**0.95 + 1e-5
     lower = np.where(v < 0, np.clip(1 - (-v / full - 0.40) ** 2 / 0.36, 0, 1), 0)
     lips = 0.0040 * w**0.5 * upper**0.8 + 0.0056 * w**0.55 * lower**0.8
     lips -= 0.0030 * w**0.4 * bell(v / 0.0016)
     # Soft corners, the hollow under the lower lip and the groove under the nose.
-    lips -= 0.0022 * bell((a - 0.0385) / 0.0052) * bell((v - 0.0005) / 0.0075)
-    lips += 0.0014 * bell((a - 0.0480) / 0.013) * bell((v - 0.004) / 0.014)
-    lips -= 0.0020 * bell(x / 0.021) * bell((v + 0.0165) / 0.0062)
-    lips -= 0.0011 * bell(x / 0.0042) * step(0.004, 0.009, v) * step(0.036, 0.026, v)
+    lips -= 0.0022 * bell((a - LIPS - 0.0030) / 0.0052) * bell((v - 0.0005) / 0.0075)
+    lips += 0.0014 * bell((a - LIPS - 0.0125) / 0.013) * bell((v - 0.004) / 0.014)
+    lips -= 0.0020 * bell(x / 0.021) * bell((v + 0.0182) / 0.0062)
+    lips -= 0.0011 * bell(x / 0.0042) * step(0.005, 0.010, v) * step(0.036, 0.026, v)
     d = d - lips * front
     # The mouth opens at the lip line. The jaw joint only has to move the lower lip.
-    slit = np.maximum(np.abs(v) - 0.00092 * np.clip(1.7 - (a / 0.0235) ** 2, 0.0, 1), a - 0.0295)
-    slit = np.maximum(slit, np.maximum(y + 0.108, -0.19 - y))
-    d = cut(d, slit, 0.0006)
+    gap = np.maximum(np.abs(v) - slit(a), a - 0.0295)
+    gap = np.maximum(gap, np.maximum(y + 0.108, -0.19 - y))
+    d = cut(d, gap, 0.0006)
     d = np.maximum(d, -egg(p, (0, -0.106, 0.9225), (0.0315, 0.034, 0.0135)))
     # Eyelids wrap around the eyeball.
     e = np.stack([a, y, z], 1)
@@ -145,7 +165,7 @@ def hairline(y):
     return np.interp(
         y,
         [-0.20, -0.139, -0.125, -0.105, -0.080, -0.055, -0.034, -0.018, 0.0, 0.034, 0.058, 0.10, 0.2],
-        [1.138, 1.135, 1.119, 1.093, 1.064, 1.040, 1.028, 1.036, 1.052, 1.040, 0.978, 0.945, 0.935],
+        [1.150, 1.147, 1.131, 1.104, 1.072, 1.043, 1.028, 1.036, 1.052, 1.040, 0.978, 0.945, 0.935],
     )
 
 
@@ -159,6 +179,27 @@ def jaw(p):
     side = 1 - step(0.014, 0.074, a)
     deep = step(-0.035, -0.092, y)
     return below * side * deep
+
+
+def closed(p):
+    """Lay the lips on each other at rest. The jaw joint still parts them."""
+    x, y, z = p.T
+    v = z - smile(x)
+    open_ = slit(np.abs(x)) * (np.abs(x) < 0.0300)
+    near = bell(np.maximum(np.abs(v) - open_, 0) / 0.0042) * step(-0.100, -0.112, y)
+    out = p.copy()
+    out[:, 2] -= np.sign(v) * np.maximum(open_ - 0.00010, 0) * near
+    return out
+
+
+def lift(p):
+    """How far the skin follows a raised brow. The painted strokes then stay under
+    the hairs, and the hairs do not sink into the forehead."""
+    x, y, z = p.T
+    t = (np.abs(x) - BROW[0]) / BROW[1]
+    d = z - brow_line(t)
+    far = np.maximum(np.abs(d) - 0.007, 0) / np.where(d > 0, 0.022, 0.006)
+    return bell(far) * step(-0.35, 0.0, t) * step(1.35, 1.0, t) * step(-0.02, -0.06, y)
 
 
 def arm(p, s):
@@ -221,15 +262,15 @@ def face_paint(size=2048):
         out = out * (1 - amount) + out * vec(*code) * amount
 
     # Warm blood under the skin of cheeks, nose, chin and ears.
-    glaze(0.62 * bell((a - 0.079) / 0.036) * bell((z - 0.963) / 0.027), (1.0, 0.70, 0.66))
+    glaze(0.42 * bell((a - 0.070) / 0.030) * bell((z - 0.970) / 0.025), (1.0, 0.72, 0.67))
     glaze(0.38 * bell(x / 0.017) * bell((z - 0.970) / 0.013), (1.0, 0.76, 0.70))
-    glaze(0.24 * bell(x / 0.030) * bell((z - 0.880) / 0.018), (1.0, 0.82, 0.76))
+    glaze(0.24 * bell(x / 0.030) * bell((z - 0.872) / 0.018), (1.0, 0.82, 0.76))
     glaze(0.55 * step(0.136, 0.150, a) * bell((z - 1.010) / 0.05), (0.98, 0.70, 0.62))
     # Soft shadows beside the nose, under the lip and around the eyes.
-    glaze(0.24 * bell((a - 0.0215) / 0.0055) * bell((z - 0.968) / 0.010), (0.88, 0.68, 0.60))
+    glaze(0.24 * bell((a - 0.0262) / 0.0055) * bell((z - 0.968) / 0.010), (0.88, 0.68, 0.60))
     glaze(0.55 * bell(x / 0.013) * bell((z - 0.9565) / 0.0042), (0.84, 0.62, 0.56))
-    glaze(0.74 * bell((a - 0.0062) / 0.0034) * bell((z - 0.9592) / 0.0022), (0.50, 0.28, 0.23))
-    glaze(0.26 * bell(x / 0.020) * bell((z - smile(x) + 0.0175) / 0.0050), (0.86, 0.68, 0.62))
+    glaze(0.46 * bell((a - 0.0084) / 0.0042) * bell((z - 0.9590) / 0.0022), (0.62, 0.38, 0.32))
+    glaze(0.26 * bell(x / 0.020) * bell((z - smile(x) + 0.0192) / 0.0050), (0.86, 0.68, 0.62))
     e_u, e_h = a - EYE[0], z - EYE[2]
     around = bell(e_u / 0.030) * bell((e_h - 0.004) / 0.021)
     glaze(0.34 * around, (0.93, 0.72, 0.66))
@@ -238,19 +279,18 @@ def face_paint(size=2048):
     rim = np.where(np.abs(e_u) < WIDE + 0.001, bell((e_h - lid_low(e_u) + 0.0004) / 0.0011), 0)
     glaze(0.50 * rim, (0.68, 0.42, 0.36))
     glaze(0.20 * bell(e_u / 0.021) * bell((e_h + 0.0195) / 0.0042), (0.88, 0.70, 0.64))
-    # Lips with fine creases, darker towards the fold.
-    w = np.clip(1 - (a / 0.0362) ** 2, 0, 1)
+    # Natural rose lips with a soft edge and fine creases.
+    w = np.clip(1 - (a / (LIPS + 0.0007)) ** 2, 0, 1)
     vv = z - smile(x)
-    bow = 1 - 0.26 * bell(x / 0.0052) + 0.10 * bell((a - 0.0085) / 0.006)
-    top = 0.0080 * w**0.75 * bow
-    low = 0.0108 * w**0.72
-    lip = np.where(vv >= 0, step(1.12, 0.80, vv / (top + 1e-5)), step(1.12, 0.78, -vv / (low + 1e-5)))
-    lip = lip * step(0.0, 0.10, w)
+    top = 0.0090 * w**0.85 * bow(x)
+    low = 0.0120 * w**0.95
+    lip = np.where(vv >= 0, step(1.22, 0.62, vv / (top + 1e-5)), step(1.22, 0.62, -vv / (low + 1e-5)))
+    lip = lip * step(0.0, 0.16, w)
     crease = 0.5 + 0.5 * np.sin(x * 2600 + 2.2 * np.sin(x * 420) + 60 * vv)
-    glaze(lip * (0.80 - 0.08 * crease), (0.92, 0.51, 0.55))
-    glaze(lip * 0.34 * np.where(vv >= 0, 1, 0), (0.89, 0.78, 0.78))
-    glaze(0.86 * step(0.0, 0.06, w) * bell(vv / 0.00115), (0.58, 0.32, 0.30))
-    glaze(0.30 * bell((a - 0.0362) / 0.0030) * bell(vv / 0.0030), (0.72, 0.46, 0.40))
+    glaze(lip * (0.85 - 0.04 * crease), (0.86, 0.54, 0.70))
+    glaze(lip * 0.26 * np.where(vv >= 0, 1, 0), (0.88, 0.78, 0.80))
+    glaze(0.80 * step(0.0, 0.10, w) * bell(vv / 0.00095), (0.56, 0.34, 0.36))
+    glaze(0.26 * bell((a - LIPS - 0.0007) / 0.0030) * bell(vv / 0.0030), (0.72, 0.48, 0.44))
     # A brushed fade instead of a hard hairline.
     y_front = -np.sqrt(np.clip(1 - (a / 0.143) ** 2, 0, 1)) * 0.142
     above = z - hairline(y_front)
@@ -271,11 +311,11 @@ BROW = (0.0235, 0.066)
 
 def brow_line(t):
     t = np.clip(t, 0, 1)
-    return 1.0515 + 0.0098 * np.sin(t * 2.15) - 0.0092 * t**2
+    return 1.0525 + 0.0092 * np.sin(t * 2.05) - 0.0082 * t**2
 
 
 def brow_width(t):
-    return 0.0066 * np.clip(np.sin(np.clip(t * 0.90 + 0.16, 0, 1) * np.pi), 0, 1) ** 0.75
+    return 0.0060 * np.clip(np.sin(np.clip(t * 0.90 + 0.16, 0, 1) * np.pi), 0, 1) ** 0.75
 
 
 def eye_paint(size=512):
@@ -331,7 +371,11 @@ def add_head(fig, mats, count=30000):
     color[cavity] = srgb("cf8a6e")
     move = jaw(v)
     neck = step(0.868, 0.805, z) * step(-0.112, -0.060, y)
-    weights = {"Jaw": move * (1 - neck), "Spine": neck, "Head": (1 - move) * (1 - neck)}
+    up = lift(v)
+    weights = {"Jaw": move * (1 - neck), "Spine": neck, "Head": (1 - move) * (1 - neck) * (1 - up)}
+    for s, side in SIDES:
+        weights["Brow" + side] = up * (s * x > 0)
+    v = closed(v)
     fig.add((v, t, n), mats["haut"], color, weights, face_uv(v, t))
 
 
