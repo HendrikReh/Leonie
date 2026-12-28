@@ -4,7 +4,7 @@ use crate::{
     Journey, Menu,
     controls::{Click, MouseInput, Page},
     movement::{Goal, Interaction},
-    play::{CAT, HOMES, Toy},
+    play::{CAT_HOME, Toy},
     settings::{Device, Loudness, Profiles},
 };
 use bevy::{
@@ -220,6 +220,20 @@ pub(crate) fn drive(
             game.previous = game.feet;
             r.step = 300;
             r.wait = 60;
+        } else if std::env::var_os("LEONIE_BAU_TEST").is_some() {
+            let slot = pointer.profiles.active;
+            pointer.profiles.preferences[slot].device = if r.pad {
+                Device::Controller
+            } else if std::env::var_os("LEONIE_MOUSE_TEST").is_some() {
+                Device::Mouse
+            } else {
+                Device::Keyboard
+            };
+            menu.open(Page::Playing);
+            *game = Journey::default();
+            game.bricks.town(&[]);
+            r.step = 400;
+            r.wait = 30;
         } else if glide
             || portal
             || rescue
@@ -593,6 +607,246 @@ pub(crate) fn drive(
         game.heart.companion = game.feet + vec3(0.82, 0.58, 0.);
         game.yaw = 0.;
     };
+    if r.step >= 400 {
+        use crate::bricks::{Choice, Kind, SET, U, cards::CARDS};
+        // The gate of the fifth card on the rug: part, corner and height
+        const GATE: [(Kind, i32, f32); 4] = [
+            (Kind::Pillar, 1, 0.),
+            (Kind::Pillar, 4, 0.),
+            (Kind::Arch, 1, 2. * U),
+            (Kind::Roof, 2, 4. * U),
+        ];
+        const ROW: i32 = 3;
+        let place = |game: &mut Journey, at: Vec3, yaw: f32| {
+            game.feet = at + Vec3::Y * 0.01;
+            game.previous = game.feet;
+            game.yaw = yaw;
+        };
+        let chest = vec3(5.72, 0., 3.12);
+        let step = r.step - 400;
+        // Five steps for each part: to the chest, browse, take, carry, set
+        if step < 20 {
+            let (kind, corner, high) = GATE[step / 5];
+            match step % 5 {
+                0 => {
+                    place(&mut game, chest, 1.2);
+                    r.wait = 45;
+                }
+                1 => {
+                    assert_eq!(game.interaction(), Some(Interaction::Chest));
+                    if game.bricks.choice != Choice::Part(kind) {
+                        press(KeyR, RightTrigger);
+                        r.wait = 12;
+                        next = false;
+                    } else {
+                        shoot(&format!("bau-truhe-{}", step / 5));
+                        r.wait = 14;
+                    }
+                }
+                2 => {
+                    press(KeyE, North);
+                    r.wait = 25;
+                }
+                3 => {
+                    let i = game.bricks.carried.expect("a part in her hands");
+                    assert_eq!(SET[i], kind);
+                    // In front of the row, facing it
+                    let middle = (corner as f32 + kind.wide() as f32 * 0.5) * U;
+                    place(
+                        &mut game,
+                        vec3(middle, 0., ROW as f32 * U + U + 0.45),
+                        std::f32::consts::PI,
+                    );
+                    r.wait = 40;
+                }
+                _ => {
+                    let goal = game.bricks.preview.expect("a place for the part");
+                    assert_eq!((goal.x, goal.z), (corner, ROW), "{kind:?} {goal:?}");
+                    assert!((goal.y - high).abs() < 0.01, "{kind:?} {goal:?}");
+                    assert_eq!(game.interaction(), Some(Interaction::Set));
+                    if !r.shot {
+                        shoot(&format!("bau-vorschau-{}", step / 5));
+                        r.wait = 12;
+                    }
+                    if kind == Kind::Pillar && r.browsed < 4 {
+                        // Once around: a square part ends as it began.
+                        press(KeyQ, LeftTrigger);
+                        r.browsed += 1;
+                        r.wait = 9;
+                        next = false;
+                    } else if r.wait == 0 || r.shot {
+                        press(KeyE, North);
+                        r.shot = false;
+                        r.wait = 32;
+                    } else {
+                        r.shot = true;
+                        next = false;
+                    }
+                }
+            }
+        } else {
+            let gate = vec3(3. * U, 0., (ROW as f32 + 0.5) * U);
+            match step {
+                20 => {
+                    let party = game.bricks.party.as_ref().expect("the gate is a picture");
+                    assert_eq!(CARDS[party.card].name, "Tor");
+                    assert_eq!(game.bricks.stars, 1 << party.card);
+                    place(&mut game, gate + vec3(0.9, 0., 1.5), 3.6);
+                    r.wait = 60;
+                }
+                21 => {
+                    shoot("bau-feier");
+                    r.wait = 330;
+                }
+                22 => {
+                    assert!(game.bricks.party.is_none() && game.bricks.card.is_none());
+                    place(&mut game, gate + vec3(0., 0., 1.), std::f32::consts::PI);
+                    r.wait = 10;
+                }
+                // Straight through the gate, then against a pillar
+                23 if z > gate.z - 0.75 => {
+                    press(KeyW, DPadUp);
+                    next = false;
+                }
+                24 => {
+                    shoot("bau-durch-das-tor");
+                    assert!((x - gate.x).abs() < 0.2, "{feet}");
+                    place(
+                        &mut game,
+                        vec3(1.5 * U, 0., gate.z + 0.8),
+                        std::f32::consts::PI,
+                    );
+                    r.wait = 10;
+                }
+                25..=54 => press(KeyW, DPadUp),
+                55 => {
+                    assert!(z > gate.z + U * 0.5 + 0.2, "walked into the pillar: {feet}");
+                    let next_visit = Profiles::load().start_over();
+                    assert!(next_visit.bricks.any(), "nothing saved");
+                    assert_eq!(next_visit.bricks.stars, game.bricks.stars);
+                    // A friend sits on the arch and has to come down unharmed.
+                    game.friends.placed[Toy::Panda as usize] =
+                        Some(vec3(1.5 * U, 4. * U + 0.04, gate.z));
+                    place(&mut game, gate + vec3(0., 0., 0.75), std::f32::consts::PI);
+                    r.wait = 10;
+                }
+                56 => {
+                    press(Space, South);
+                    r.wait = 14;
+                }
+                57 => {
+                    press(KeyC, East);
+                    r.wait = 34;
+                }
+                58 => {
+                    shoot("bau-umwerfen");
+                    r.wait = 170;
+                }
+                59 => {
+                    assert!(
+                        (0..SET.len())
+                            .filter_map(|i| game.bricks.place(i))
+                            .all(|p| p.y == 0.)
+                    );
+                    let panda = game.friends.placed[Toy::Panda as usize].expect("still here");
+                    assert!(panda.y < 0.1, "{panda}");
+                    shoot("bau-umgeworfen");
+                    r.wait = 12;
+                }
+                60 => {
+                    // Stairs of three steps to climb
+                    game.bricks.town(&[
+                        (Kind::Cube, 2, 3, 0),
+                        (Kind::Cube, 3, 3, 0),
+                        (Kind::Cube, 3, 3, 0),
+                        (Kind::Cube, 4, 3, 0),
+                        (Kind::Cube, 4, 3, 0),
+                        (Kind::Cube, 4, 3, 0),
+                    ]);
+                    place(
+                        &mut game,
+                        vec3(0.3, 0., gate.z),
+                        std::f32::consts::FRAC_PI_2,
+                    );
+                    r.wait = 20;
+                }
+                61 if game.feet.y < 3. * U - 0.03 || !game.grounded => {
+                    // One step after the other: jump, then stop above its middle.
+                    if game.grounded {
+                        r.browsed = (game.feet.y / U + 0.1) as usize;
+                    }
+                    let middle = (2.5 + r.browsed as f32) * U;
+                    if game.grounded && x > middle - 0.52 {
+                        press(Space, South);
+                    } else if x < middle - 0.05 {
+                        press(KeyD, DPadRight);
+                    }
+                    next = false;
+                }
+                62 => {
+                    shoot("bau-treppe");
+                    r.wait = 12;
+                }
+                63 => {
+                    place(&mut game, chest, 1.2);
+                    r.wait = 40;
+                }
+                // Hold the button until everything flies home.
+                64 => {
+                    assert!(game.bricks.any());
+                    press(KeyF, West);
+                    r.holding = Some(KeyF);
+                    r.wait = 60;
+                }
+                65 => {
+                    shoot("bau-halten");
+                    r.wait = 40;
+                }
+                66 => {
+                    assert!(!game.bricks.any());
+                    shoot("bau-aufraeumen");
+                    r.holding = None;
+                    r.wait = 70;
+                }
+                67 if game.bricks.choice != Choice::Card(5) => {
+                    press(KeyQ, LeftTrigger);
+                    r.wait = 12;
+                    next = false;
+                }
+                68 => {
+                    r.wait = 40;
+                }
+                69 => {
+                    shoot("bau-karte");
+                    r.wait = 10;
+                }
+                70 => press(KeyE, North),
+                71 => {
+                    assert_eq!(game.bricks.card, Some(5));
+                    r.wait = 20;
+                }
+                72 => {
+                    shoot("bau-karte-gewaehlt");
+                    r.wait = 10;
+                }
+                73 => {
+                    println!(
+                        "Bau passed: chest, gate, party, walk through, topple, stairs, tidy, card ({device})"
+                    );
+                    r.finished = true;
+                }
+                _ => {}
+            }
+        }
+        if next {
+            r.step += 1;
+            r.wait = r.wait.max(1);
+        } else if r.frame.is_multiple_of(60) {
+            println!("Bau {step} {feet} {}", game.bricks.any());
+        }
+        assert!(r.frame < 6000, "Bau {step} {feet}");
+        return;
+    }
     if r.step >= 300 {
         use crate::home::Door::*;
         let mut walk = |key, button| {
@@ -1139,7 +1393,7 @@ pub(crate) fn drive(
             for toy in Toy::ALL {
                 g.friends.pickup(toy);
                 if toy != Toy::Cat {
-                    g.friends.put_down(g.feet, 0., &g.props);
+                    g.friends.put_down(g.feet, 0., g.cat.position, &g.bricks);
                 }
             }
             r.wait = 24;
@@ -1178,32 +1432,28 @@ pub(crate) fn drive(
         108 => {
             assert_eq!(game.friends.held, Some(Toy::Bunny));
             *game = Journey::default();
+            // Two parts of the original four lie here.
             game.feet = Vec3::new(4.15, 0.01, 1.9);
             game.previous = game.feet;
             r.wait = 35;
         }
         109 => {
-            assert_eq!(game.interaction(), Some(Interaction::Block(3)));
+            assert!(matches!(game.interaction(), Some(Interaction::Lift(_))));
             press(KeyE, North);
         }
         110 => {
-            assert_eq!(game.interaction(), Some(Interaction::Stack(1)));
+            assert!(game.bricks.carried.is_some());
+            assert_eq!(game.interaction(), Some(Interaction::Set));
             press(KeyE, North);
         }
-        111 => {
-            assert_eq!(game.props.levels[3], 1);
-            shoot("tower");
-        }
-        112 => {
-            press(KeyE, North);
-        }
+        111 => shoot("tower"),
+        112 => press(KeyE, North),
         113 => {
-            assert_eq!(game.props.carried, Some(3));
+            assert!(game.bricks.carried.is_some());
             press(KeyF, West);
         }
         114 => {
-            assert!(game.props.carried.is_none());
-            assert_eq!(game.props.levels[3], 0);
+            assert!(game.bricks.carried.is_none());
             println!("Plush and stacking checks passed ({device})");
             r.finished = true;
             return;
@@ -1390,7 +1640,7 @@ pub(crate) fn drive(
             }
         }
         21 => {
-            if x < HOMES[CAT].x - 0.04 {
+            if x < CAT_HOME.x - 0.04 {
                 press(KeyD, DPadRight);
                 next = false;
             }
@@ -1401,9 +1651,9 @@ pub(crate) fn drive(
                 next = false;
             } else {
                 assert!(
-                    game.props.positions[CAT].distance(HOMES[CAT]) > 0.22,
+                    game.cat.position.distance(CAT_HOME) > 0.22,
                     "cat at {:?}, player {:?}",
-                    game.props.positions[CAT],
+                    game.cat.position,
                     game.feet
                 );
                 shoot("wooden-cat");
@@ -2059,11 +2309,8 @@ pub(crate) fn inspect_room(
             2
         );
         assert_eq!(
-            parts
-                .iter()
-                .filter(|p| matches!(p, Part::Pushable(..)))
-                .count(),
-            5
+            parts.iter().filter(|p| matches!(p, Part::WoodCat)).count(),
+            1
         );
         assert_eq!(parts.iter().filter(|p| matches!(p, Part::Roof)).count(), 3);
         for key in ["Haut", "Haar", "Fleece", "Filz", "Flor", "Fischgrat"] {
@@ -2101,6 +2348,8 @@ pub(crate) fn inspect_room(
 
 /// Free views for art review: LEONIE_VIEWS="name@eye@focus@place;…" with three
 /// numbers each. The place is room, home, asleep, garden, tunnel, bare or island.
+/// "bau" shows a town of all parts, "sofa" one in the flat and "truhe" the open
+/// chest with Leonie beside it.
 /// With the place "walk" the camera of the game looks at Leonie. Then the two
 /// points are her feet and yaw, tilt and a glass door (1 is open).
 #[allow(clippy::too_many_arguments)]
@@ -2160,6 +2409,63 @@ pub(crate) fn gallery(
                     game.home.toggle(crate::home::Door::Glass);
                 }
                 menu.open(Page::Playing);
+            }
+            "bau" | "truhe" | "sofa" => {
+                use crate::bricks::Kind::*;
+                *game = Journey::default();
+                game.feet = vec3(2.6, 0.01, 3.3);
+                game.yaw = 2.6;
+                game.bricks.town(&[
+                    (Pillar, 0, 2, 0),
+                    (Arch, 1, 2, 0),
+                    (Pillar, 5, 2, 0),
+                    (Cube, 0, 2, 0),
+                    (Roof, 2, 2, 0),
+                    (Cube, 5, 2, 0),
+                    (Flag, 0, 2, 0),
+                    (Pillar, -4, 3, 0),
+                    (Pillar, -1, 3, 0),
+                    (Arch, -4, 3, 0),
+                    (Roof, -3, 3, 0),
+                    (Cube, -1, 5, 0),
+                    (Cube, 1, 5, 0),
+                    (Beam, -1, 5, 0),
+                    (Cube, 4, 5, 0),
+                    (Cube, 5, 5, 0),
+                    (Roof, 4, 5, 0),
+                    (Beam, 1, 7, 0),
+                    (Beam, -5, 6, 0),
+                    (Beam, -5, 6, 0),
+                    (Cube, -3, 6, 0),
+                    (Beam, 7, 3, 1),
+                    (Roof, 7, 4, 1),
+                ]);
+                if place == "sofa" {
+                    // In the flat: on the floor, on the sofa and a friend on top
+                    game.bricks.town(&[
+                        (Pillar, -32, 6, 0),
+                        (Pillar, -29, 6, 0),
+                        (Arch, -32, 6, 0),
+                        (Roof, -31, 6, 0),
+                        (Cube, -27, 6, 0),
+                        (Cube, -26, 6, 0),
+                        (Beam, -27, 6, 0),
+                        (Cube, -24, 1, 0),
+                        (Cube, -24, 1, 1),
+                    ]);
+                    game.feet = vec3(-9.9, 0.01, 3.5);
+                    game.yaw = 3.4;
+                    game.friends.placed[Toy::Bunny as usize] =
+                        game.bricks.seat(vec2(-10.6, 2.6), 0.);
+                }
+                if place == "truhe" {
+                    game.bricks
+                        .town(&[(Cube, 0, 2, 0), (Cube, 0, 2, 0), (Roof, 3, 2, 0)]);
+                    game.bricks.stars = 0b10110;
+                    game.feet = vec3(5.72, 0.01, 3.12);
+                    game.yaw = 1.2;
+                    menu.open(Page::Playing);
+                }
             }
             "asleep" => {}
             "bare" | "island" => {

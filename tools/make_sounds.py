@@ -211,6 +211,91 @@ def Push(i):
     return x
 
 
+@sound(-26, 4)
+def Clack(i):
+    """A block tumbles over the floor: a hard edge and two short bounces"""
+    s = k.Score(0.8)
+    r = k.rng(501 + i)
+    for at, gain in ((0, 1), (0.085 + r.uniform(0, 0.03), 0.45), (0.15 + r.uniform(0, 0.04), 0.22)):
+        s.add(k.wood(420 * r.uniform(0.86, 1.2), seed=511 + i, hard=0.75), at, 0.7 * gain, r.uniform(-0.4, 0.4))
+        s.add(k.wood(260 * r.uniform(0.9, 1.1), seed=521 + i, hard=0.3), at + 0.006, 0.4 * gain)
+    return k.room(s.x, 0.5, 0.12)
+
+
+@sound(-32, 2)
+def Turn(i):
+    """A quarter turn in the hands"""
+    s = k.Score(0.4)
+    n = 0.10
+    s.add(k.noise(n, 700, 2600, 531 + i) * k.swell(n, 0.03, 0.06), 0, 0.22)
+    s.add(k.wood(720 + 60 * i, 0.2, 541 + i, 0.3), 0.05, 0.5)
+    return k.room(s.x, 0.4, 0.08)
+
+
+def hinge(seed, n, low, high):
+    """The lid of the old chest creaks a little: many tiny slips of the wood"""
+    t = k.time(n)
+    r = k.rng(seed)
+    x = np.zeros(len(t))
+    at = 0.03
+    while at < n - 0.08:
+        u = at / n
+        f = low + (high - low) * np.sin(np.pi * u * 0.8) + r.uniform(-25, 25)
+        i = int(at * k.RATE)
+        tick = k.modes(f, [1, 2.1, 3.3], [0.5, 0.3, 0.12], [0.012, 0.008, 0.005], 0.05)[: len(x) - i]
+        x[i : i + len(tick)] += tick * np.sin(np.pi * u) ** 0.5 * r.uniform(0.5, 1)
+        at += 0.012 + 0.016 * r.random() + 0.02 * u
+    return x
+
+
+@sound(-27)
+def ChestOpen(_):
+    s = k.Score(1.6)
+    s.add(k.wood(520, seed=551, hard=0.6), 0, 0.4)
+    s.add(hinge(552, 0.42, 420, 700), 0.05, 0.5)
+    for i, note in enumerate((65, 69, 72, 77)):
+        s.add(k.kalimba(note, 1.0, 0.22), 0.14 + i * 0.07, side=-0.3 + 0.2 * i)
+    return k.room(s.x, 0.7, 0.14)
+
+
+@sound(-28)
+def ChestClose(_):
+    s = k.Score(1.0)
+    s.add(hinge(553, 0.26, 560, 380), 0, 0.35)
+    s.add(k.wood(210, seed=554, hard=0.4), 0.27, 0.9)
+    s.add(k.wood(330, seed=555, hard=0.5), 0.30, 0.4)
+    return k.room(s.x, 0.6, 0.12)
+
+
+@sound(-28)
+def Card(_):
+    """Stiff paper in the hand"""
+    s = k.Score(0.9)
+    n = 0.13
+    s.add(k.noise(n, 1600, 6500, 561) * k.swell(n, 0.015, 0.1), 0, 0.5, -0.2)
+    s.add(k.noise(0.05, 2200, 7500, 562) * k.swell(0.05, 0.004, 0.04), 0.13, 0.35, 0.2)
+    s.add(k.musicbox(77, 0.8, 0.22), 0.06)
+    return k.room(s.x, 0.5, 0.1)
+
+
+@sound(-21)
+def Built(_):
+    """A picture card is finished: the start of the theme on kalimba and bells"""
+    s = k.Score(4.2)
+    b = 0.17
+    for at, note, long in ((0, 65, 1), (1, 70, 1), (2, 72, 1), (3, 74, 2), (5, 72, 1), (6, 77, 5)):
+        s.add(k.kalimba(note, 1.4, 0.42), at * b)
+        s.add(k.bell(note + 12, 1.4, 0.13), at * b, side=0.3)
+        s.add(k.flute(note, long * b + 0.1, 0.16), at * b, side=-0.2)
+    for note in (53, 60, 65, 69):
+        s.add(k.string(note, 2.2, 0.22, 0.5), 6 * b, side=(note - 61) * 0.05)
+        s.add(k.bows(note, 1.6, 0.10), 6 * b)
+    r = k.rng(571)
+    for _ in range(12):
+        s.add(k.bell(int(r.choice([89, 93, 96, 101])), 0.9, 0.05), 6 * b + r.uniform(0, 1.1), side=r.uniform(-0.8, 0.8))
+    return k.room(s.x, 1.3, 0.22, 7500)
+
+
 @sound(-29, 3)
 def ToyUp(i):
     """Plush in both arms"""

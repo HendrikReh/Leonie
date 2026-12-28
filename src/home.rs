@@ -85,6 +85,24 @@ pub(crate) fn drop_height(p: Vec2, y: f32) -> Option<f32> {
     (y < 0.24).then_some(0.04)
 }
 
+/// Floor of the flat for a cell of the building grid: free floor or the sofa
+pub(crate) fn building_ground(p: Vec2) -> Option<f32> {
+    if !Home::default().contains(p) || Door::ALL.iter().any(|d| d.near(p)) {
+        return None;
+    }
+    for (n, piece) in PIECES.iter().enumerate() {
+        let d = ((p - piece.at).abs() - piece.size * 0.5).max_element();
+        if d < 0.24 {
+            return (n == 0 && d < -0.2).then_some(SEAT);
+        }
+    }
+    Some(0.)
+}
+/// Somewhere in the bedroom or the flat, not in the garden
+pub(crate) fn indoors(p: Vec3) -> bool {
+    !garden::outdoors(p) && Home::default().contains(p.xz()) && (0. ..4.).contains(&p.y)
+}
+
 const SKIN: f32 = 0.33;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,7 +263,7 @@ impl Journey {
     // where it is while a block is held, but reserve the threshold.
     pub fn walkable_home(&self) -> Home {
         let mut layout = self.home;
-        if self.props.carried.is_some() {
+        if self.bricks.carried.is_some() {
             layout.amount[Glass as usize] = 0.;
         }
         layout
@@ -253,7 +271,7 @@ impl Journey {
     pub fn home_door(&self) -> Option<Door> {
         Door::ALL.into_iter().find(|&d| {
             d.near(self.feet.xz())
-                && (d != Glass || (self.guide.is_some() && self.props.carried.is_none()))
+                && (d != Glass || (self.guide.is_some() && self.bricks.carried.is_none()))
         })
     }
 }
@@ -306,11 +324,11 @@ mod tests {
         for _ in 0..45 {
             game.home.step(game.feet.xz());
         }
-        game.props.lift(1);
+        game.bricks.fetch();
         assert!(game.home.open(Glass));
         assert_eq!(game.home_door(), None);
         assert!(!game.walkable_home().contains(p));
-        game.props.lower(game.feet, 0., &game.friends);
+        game.bricks.stow(default(), 0);
         assert_eq!(game.home_door(), Some(Glass));
         assert!(game.walkable_home().contains(p));
     }

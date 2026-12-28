@@ -3,6 +3,7 @@
 use crate::{movement::Journey, view::Presenting};
 use bevy::{
     gltf::{Gltf, GltfMaterial, GltfMaterialName, GltfMesh, GltfNode},
+    light::NotShadowCaster,
     platform::collections::HashMap,
     prelude::*,
 };
@@ -16,16 +17,21 @@ impl Plugin for Props {
     }
 }
 
-const FILES: [&str; 4] = [
+const FILES: [&str; 5] = [
     "freunde/Freunde.glb",
     "requisiten/Requisiten.glb",
     "insel/Herzinsel.glb",
     "titel/Titel.glb",
+    "bausteine/Bausteine.glb",
 ];
 
 /// Shows the model with this name below its entity.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Prop(pub &'static str);
+
+/// Shows the whole model in this one material.
+#[derive(Component)]
+pub struct Ghost(pub Handle<StandardMaterial>);
 
 /// A movable piece of a prop: "Schweif" of "Luna.Schweif"
 #[derive(Component)]
@@ -95,7 +101,8 @@ impl FromWorld for Stock {
 }
 
 type Paint = (String, Handle<StandardMaterial>);
-type Waiting<'w, 's> = Query<'w, 's, (Entity, &'static Prop), Without<Furnished>>;
+type Waiting<'w, 's> =
+    Query<'w, 's, (Entity, &'static Prop, Option<&'static Ghost>), Without<Furnished>>;
 #[derive(Component)]
 struct Furnished;
 
@@ -141,12 +148,22 @@ fn furnish(
             }
         }
     }
-    for (entity, prop) in &waiting {
+    for (entity, prop, ghost) in &waiting {
         let show = |commands: &mut Commands, parent: Entity, node: &GltfNode| {
             let Some(mesh) = node.mesh.as_ref().and_then(|m| shapes.get(m)) else {
                 return;
             };
             for part in &mesh.primitives {
+                if let Some(Ghost(glow)) = ghost {
+                    commands.spawn((
+                        ChildOf(parent),
+                        Mesh3d(part.mesh.clone()),
+                        MeshMaterial3d(glow.clone()),
+                        Transform::default(),
+                        NotShadowCaster,
+                    ));
+                    continue;
+                }
                 let Some((name, material)) =
                     part.material.as_ref().and_then(|m| paints.get(&m.id()))
                 else {

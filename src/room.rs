@@ -1,4 +1,4 @@
-use crate::play::{CAT, Toy};
+use crate::play::Toy;
 pub mod enchanted;
 pub mod home;
 pub mod lumies;
@@ -344,14 +344,10 @@ pub(crate) fn bind_bedroom(
             "Wandfalter.R" => Part::WallWing(1.),
             "Vorhaenge" => Part::Curtains,
             "Zeltdach" | "Eingang.3" | "Eingang.17" => Part::Roof,
-            "Holzkatze" => Part::Pushable(CAT, 0.),
+            "Holzkatze" => Part::WoodCat,
             "Auge.L" => Part::CatEye(-1.),
             "Auge.R" => Part::CatEye(1.),
             "Schwanz" => Part::Tail,
-            "Klotz.1" => Part::Pushable(1, 0.23),
-            "Klotz.2" => Part::Pushable(2, -0.2),
-            "Klotz.3" => Part::Pushable(3, 0.23),
-            "Klotz.4" => Part::Pushable(4, 0.8),
             _ => match id.strip_prefix("Mobile.").and_then(|i| i.parse().ok()) {
                 Some(i) => Part::Mobile(i),
                 None => continue,
@@ -572,10 +568,6 @@ mod room_tests {
             "Auge.R",
             "Schwanz",
             "Holzkatze",
-            "Klotz.1",
-            "Klotz.2",
-            "Klotz.3",
-            "Klotz.4",
             "Nachtlicht",
         ] {
             node(&room, id);

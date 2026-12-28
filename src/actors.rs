@@ -236,7 +236,7 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     if g.goal == Goal::Hug {
         return ("Hug", (g.tick - g.hug_start) as f32 * 0.015);
     }
-    if g.friends.held.is_some() || g.props.carried.is_some() {
+    if g.friends.held.is_some() || g.bricks.carried.is_some() {
         return ("Carry", t % 2.4);
     }
     if g.airborne() {

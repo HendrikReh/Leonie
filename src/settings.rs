@@ -147,6 +147,8 @@ pub struct Profiles {
     hearts: [u8; 2],
     lumies: [u8; 2],
     pub islands: [crate::portal::IslandSave; 2],
+    /// None until something was built
+    bricks: [Option<crate::bricks::Save>; 2],
     pub preferences: [Preferences; 2],
     #[serde(skip)]
     path: PathBuf,
@@ -163,6 +165,7 @@ impl Default for Profiles {
             hearts: default(),
             lumies: default(),
             islands: default(),
+            bricks: default(),
             preferences: default(),
             path: PathBuf::new(),
             warning: false,
@@ -196,7 +199,28 @@ impl Profiles {
     pub fn voice_dir(&self) -> PathBuf {
         self.path.with_file_name("Stimmen")
     }
+    /// The story from the start. Buildings, toys and stars on the cards stay.
+    pub fn start_over(&self) -> crate::Journey {
+        self.furnish(default())
+    }
+    fn furnish(&self, mut j: crate::Journey) -> crate::Journey {
+        if let Some(save) = &self.bricks[self.active] {
+            j.bricks = crate::bricks::Bricks::restore(save, &mut j.friends);
+        }
+        j
+    }
+    pub fn remember_bricks(&mut self, game: &crate::Journey) {
+        let save = Some(game.bricks.save(&game.friends));
+        let slot = self.active;
+        if self.bricks[slot] != save {
+            self.bricks[slot] = save;
+            self.save();
+        }
+    }
     pub fn resume(&self) -> crate::Journey {
+        self.furnish(self.checkpoint())
+    }
+    fn checkpoint(&self) -> crate::Journey {
         match self.progress[self.active] {
             Progress::Bedroom => default(),
             Progress::Stone => crate::Journey::checkpoint(false),

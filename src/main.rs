@@ -1,4 +1,5 @@
 mod actors;
+mod bricks;
 mod controls;
 mod enchantment;
 mod fabric;
@@ -62,6 +63,7 @@ fn main() {
         props::Props,
         sky::Skies,
         motes::Motes,
+        bricks::show::Building,
     ))
     .add_systems(Startup, room::build)
     .add_systems(

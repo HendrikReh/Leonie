@@ -1,4 +1,4 @@
-use crate::play::{CAT, Toy};
+use crate::play::Toy;
 use crate::{
     Menu,
     movement::{BED, EXIT, Goal, Interaction, Journey, SPARKS, TENT},
@@ -41,7 +41,7 @@ pub enum Part {
     Curtains,
     Fairy(usize),
     Friend(Toy, Transform),
-    Pushable(usize, f32),
+    WoodCat,
     CatEye(f32),
     Tail,
     Pillow,
@@ -160,12 +160,10 @@ fn present(
         },
         _ => None,
     };
-    let reaction = |i: usize| {
-        game.props.last_push[i].map_or(Vec2::ZERO, |(start, dir)| {
-            let age = (game.tick - start) as f32 * 0.01;
-            dir * (1. - age * 2.6).max(0.) * (age * 21.).cos()
-        })
-    };
+    let nudge = game.cat.last_push.map_or(Vec2::ZERO, |(start, dir)| {
+        let age = (game.tick - start) as f32 * 0.01;
+        dir * (1. - age * 2.6).max(0.) * (age * 21.).cos()
+    });
     for (part, mut t, mut visible) in &mut parts {
         match *part {
             Part::Camera => {
@@ -402,7 +400,24 @@ fn present(
                         t.rotation = Quat::IDENTITY;
                     }
                     let surface = if sofa_bounce { crate::home::SEAT } else { BED };
-                    if level > 0.
+                    let fall = game.friends.fell[id as usize]
+                        .map(|(from, start)| (from, (game.tick - start) as f32 / 62.))
+                        .filter(|f| f.1 < 1.);
+                    if let Some((from, u)) = fall {
+                        // Off a tower in a high arc, once around and back on its feet
+                        let to = t.translation;
+                        t.translation = from
+                            .lerp(to, u)
+                            .with_y(from.y + (to.y - from.y) * u * u + 1.7 * u * (1. - u));
+                        let centre = Vec3::Y * id.centre() * t.scale.y;
+                        t.rotation = Quat::from_rotation_z(
+                            (from.x - to.x).signum()
+                                * (1. - (1. - u).powi(2))
+                                * std::f32::consts::TAU,
+                        );
+                        let lean = t.rotation * centre;
+                        t.translation += centre - lean;
+                    } else if level > 0.
                         && game.friends.placed[id as usize].is_some_and(|p| {
                             (p.y - surface).abs() < 0.03 && crate::home::over_sofa(p) == sofa_bounce
                         })
@@ -421,44 +436,23 @@ fn present(
                     }
                 }
             }
-            Part::Pushable(i, angle) => {
-                if game.props.carried == Some(i) {
-                    t.translation = pos + facing * Vec3::new(0., 0.6 + bob, 0.39);
-                    t.rotation = facing;
-                    continue;
-                }
-                let p =
-                    game.props.previous[i].lerp(game.props.positions[i], fixed.overstep_fraction());
-                let tilt = reaction(i);
-                t.translation = Vec3::new(
-                    p.x,
-                    if i == CAT {
-                        0.048
-                    } else {
-                        0.24 + 0.39 * game.props.levels[i] as f32
-                    },
-                    p.y,
-                );
-                t.rotation = Quat::from_rotation_z(-0.14 * tilt.x)
-                    * Quat::from_rotation_x(0.14 * tilt.y)
-                    * Quat::from_rotation_y(if i != CAT && game.props.levels[i] > 0 {
-                        0.
-                    } else {
-                        angle
-                    });
-                if matches!(game.interaction(),Some(Interaction::Block(b)|Interaction::Stack(b)) if b==i)
-                {
-                    t.translation.y += 0.055 * (now * 6.).sin().abs();
-                }
+            Part::WoodCat => {
+                let p = game
+                    .cat
+                    .previous
+                    .lerp(game.cat.position, fixed.overstep_fraction());
+                t.translation = Vec3::new(p.x, 0.048, p.y);
+                t.rotation =
+                    Quat::from_rotation_z(-0.14 * nudge.x) * Quat::from_rotation_x(0.14 * nudge.y);
             }
             Part::CatEye(side) => {
-                let look = (pos.xz() - game.props.positions[CAT]).normalize_or_zero();
+                let look = (pos.xz() - game.cat.position).normalize_or_zero();
                 t.translation.x = side * 0.107 + look.x * 0.038;
                 t.translation.y = 1.16 + pos.y.min(2.) * 0.025;
-                t.scale.y = 1. + reaction(CAT).length() * 0.4;
+                t.scale.y = 1. + nudge.length() * 0.4;
             }
             Part::Tail => {
-                let angle = -0.48 - reaction(CAT).length() * 0.68;
+                let angle = -0.48 - nudge.length() * 0.68;
                 t.rotation = Quat::from_rotation_z(angle);
                 t.translation = Vec3::new(0.16, 0.12, -0.09) + t.rotation * Vec3::Y * 0.29;
             }

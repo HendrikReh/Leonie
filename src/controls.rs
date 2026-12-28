@@ -374,14 +374,14 @@ pub(crate) fn read_input(
         menu.cursor = row;
     }
     // Circle remains Back in menus and Pause on the ground.
-    if playing && game.enchanted() && !game.grounded && b.slam {
+    if playing && game.can_stomp() && b.slam {
         b.back = false;
     }
     if playing && keys.just_pressed(KeyCode::Escape) {
         b.back = true;
     }
     if b.restart {
-        *game = Journey::default();
+        *game = profiles.start_over();
         *actions = Actions::default();
         menu.open(Page::Playing);
         return;
@@ -440,7 +440,7 @@ pub(crate) fn read_input(
                 menu.open(Page::Playing);
             }
             (Page::Title, 4) | (Page::Pause, 2) => {
-                *game = Journey::default();
+                *game = profiles.start_over();
                 menu.open(Page::Playing);
             }
             (Page::Pause, 0) => menu.open(Page::Playing),

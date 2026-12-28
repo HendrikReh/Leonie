@@ -12,12 +12,13 @@ Die fünf Sterne kannst du unterwegs sammeln. Auch ohne Sterne lässt sich die G
 | Bestätigen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Eingabe oder Leertaste |
 | Springen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Leertaste |
 | Leiter selbst klettern | <img src="assets/controls/stick.png" width="28" alt="stick"> hoch oder runter, loslassen zum Anhalten | W/S oder Pfeil hoch/runter |
-| Kuscheltier aussuchen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
-| Hochheben, kuscheln, Bauklotz nehmen oder stapeln, Herzstein berühren | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
-| Hinsetzen, zurücklegen, Bauklotz absetzen oder mit freien Händen zaubern | <img src="assets/controls/square.png" width="28" alt="viereck"> | F |
+| Kuscheltier, Baustein oder Bildkarte aussuchen, Baustein drehen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
+| Hochheben, kuscheln, Baustein nehmen oder hinstellen, Herzstein berühren | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
+| Hinsetzen, zurücklegen, Baustein hinstellen oder mit freien Händen zaubern | <img src="assets/controls/square.png" width="28" alt="viereck"> | F |
 | Leiter automatisch, Rutsche, Tür | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
+| Aufräumen | An der Truhe <img src="assets/controls/square.png" width="28" alt="viereck"> halten | F halten |
 | Pause | <img src="assets/controls/options.png" width="28" alt="options"> oder am Boden <img src="assets/controls/circle.png" width="28" alt="kreis"> | Escape oder P |
-| In der Luft stampfen, sobald Ina im Garten wach ist | <img src="assets/controls/circle.png" width="28" alt="Kreis"> | C |
+| In der Luft stampfen: im Haus jederzeit, im Garten, sobald Ina wach ist | <img src="assets/controls/circle.png" width="28" alt="Kreis"> | C |
 | Zurück | <img src="assets/controls/circle.png" width="28" alt="kreis"> | Escape |
 | Neu starten | Pause → Neu starten | F5 |
 
@@ -31,9 +32,23 @@ Nimm ein Tier mit aufs Hochbett oder die Rutsche. Mit <img src="assets/controls/
 
 Im Zelt kommt es zurück an seinen Platz. Wenn in deiner Nähe kein Platz frei ist, wartet es ebenfalls im Zelt. Geh wieder hin, um es hochzuheben. Ina kommt nach dem Kuscheln an der Gartentür mit, auch wenn sie noch auf dem Bett sitzt.
 
-Lauf gegen die Holzkatze neben der Rutsche oder die vier Bauklötze, um sie zu verschieben. Für einen Turm gehst du zu einem Bauklotz und drückst <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**. Geh damit zum nächsten Klotz und drück dieselbe Taste zum Stapeln. Alle vier passen aufeinander. Du kannst einen Turm als Ganzes schieben und von oben wieder abbauen. Mit <img src="assets/controls/square.png" width="28" alt="Viereck"> oder **F** stellst du den Klotz einzeln auf den Boden. Mit der Maus klickst du auf **Klotz nehmen**, **Stapeln** oder **Absetzen**.
+Lauf gegen die Holzkatze neben der Rutsche, um sie zu verschieben.
 
-Probier aus, was die Katze mit ihrem Schwanz macht und wie die beiden Kissen auf dem Bett nachgeben. Beim Neustart stehen alle Sachen wieder an ihrem Platz.
+Probier aus, was die Katze mit ihrem Schwanz macht und wie die beiden Kissen auf dem Bett nachgeben. Beim Neustart steht die Katze wieder an ihrem Platz. Was du gebaut hast, bleibt stehen.
+
+### Bauen mit den Bausteinen
+
+Rechts neben der Spielküche steht die Holztruhe mit **24 Bausteinen**: acht Würfel, fünf Balken, vier Säulen, zwei Bögen, vier Dächer und eine Fahne. Vier Würfel liegen am Anfang schon im Zimmer. Geh zur Truhe, dann öffnet sich der Deckel. Mit <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> oder **Q** / **R** suchst du ein Teil aus, mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** nimmst du es heraus.
+
+Wo du hinläufst, leuchtet der Platz, an dem das Teil stehen wird. <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> dreht es, <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder <img src="assets/controls/square.png" width="28" alt="Viereck"> stellt es hin. Teile rasten nebeneinander und aufeinander ein. Bögen und Balken überbrücken eine Lücke, wenn beide Enden aufliegen. Auf einem Dach und auf der Fahne hält nichts mehr. Bauen kannst du im ganzen Haus, auch auf dem Bett und dem Sofa, aber nicht im Garten. Türen, Leiter, Rutsche und Zelt bleiben frei.
+
+Leonie kann auf alles klettern und durch große Bögen hindurchlaufen. Setz ruhig ein Kuscheltier in dein Haus oder obendrauf. Ein Teil lässt sich wieder nehmen, solange nichts darauf steht. An der Truhe legt <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> es zurück.
+
+Von selbst fällt nichts um. Wer es krachen lassen will, springt und drückt in der Luft <img src="assets/controls/circle.png" width="28" alt="Kreis"> oder **C**. Sobald Ina wach ist, wirft auch eine große Zauberwelle Türme um. Zum Aufräumen hältst du an der Truhe <img src="assets/controls/square.png" width="28" alt="Viereck"> oder **F** gedrückt, bis alle Teile hineinfliegen.
+
+An der Wand hängen **sechs Bildkarten**: Turm, Haus, Brücke, Treppe, Tor und Schloss. Du findest sie an der Truhe hinter den Bausteinen. Die gewählte Karte bleibt beim Bauen oben rechts im Bild. Steht das Bauwerk, gibt es ein kleines Fest, und die Karte bekommt einen goldenen Stern. Es zählt aus jeder Richtung und auch spiegelverkehrt, und du musst dafür keine Karte ausgewählt haben.
+
+Bauwerke, Kuscheltiere im Haus und Sterne werden für jedes Profil gespeichert. Sie bleiben auch bei **Von Anfang an** erhalten. Nur Ina wartet dann wieder dort, wo die Geschichte sie braucht.
 
 ### Auf Entdeckungstour durch die Wohnung
 
@@ -41,7 +56,7 @@ Folge von der Rutsche den goldenen Pfoten zum unteren Bildschirmrand. Die Tür m
 
 Hinter der Küche findest du die Abstellkammer und den Eingangsflur. Stell dich vor eine Tür und drücke <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**, oder klicke auf die eingeblendete Aktion. Lauf dann hindurch. Bad, Elternschlafzimmer, Gäste-WC und Wohnungsausgang bleiben vorerst zu.
 
-Kuschle einmal mit Ina. Dann kannst du im Wohnzimmer die Scheibe mit dem Schmetterling ganz links nach rechts schieben. Die beiden anderen Scheiben bleiben fest. Stell einen mitgebrachten Bauklotz vorher ab. Draußen bist du im selben Garten wie an der Herztür. Du kannst durch die Schiebetür zurücklaufen oder an der Herztür direkt ins Kinderzimmer gehen.
+Kuschle einmal mit Ina. Dann kannst du im Wohnzimmer die Scheibe mit dem Schmetterling ganz links nach rechts schieben. Die beiden anderen Scheiben bleiben fest. Stell einen mitgebrachten Baustein vorher ab. Draußen bist du im selben Garten wie an der Herztür. Du kannst durch die Schiebetür zurücklaufen oder an der Herztür direkt ins Kinderzimmer gehen.
 
 ### Die Kuschelhöhle
 
@@ -63,7 +78,7 @@ Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28"
 
 Zwischen den zwei goldenen Kugeln auf der Terrasse kannst du ins Zimmer zurückkehren. Die wache Ina kommt mit. Du kannst weiter mit allen anderen Kuscheltieren spielen.
 
-**Weiter im Garten** steht zur Verfügung, sobald alle drei Blüten offen sind. Nach der ersten Umarmung geht es dort mit der wachen Ina weiter. **Von Anfang an** oder **Neu starten** beginnt eine neue Spielrunde auf dem Bett. Der freigeschaltete Garten bleibt im Startmenü erhalten. Die Plätze von Spielzeug und Bauklötzen gelten für die aktuelle Runde.
+**Weiter im Garten** steht zur Verfügung, sobald alle drei Blüten offen sind. Nach der ersten Umarmung geht es dort mit der wachen Ina weiter. **Von Anfang an** oder **Neu starten** beginnt eine neue Spielrunde auf dem Bett. Der freigeschaltete Garten bleibt im Startmenü erhalten. Bauwerke, Kuscheltiere im Haus und die Sterne der Bildkarten bleiben ebenfalls stehen.
 
 ### Mit Ina durch den verzauberten Garten
 
@@ -167,6 +182,7 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel und Herzbaum-Insel teilen sich eine
 | `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py` und `kueche.py` |
 | `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
 | `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken | `art/insel/build.py` |
+| `assets/bausteine/Bausteine.glb`, `Karte1.png` bis `Karte6.png` | Bausteine, Truhe, Kartentafel und die Bilder der Karten | `art/bausteine/build.py` |
 | `assets/titel/Titel.glb` | Buchstaben des Startbildschirms | `art/titel/build.py` |
 | `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
 | `assets/freunde/Freunde.glb` | Kuscheltiere, Lumies und Gartentiere | `art/freunde/build.py` mit `garten.py` |
@@ -254,6 +270,8 @@ cargo build --release --locked
 ```
 
 Mit `LEONIE_SLIDE_TEST=1` und `LEONIE_PAD_TEST=1` läuft Leonie auf die Rutsche, bleibt stehen, rutscht, läuft wieder hinauf und rutscht noch einmal. Der Test bricht ab, sobald sie dabei den Boden verliert.
+
+Mit `LEONIE_BAU_TEST=1` holt Leonie Teile aus der Truhe, baut das Tor der Bildkarte, läuft hindurch, stampft es um, klettert auf eine Treppe, räumt auf und wählt eine Karte. Der Test prüft dabei Vorschau, Feier und Speichern. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
 
 Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 

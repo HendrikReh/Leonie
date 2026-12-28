@@ -2,6 +2,7 @@
 //! the stars that rush past in the tunnel. Every mote is a function of its number
 //! and the clock of the game, so nothing has to be stored and a pause holds all.
 use crate::{
+    bricks::{CHEST, COUNT, Kind, Landing, Party, SET, TIDY},
     glide::{GOLD, LILAC, Light, MINT, PEARL, ROSE, Shape, Sheet, Shimmer, noise},
     heart::ease,
     lumies::Lumie,
@@ -199,6 +200,9 @@ fn drift(
         Place::Tunnel => tunnel(&mut p, &game),
         Place::Island => island(&mut p, &game),
     }
+    if matches!(place, Place::Room | Place::Home) {
+        building(&mut p, &game);
+    }
     let (handle, t, visible) = &mut *sheet;
     let empty = p.sheet.is_empty();
     visible.set_if_neq(if empty {
@@ -290,6 +294,176 @@ fn room(p: &mut Painter, game: &Journey) {
                 .powi(3);
             p.spot(Shape::Star, m.at, 0.05, m.seed, GOLD, on * m.fade);
         }
+    }
+}
+
+/// Sparks around the parts: where one will stand, where one has just landed and
+/// over a finished picture
+fn building(p: &mut Painter, game: &Journey) {
+    let bricks = &game.bricks;
+    let ticks = p.now * 100.;
+    if let Some((i, spot)) = bricks.carried.zip(bricks.preview) {
+        let kind = SET[i];
+        let (at, half) = (spot.centre(kind), spot.half(kind));
+        let tall = spot.tall(kind);
+        let beat = 0.85 + 0.15 * (p.now * 4.5).sin();
+        p.halo(
+            at + Vec3::Y * tall * 0.5,
+            0.42 + half.x.max(half.y),
+            GOLD,
+            0.30 * beat,
+        );
+        // Glowing edges show where it will stand, also against a bright floor.
+        let (w, d) = (half.x + 0.012, half.y + 0.012);
+        let corner = |x: f32, y: f32, z: f32| at + vec3(x * w, y * tall, z * d);
+        let mut edges = Vec::with_capacity(12);
+        let ridge = kind == Kind::Roof;
+        for s in [-1., 1.] {
+            for y in [0., 1.] {
+                if !(ridge && y == 1.) {
+                    edges.push((corner(-1., y, s), corner(1., y, s)));
+                    edges.push((corner(s, y, -1.), corner(s, y, 1.)));
+                }
+            }
+            for z in [-1., 1.] {
+                // The slopes of a roof meet above its middle.
+                let top = match (ridge, half.x > half.y) {
+                    (false, _) => corner(s, 1., z),
+                    (true, true) => corner(0., 1., z),
+                    (true, false) => corner(s, 1., 0.),
+                };
+                edges.push((corner(s, 0., z), top));
+            }
+        }
+        if ridge {
+            let along = if half.x > half.y {
+                Vec3::Z * d
+            } else {
+                Vec3::X * w
+            };
+            let top = at + Vec3::Y * tall;
+            edges.push((top - along, top + along));
+        }
+        for (a, b) in edges {
+            let half = (b - a) * 0.5;
+            // The light fades towards its ends, so it reaches a little further.
+            p.streak(a + half, half * 1.22, 0.030, GOLD, 0.95 * beat);
+            p.streak(a + half, half * 1.10, 0.011, PEARL, 0.9);
+        }
+        // Little stars run around the foot and rise.
+        for k in 0..10u32 {
+            let h = |n: u32| noise(4100 + k * 7 + n);
+            let u = (p.now * (0.45 + 0.3 * h(0)) + h(1)).fract();
+            let turn = h(2) * TAU + p.now * 0.8;
+            let side = vec2(turn.cos(), turn.sin());
+            let edge = side / (side.abs() / (half + 0.05)).max_element();
+            let point = at + vec3(edge.x, u * (tall + 0.18), edge.y);
+            p.spot(Shape::Star, point, 0.05, turn, PEARL, (u * PI).sin());
+        }
+    }
+    for i in 0..COUNT {
+        let Some((lands, how)) = bricks.landing(i) else {
+            continue;
+        };
+        let age = (ticks - lands as f32) * 0.01;
+        let life = if how == Landing::Set { 0.62 } else { 0.40 };
+        if !(0. ..life).contains(&age) {
+            continue;
+        }
+        let u = age / life;
+        let foot = bricks
+            .rest(i)
+            .map_or(CHEST + Vec3::Y * 0.7, |t| t.translation);
+        let (count, color) = match how {
+            Landing::Set => (12, GOLD),
+            Landing::Home => (4, PEARL),
+            Landing::Fall => (6, vec3(1.0, 0.94, 0.86)),
+        };
+        for k in 0..count {
+            let h = |n: u32| noise(4300 + i as u32 * 97 + k * 7 + n);
+            let turn = (k as f32 + h(0)) / count as f32 * TAU;
+            let away = 0.24 + (0.30 + 0.25 * h(1)) * ease(u, 0., 1.);
+            let at = foot + vec3(turn.cos() * away, 0.04 + 0.45 * u * h(2), turn.sin() * away);
+            if how == Landing::Fall {
+                p.spot(Shape::Aura, at, 0.10 + 0.14 * u, 0., color, 0.20 * (1. - u));
+            } else {
+                let size = (0.05 + 0.05 * h(3)) * (1. - u * u);
+                p.spot(Shape::Star, at, size, turn, color, 1. - u * u);
+            }
+        }
+    }
+    if bricks.tidying > 0 {
+        let full = f32::from(bricks.tidying) / f32::from(TIDY);
+        for k in 0..12 {
+            let turn = k as f32 / 12. * TAU + p.now * 2.;
+            let on = (full * 12. - k as f32).clamp(0., 1.);
+            let at = CHEST + vec3(turn.cos() * 0.62, 1.05, turn.sin() * 0.62);
+            p.spot(Shape::Star, at, 0.09 * on, turn, GOLD, on);
+        }
+    }
+    if let Some(party) = &bricks.party {
+        let u = (ticks - party.tick as f32) / Party::LENGTH as f32;
+        let on = (u * 9.).min(1.) * ((1. - u) * 4.).min(1.);
+        for at in party.parts.iter().filter_map(|&i| bricks.rest(i)) {
+            p.halo(at.translation + Vec3::Y * 0.2, 0.62, GOLD, 0.24 * on);
+        }
+        celebrate(p, party, u);
+    }
+}
+
+/// Stars circle the finished building, confetti rains down on it.
+fn celebrate(p: &mut Painter, party: &Party, u: f32) {
+    if !(0. ..1.).contains(&u) {
+        return;
+    }
+    let colors = [GOLD, ROSE, MINT, LILAC, PEARL];
+    let on = (u * 9.).min(1.) * ((1. - u) * 4.).min(1.);
+    for ring in 0..2 {
+        for k in 0..18 {
+            let turn = k as f32 / 18. * TAU + p.now * (1.5 - 2.6 * ring as f32);
+            let wide = 0.75 + party.tall * 0.22 + 0.25 * ring as f32;
+            let rise = party.tall * (0.15 + 0.85 * ease(u * 2.2 - 0.25 * ring as f32, 0., 1.));
+            let wave = 0.10 * (turn * 3. + p.now * 4.).sin();
+            let at = party.centre + vec3(turn.cos() * wide, rise + wave, turn.sin() * wide);
+            let size = 0.085 + 0.035 * (p.now * 7. + k as f32 * 2.1).sin();
+            p.spot(Shape::Star, at, size, turn, colors[k % 5], on);
+        }
+    }
+    for k in 0..90u32 {
+        let h = |n: u32| noise(4700 + k * 11 + n);
+        let t = u * 4.2 - 0.9 * h(0);
+        if t <= 0. {
+            continue;
+        }
+        // Up like a fountain, then slowly down while it turns
+        let up = 1.1 * (1. - (-3.2 * t).exp()) - 0.42 * t;
+        let away = (0.5 + 1.1 * h(1)) * (1. - (-1.9 * t).exp());
+        let turn = h(2) * TAU;
+        let at = party.centre
+            + vec3(
+                turn.cos() * away + 0.05 * (t * 5. + turn).sin(),
+                party.tall + up + 0.5 * h(3),
+                turn.sin() * away,
+            );
+        if at.y < party.centre.y + 0.02 {
+            continue;
+        }
+        let spin = t * (3. + 4. * h(4)) + turn;
+        let shape = if k % 4 == 0 {
+            Shape::Heart
+        } else {
+            Shape::Petal
+        };
+        let size = 0.045 + 0.03 * h(5);
+        p.sheet.quad(
+            shape,
+            at - p.origin,
+            (p.right * spin.cos() + p.up * spin.sin()) * size,
+            (p.up * spin.cos() - p.right * spin.sin())
+                * size
+                * (0.35 + 0.65 * (spin * 1.3).sin().abs()),
+            colors[(h(6) * 4.99) as usize].extend(on),
+        );
     }
 }
 

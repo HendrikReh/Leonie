@@ -1,4 +1,5 @@
-//! The objects Leonie can rearrange. Their positions belong to this visit to the room.
+//! The plush friends and the wooden cat. The parts to build with live in bricks.rs.
+use crate::bricks::{Bricks, CHEST};
 use crate::movement::{BED, DEN, EDGE, EXIT, LADDER, SLIDE, TENT};
 use bevy::prelude::*;
 
@@ -87,6 +88,8 @@ pub struct Friends {
     selected: Option<Toy>,
     // None means the original place in the tent. Never duplicate a toy when carried.
     pub placed: [Option<Vec3>; Toy::ALL.len()],
+    /// Where a friend fell from when a building came down, and when
+    pub fell: [Option<(Vec3, u64)>; Toy::ALL.len()],
 }
 
 impl Friends {
@@ -95,7 +98,7 @@ impl Friends {
             return false;
         }
         match self.placed[toy as usize] {
-            Some(p) => (feet.y - p.y).abs() < 0.55 && feet.xz().distance(p.xz()) <= 1.24,
+            Some(p) => (feet.y - p.y).abs() < 0.95 && feet.xz().distance(p.xz()) <= 1.24,
             None => feet.xz().distance(TENT.xz()) < 1.78,
         }
     }
@@ -144,8 +147,32 @@ impl Friends {
         self.selected = None;
     }
 
-    pub fn put_down(&mut self, feet: Vec3, yaw: f32, props: &Props) {
+    /// Falls to a new place on the floor.
+    pub fn drop_to(&mut self, toy: usize, to: Vec3, tick: u64) {
+        self.fell[toy] = self.placed[toy].map(|from| (from, tick));
+        self.placed[toy] = Some(to);
+    }
+
+    pub fn put_down(&mut self, feet: Vec3, yaw: f32, cat: Vec2, bricks: &Bricks) {
         let Some(toy) = self.held.take() else { return };
+        self.fell[toy as usize] = None;
+        let apart = |spot: Vec3, placed: &[Option<Vec3>]| {
+            placed.iter().flatten().all(|q| spot.distance(*q) > 0.66)
+        };
+        // A building right in front of her offers the best seat.
+        if !crate::garden::outdoors(feet) {
+            let seat = [0.55, 0.75, 0.95].into_iter().find_map(|r| {
+                let p = feet.xz() + Vec2::new(yaw.sin(), yaw.cos()) * r;
+                bricks
+                    .seat(p, feet.y)
+                    .filter(|s| apart(*s, &self.placed) && s.distance(feet) > 0.3)
+            });
+            if let Some(spot) = seat {
+                self.placed[toy as usize] = Some(spot);
+                self.selected = Some(toy);
+                return;
+            }
+        }
         let on_bed = feet.y >= BED - 0.1 && crate::movement::over_mattress(feet);
         let in_den = !crate::garden::outdoors(feet)
             && feet.y < 0.25
@@ -162,6 +189,7 @@ impl Friends {
                     Vec3::new(x, if on_bed { BED } else { 0.07 }, z)
                 })
                 .filter(|p| self.placed.iter().flatten().all(|q| q.distance(*p) > 0.65))
+                .filter(|p| bricks.leaves(*p))
                 .min_by(|a, b| {
                     let score = |p: &Vec3| {
                         p.xz().distance_squared(ideal)
@@ -206,21 +234,13 @@ impl Friends {
                     };
                     height
                 } else {
-                    if feet.y > 0.35
-                        || !open_floor(p)
-                        || props.positions.iter().any(|q| p.distance(*q) < 0.63)
-                    {
+                    if feet.y > 0.95 || !open_floor(p) || p.distance(cat) < 0.63 {
                         continue;
                     }
                     0.05
                 };
                 let spot = Vec3::new(p.x, y, p.y);
-                if self
-                    .placed
-                    .iter()
-                    .flatten()
-                    .all(|q| spot.distance(*q) > 0.66)
-                {
+                if apart(spot, &self.placed) && bricks.leaves(spot) {
                     place = Some(spot);
                     break;
                 }
@@ -235,17 +255,10 @@ impl Friends {
     }
 }
 
-pub const CAT: usize = 0;
-pub const HOMES: [Vec2; 5] = [
-    Vec2::new(-1.10, -1.51),
-    Vec2::new(3.94, 2.67),
-    Vec2::new(4.5, 2.95),
-    Vec2::new(4.15, 2.22),
-    Vec2::new(-3.95, 2.5),
-];
+pub const CAT_HOME: Vec2 = Vec2::new(-1.10, -1.51);
 
-// Soft props never block a route. Reserve space around the slide, tent and ladder.
-fn open_floor(p: Vec2) -> bool {
+// Nothing here blocks a route. Reserve space around the slide, tent, ladder and chest.
+pub fn open_floor(p: Vec2) -> bool {
     if crate::home::apartment(p) {
         return crate::home::drop_height(p, 0.).is_some_and(|y| y < 0.1);
     }
@@ -256,150 +269,55 @@ fn open_floor(p: Vec2) -> bool {
         && !((p.x - LADDER).abs() < 0.76 && p.y < -0.5)
         && p.distance(TENT.xz()) >= 2.10
         && p.distance(EXIT.xz()) >= 1.05
+        && p.distance(CHEST.xz()) >= 1.8
 }
 
-pub struct Props {
-    pub positions: [Vec2; HOMES.len()],
-    pub previous: [Vec2; HOMES.len()],
-    pub carried: Option<usize>,
-    pub levels: [u8; HOMES.len()],
-    pub last_push: [Option<(u64, Vec2)>; HOMES.len()],
+/// The wooden cat rolls away when Leonie walks against it.
+pub struct WoodCat {
+    pub position: Vec2,
+    pub previous: Vec2,
+    pub last_push: Option<(u64, Vec2)>,
 }
 
-impl Default for Props {
+impl Default for WoodCat {
     fn default() -> Self {
         Self {
-            positions: HOMES,
-            previous: HOMES,
-            carried: None,
-            levels: default(),
-            last_push: [None; HOMES.len()],
+            position: CAT_HOME,
+            previous: CAT_HOME,
+            last_push: None,
         }
     }
 }
 
-impl Props {
-    pub fn top(&self, feet: Vec3) -> Option<usize> {
-        if feet.y > 0.22 {
-            return None;
-        }
-        (1..HOMES.len())
-            .filter(|&i| Some(i) != self.carried && feet.xz().distance(self.positions[i]) < 1.1)
-            .min_by(|&a, &b| {
-                let d = |i: usize| feet.xz().distance_squared(self.positions[i]);
-                d(a).total_cmp(&d(b))
-                    .then(self.levels[b].cmp(&self.levels[a]))
-            })
-    }
-    pub fn lift(&mut self, i: usize) {
-        self.carried = Some(i);
-        self.last_push[i] = None;
-    }
-    pub fn stack(&mut self, base: usize) {
-        if let Some(i) = self.carried.take() {
-            self.levels[i] = self.levels[base] + 1;
-            self.positions[i] = self.positions[base];
-            self.previous[i] = self.positions[i];
-        }
-    }
-    pub fn lower(&mut self, feet: Vec3, yaw: f32, toys: &Friends) {
-        let Some(i) = self.carried else { return };
-        if feet.y > 0.22 {
-            return;
-        }
-        for r in [0.72, 1.08, 1.45] {
-            for turn in [0, 1, -1, 2, -2, 3, -3, 4] {
-                let a = yaw + turn as f32 * std::f32::consts::FRAC_PI_4;
-                let p = feet.xz() + Vec2::new(a.sin(), a.cos()) * r;
-                if open_floor(p)
-                    && self
-                        .positions
-                        .iter()
-                        .enumerate()
-                        .all(|(j, q)| i == j || p.distance(*q) > 0.5)
-                    && toys
-                        .placed
-                        .iter()
-                        .flatten()
-                        .all(|q| q.y > 0.5 || q.xz().distance(p) > 0.6)
-                {
-                    self.positions[i] = p;
-                    self.previous[i] = p;
-                    self.levels[i] = 0;
-                    self.carried = None;
-                    return;
-                }
-            }
-        }
-    }
-
-    pub fn push(&mut self, from: Vec3, to: Vec3, tick: u64, toys: &Friends) {
+impl WoodCat {
+    pub fn push(&mut self, from: Vec3, to: Vec3, tick: u64, toys: &Friends, bricks: &Bricks) {
         let movement = to.xz() - from.xz();
         if to.y > 0.22 || movement.length_squared() < 1e-8 {
             return;
         }
-        for i in 0..HOMES.len() {
-            if self.carried == Some(i) || self.levels[i] > 0 {
-                continue;
-            }
-            let p = self.positions[i];
-            let delta = p - from.xz();
-            let radius = if i == CAT { 0.58 } else { 0.48 };
-            if delta.length() > radius || delta.dot(movement) <= 0. {
-                continue;
-            }
-            let normal = delta.normalize_or_zero();
-            let shift = normal * movement.dot(normal);
-            // Slide along boundaries. Leave the player free to walk around a cornered object.
-            for step in [shift, Vec2::new(shift.x, 0.), Vec2::new(0., shift.y)] {
-                if step.length_squared() > 1e-8 && self.shift_group(i, step, tick, toys) {
-                    break;
-                }
-            }
+        let delta = self.position - from.xz();
+        if delta.length() > 0.58 || delta.dot(movement) <= 0. {
+            return;
         }
-    }
-
-    // Work out the complete chain before moving anything. A blocked end leaves
-    // the whole group where it was, so a row of blocks cannot collapse together.
-    fn shift_group(&mut self, first: usize, step: Vec2, tick: u64, toys: &Friends) -> bool {
-        let mut moving = [false; HOMES.len()];
-        moving[first] = true;
-        loop {
-            let mut grew = false;
-            for (i, p) in self.positions.iter().enumerate() {
-                if !moving[i] {
-                    continue;
-                }
-                let next = *p + step;
-                if !open_floor(next)
-                    || self.last_push[i].is_some_and(|(t, _)| t == tick)
-                    || toys
-                        .placed
-                        .iter()
-                        .flatten()
-                        .any(|q| q.y < 0.5 && q.xz().distance(next) < 0.60)
-                {
-                    return false;
-                }
-                for (j, q) in self.positions.iter().enumerate() {
-                    if !moving[j] && self.carried != Some(j) && (p == q || next.distance(*q) < 0.46)
-                    {
-                        moving[j] = true;
-                        grew = true;
-                    }
-                }
-            }
-            if !grew {
+        let normal = delta.normalize_or_zero();
+        let shift = normal * movement.dot(normal);
+        // Slide along boundaries. Leave the player free to walk around a cornered cat.
+        for step in [shift, Vec2::new(shift.x, 0.), Vec2::new(0., shift.y)] {
+            let next = self.position + step;
+            if step.length_squared() > 1e-8
+                && open_floor(next)
+                && !bricks.blocks(next, 0.3)
+                && toys
+                    .placed
+                    .iter()
+                    .flatten()
+                    .all(|q| q.y >= 0.5 || q.xz().distance(next) >= 0.60)
+            {
+                self.position = next;
+                self.last_push = Some((tick, step.normalize()));
                 break;
             }
         }
-        for (i, move_it) in moving.into_iter().enumerate() {
-            if move_it {
-                self.positions[i] += step;
-                self.last_push[i] = Some((tick, step.normalize()));
-            }
-        }
-        true
     }
 }
 
@@ -412,7 +330,7 @@ mod tests {
             let mut f = Friends::default();
             for id in Toy::ALL {
                 f.pickup(id);
-                f.put_down(feet, 0., &Props::default());
+                f.put_down(feet, 0., CAT_HOME, &default());
             }
             for id in Toy::ALL {
                 let p = f.placed[id as usize].unwrap();
@@ -430,63 +348,38 @@ mod tests {
         }
     }
     #[test]
-    fn tower_keeps_its_order_when_pushed_and_can_be_taken_apart() {
-        let mut p = Props::default();
-        let toys = Friends::default();
-        for i in 2..=4 {
-            p.lift(i);
-            p.stack(i - 1);
-        }
-        let start = Vec3::new(HOMES[1].x, 0., HOMES[1].y - 0.4);
-        p.push(start, start + Vec3::Z * 0.05, 1, &toys);
-        assert!(p.positions[1].y > HOMES[1].y);
-        assert!(p.positions[1..].iter().all(|q| *q == p.positions[1]));
-        for i in (2..=4).rev() {
-            assert_eq!(p.top(start), Some(i));
-            p.lift(i);
-            p.lower(start, 0., &toys);
-            assert!(p.carried.is_none());
-            assert_eq!(p.levels[i], 0);
-        }
-    }
-    #[test]
-    fn cat_and_blocks_respond_to_contact_only_and_stay_accessible() {
+    fn the_cat_responds_to_contact_only_and_stays_accessible() {
         let friends = Friends::default();
-        for (i, home) in HOMES.iter().copied().enumerate() {
-            let mut props = Props::default();
-            let start = Vec3::new(home.x, 0., home.y - 0.4);
-            props.push(start, start - Vec3::Z * 0.05, 0, &friends);
-            props.push(
-                start + Vec3::Y,
-                start + Vec3::Y + Vec3::Z * 0.05,
-                1,
+        let bricks = Bricks::default();
+        let mut cat = WoodCat::default();
+        let start = Vec3::new(CAT_HOME.x, 0., CAT_HOME.y - 0.4);
+        cat.push(start, start - Vec3::Z * 0.05, 0, &friends, &bricks);
+        let above = start + Vec3::Y;
+        cat.push(above, above + Vec3::Z * 0.05, 1, &friends, &bricks);
+        assert_eq!(cat.position, CAT_HOME);
+        cat.push(start, start + Vec3::Z * 0.05, 2, &friends, &bricks);
+        assert!(cat.position.y > CAT_HOME.y);
+        for tick in 3..180 {
+            let p = cat.position;
+            let from = Vec3::new(p.x - 0.1, 0., p.y + 0.38);
+            cat.push(
+                from,
+                from - Vec3::new(-0.02, 0., 0.05),
+                tick,
                 &friends,
+                &bricks,
             );
-            assert_eq!(props.positions[i], home);
-            props.push(start, start + Vec3::Z * 0.05, 2, &friends);
-            assert!(props.positions[i].y > home.y);
-            for tick in 3..180 {
-                let p = props.positions[i];
-                let from = Vec3::new(p.x, 0., p.y + 0.38);
-                props.push(from, from - Vec3::Z * 0.05, tick, &friends);
-                assert!(open_floor(props.positions[i]));
-                assert!(
-                    props
-                        .positions
-                        .iter()
-                        .enumerate()
-                        .all(|(j, q)| i == j || props.positions[i].distance(*q) >= 0.46)
-                );
-            }
+            assert!(open_floor(cat.position));
+            assert!(!bricks.blocks(cat.position, 0.3));
         }
     }
     #[test]
     fn placement_is_reversible_and_never_stacks_two_friends() {
         let mut f = Friends::default();
-        let props = Props::default();
+        let bricks = Bricks::default();
         for id in [Toy::Doll, Toy::Bear] {
             f.pickup(id);
-            f.put_down(Vec3::Z, 0., &props);
+            f.put_down(Vec3::Z, 0., CAT_HOME, &bricks);
         }
         assert!(f.next_choice(Vec3::Z, 1).is_some());
         let p = f.placed[Toy::Doll as usize].unwrap();
@@ -495,7 +388,7 @@ mod tests {
         f.cycle(Vec3::Z, -1);
         assert_eq!(f.choice(Vec3::Z), Some(Toy::Doll));
         f.pickup(Toy::Doll);
-        f.put_down(TENT, 0., &props);
+        f.put_down(TENT, 0., CAT_HOME, &bricks);
         assert_eq!(f.choice(Vec3::Z), Some(Toy::Bear));
         assert_eq!(f.next_choice(Vec3::Z, 1), None);
     }

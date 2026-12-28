@@ -807,19 +807,6 @@ def sides():
             )
 
 
-def movable():
-    for i, (x, z) in enumerate([(3.94, 2.67), (4.5, 2.95), (4.15, 2.22), (-3.95, 2.5)]):
-        p = V((x, 0.24, z))
-        group("Klotz." + str(i + 1), "filz", p)
-        box(p, (0.39, 0.39, 0.39), ([blush, gold, sea, pink][i], "wood"), 0.045)
-        box(p + V((0, 0, 0.194)), (0.303, 0.303, 0.009), cream, 0.004)
-        if i % 2:
-            heart(x, 0.24, z + 0.212, 0.182, rose)
-        else:
-            star(x, 0.24, z + 0.211, 0.113, navy)
-        oval(p + V((0, 0.197, 0)), (0.168, 0.011, 0.168), milk)
-
-
 def swatches():
     # Tileable weave and long oak fibres, packed in the GLB and the .blend.
     import numpy as np
@@ -996,5 +983,4 @@ def export():
 shell_room()
 loft()
 sides()
-movable()
 export()

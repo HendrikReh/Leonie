@@ -1,5 +1,6 @@
 use crate::{
     Journey, Menu, Profiles,
+    bricks::{BLAST, Choice, STOMP, cards::CARDS, show::Pictures as Cards},
     controls::{Click, Page},
     movement::{Goal, Interaction},
     play::Toy,
@@ -194,6 +195,10 @@ struct Layout {
     controls: &'static [(ButtonPic, &'static str)],
     keyboard: &'static str,
     rows: Vec<String>,
+    /// The picture card in the corner and whether it has its star
+    card: Option<(usize, bool)>,
+    /// A picture has just been finished.
+    done: Option<&'static str>,
 }
 
 const INK: Color = Color::srgb(0.16, 0.10, 0.30);
@@ -239,6 +244,32 @@ fn panel() -> Node {
     }
 }
 
+/// What Leonie can do with the parts and the chest right now
+fn building(game: &Journey) -> Option<String> {
+    let bricks = &game.bricks;
+    Some(match game.interaction() {
+        Some(Interaction::Set) if bricks.on_top() => Line::Stack.text().into(),
+        Some(Interaction::Set) => "Hinstellen".into(),
+        Some(Interaction::Stow) => "Zurück in die Truhe".into(),
+        Some(Interaction::Lift(_)) => "Baustein nehmen".into(),
+        Some(Interaction::Chest) => match bricks.choice {
+            Choice::Part(kind) => {
+                format!("{} nehmen (noch {})", kind.label(), bricks.left(kind))
+            }
+            Choice::Card(k) if bricks.card == Some(k) => "Bildkarte weglegen".into(),
+            Choice::Card(k) => format!("Bildkarte „{}“ nachbauen", CARDS[k].name),
+        },
+        _ => return None,
+    })
+}
+/// Whether a stomp or a big wave would knock something down here
+fn near_tower(game: &Journey) -> bool {
+    !game.outside()
+        && game
+            .bricks
+            .tower(game.feet, if game.grounded { BLAST } else { STOMP })
+}
+
 fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> {
     let mut buttons = if game.crawling() {
         vec![]
@@ -248,11 +279,14 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
     if game.scene().is_some() || game.passage.start.is_some() {
         return vec![(Click::Pause, "Pause")];
     }
-    if game.enchanted() && !game.grounded {
+    if game.can_stomp() && (game.enchanted() || near_tower(game)) {
         buttons.push((Click::Slam, "Stampfen"));
     }
     let choice = game.interaction();
-    if can_cycle {
+    if game.bricks.carried.is_some() {
+        buttons.push((Click::Previous, "< Drehen"));
+        buttons.push((Click::Next, "Drehen >"));
+    } else if can_cycle || choice == Some(Interaction::Chest) {
         buttons.push((Click::Previous, "<"));
         buttons.push((Click::Next, ">"));
     }
@@ -261,8 +295,10 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
             Click::Action,
             match action {
                 Interaction::Door(d) => d.label(game.home.open(d)),
-                Interaction::Block(_) => "Klotz nehmen",
-                Interaction::Stack(_) => "Stapeln",
+                Interaction::Chest if game.bricks.next().is_none() => "Bildkarte",
+                Interaction::Chest | Interaction::Lift(_) => "Nehmen",
+                Interaction::Stow => "In die Truhe",
+                Interaction::Set => "Hinstellen",
                 Interaction::Pickup(_) => "Hochheben",
                 Interaction::Hug => "Kuscheln",
                 Interaction::Leave => "Garten",
@@ -288,10 +324,14 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
             },
         ));
     }
-    if game.props.carried.is_some() {
-        buttons.push((Click::Place, "Absetzen"));
+    if choice == Some(Interaction::Stow) && game.bricks.preview.is_some() {
+        buttons.push((Click::Place, "Hinstellen"));
     }
-    if game.awake() && game.friends.held.is_none() && game.props.carried.is_none() {
+    if choice == Some(Interaction::Chest) {
+        if game.bricks.any() {
+            buttons.push((Click::Place, "Aufräumen: halten"));
+        }
+    } else if game.awake() && game.friends.held.is_none() && game.bricks.carried.is_none() {
         buttons.push((Click::Place, "Zaubern"));
     }
     buttons.push((Click::Pause, "Pause"));
@@ -316,6 +356,46 @@ fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, 
                 children![face.label(text, 18., CREAM)],
             ));
         }
+    });
+}
+
+/// The chosen picture stays in the corner while Leonie builds.
+fn picture_card(
+    ui: &mut ChildSpawnerCommands,
+    face: &Typeface,
+    cards: &Cards,
+    k: usize,
+    star: bool,
+) {
+    ui.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(84),
+            right: px(22),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(6),
+            padding: UiRect::new(px(9), px(9), px(9), px(8)),
+            border_radius: BorderRadius::all(px(20)),
+            ..panel()
+        },
+        BackgroundColor(if star {
+            Color::srgb(1., 0.84, 0.42)
+        } else {
+            CREAM
+        }),
+        BoxShadow::new(INK.with_alpha(0.28), px(0), px(5), px(0), px(14)),
+    ))
+    .with_children(|card| {
+        card.spawn((
+            ImageNode::new(cards.0[k].clone()),
+            Node {
+                width: px(172),
+                height: px(172),
+                border_radius: BorderRadius::all(px(13)),
+                ..default()
+            },
+        ));
+        card.spawn(face.label(CARDS[k].name, 19., INK));
     });
 }
 
@@ -433,7 +513,7 @@ fn display(
     game: Res<Journey>,
     menu: Res<Menu>,
     profiles: Res<Profiles>,
-    (face, pictures): (Res<Typeface>, Res<Pictures>),
+    (face, pictures, cards): (Res<Typeface>, Res<Pictures>, Res<Cards>),
 ) {
     let device = menu.device(&profiles);
     let pad = device == Device::Controller;
@@ -494,6 +574,10 @@ fn display(
         } else if let Some(act) = game.interaction() {
             let verb = match act {
                 Interaction::Hug => "Kuscheln",
+                Interaction::Chest
+                | Interaction::Stow
+                | Interaction::Set
+                | Interaction::Lift(_) => &building(&game).unwrap_or_default(),
                 Interaction::Door(crate::home::Door::Bedroom)
                     if game.home.open(crate::home::Door::Bedroom) && !game.in_home() =>
                 {
@@ -523,8 +607,8 @@ fn display(
                 _ if mouse => "Zieh die Maus hoch oder runter.".into(),
                 _ => "Mit W und S klettern".into(),
             }
-        } else if game.props.carried.is_some() && crate::home::Door::Glass.near(game.feet.xz()) {
-            "Setz den Klotz ab, bevor du in den Garten gehst.".into()
+        } else if game.bricks.carried.is_some() && crate::home::Door::Glass.near(game.feet.xz()) {
+            "Stell den Baustein ab, bevor du in den Garten gehst.".into()
         } else if game.guide.is_none() && crate::home::Door::Glass.near(game.feet.xz()) {
             "Kuschle zuerst mit Ina, dann geht’s in den Garten.".into()
         } else if game.bounce.level > 0 {
@@ -583,8 +667,32 @@ fn display(
         )
     } else if game.passage.start.is_some() {
         (&[(OptionsButton, "Pause")], "Esc   Pause")
-    } else if game.props.carried.is_some() {
-        (&[(Square, "Absetzen")], "F   Absetzen")
+    } else if game.bricks.carried.is_some() {
+        if game.at_chest() {
+            (
+                &[(L1, ""), (R1, "Drehen"), (Square, "Hinstellen")],
+                "Q / R   Drehen     F   Hinstellen",
+            )
+        } else {
+            (
+                &[(L1, ""), (R1, "Drehen"), (Cross, "Springen")],
+                "Q / R   Drehen     Leertaste   Springen",
+            )
+        }
+    } else if game.interaction() == Some(Interaction::Chest) {
+        if game.bricks.any() {
+            (
+                &[(L1, ""), (R1, "Aussuchen"), (Square, "Halten: Aufräumen")],
+                "Q / R   Aussuchen     F halten   Aufräumen",
+            )
+        } else {
+            (&[(L1, ""), (R1, "Aussuchen")], "Q / R   Aussuchen")
+        }
+    } else if near_tower(&game) && game.can_stomp() {
+        (
+            &[(Circle, "Stampfen und umwerfen")],
+            "C   Stampfen und umwerfen",
+        )
     } else if game.crawling() && game.friends.held.is_some() {
         (
             &[(Square, "Hinsetzen"), (Stick, "Krabbeln")],
@@ -695,6 +803,17 @@ fn display(
         title: title.into(),
         hint,
         rows: menu.entries(&profiles),
+        card: game
+            .bricks
+            .card
+            .filter(|_| play && !game.outside() && game.scene().is_none())
+            .map(|k| (k, game.bricks.stars & 1 << k != 0)),
+        done: game
+            .bricks
+            .party
+            .as_ref()
+            .filter(|_| play && !game.outside())
+            .map(|p| CARDS[p.card].done),
     };
     if cache.as_ref() == Some(&layout) {
         return;
@@ -780,6 +899,22 @@ fn display(
                     CREAM
                 )],
             ));
+            if let Some((k, star)) = layout.card {
+                picture_card(ui, &face, &cards, k, star);
+            }
+            if let Some(done) = layout.done {
+                ui.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: px(92),
+                        padding: UiRect::axes(px(34), px(17)),
+                        border_radius: BorderRadius::MAX,
+                        ..panel()
+                    },
+                    BackgroundColor(ROSE),
+                    children![face.label(done, 34., CREAM)],
+                ));
+            }
             if mouse {
                 mouse_bar(ui, &face, &layout.mouse_actions);
             }

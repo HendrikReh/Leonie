@@ -2,7 +2,7 @@ use crate::{
     Journey, Menu, Profiles,
     controls::Page,
     movement::{Goal, Interaction, MAX_BOUNCE},
-    play::{CAT, Toy},
+    play::Toy,
 };
 use bevy::prelude::*;
 
@@ -199,12 +199,15 @@ impl Line {
                 I::Inspect => Some(Self::Touch),
                 I::BackGarden => Some(Self::BackGarden),
                 I::Investigate => Some(Self::Peek),
-                I::Block(_) => Some(Self::TakeBlock),
-                I::Stack(_) => Some(Self::Stack),
+                I::Lift(_) => Some(Self::TakeBlock),
+                I::Set if game.bricks.on_top() => Some(Self::Stack),
+                I::Chest if game.bricks.next().is_some() => Some(Self::TakeBlock),
+                // Only written on the screen by crate::ui
+                I::Chest | I::Stow | I::Set => None,
             };
         }
-        if game.props.carried.is_some() {
-            return Some(Self::Build);
+        if game.bricks.carried.is_some() {
+            return (game.grounded && !game.outside()).then_some(Self::Build);
         }
         if let Some(ride) = game.riding() {
             return Some(if ride == I::Slide {
@@ -220,7 +223,7 @@ impl Line {
             Self::Bounce
         } else if game.bounce.level > 0 {
             Self::Higher
-        } else if game.feet.y < 0.25 && game.feet.xz().distance(game.props.positions[CAT]) < 1.38 {
+        } else if game.feet.y < 0.25 && game.feet.xz().distance(game.cat.position) < 1.38 {
             Self::Cat
         } else if game.awake() {
             return None;

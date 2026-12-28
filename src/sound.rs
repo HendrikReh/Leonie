@@ -3,6 +3,7 @@
 //! while somebody speaks, everything here steps back.
 use crate::{
     Journey, Menu, Profiles,
+    bricks::{COUNT, Choice, Landing},
     controls::{OPTION_MUSIC, Page},
     enchantment::{self, Wonder},
     garden,
@@ -41,6 +42,7 @@ clips! {
     StepTile 1 2 3 4; StepStone 1 2 3 4; StepSoft 1 2 3; Rung 1 2 3 4;
     Jump 1 2 3; AirJump; Land 1 2 3; Bounce; Cap; Slide;
     BlockUp 1 2; BlockDown 1 2; Stack; Push 1 2 3 4;
+    Clack 1 2 3 4; Turn 1 2; ChestOpen; ChestClose; Card; Built;
     ToyUp 1 2 3; ToyDown 1 2; Hug;
     DoorOpen; DoorClose; GlassDoor;
     Star; Bud; Wave 1 2; BigWave; Charge; Slam;
@@ -206,6 +208,11 @@ struct Seen {
     level: u8,
     slid: bool,
     carried: Option<usize>,
+    turn: u8,
+    choice: Choice,
+    card: Option<usize>,
+    chest: bool,
+    party: Option<u64>,
     push: Option<u64>,
     held: Option<Toy>,
     awake: bool,
@@ -238,8 +245,13 @@ impl Seen {
             air_used: game.heart.air_used,
             level: game.bounce.level,
             slid: game.slide_progress().is_some_and(|s| s > 0.25),
-            carried: game.props.carried,
-            push: game.props.last_push.iter().flatten().map(|p| p.0).max(),
+            carried: game.bricks.carried,
+            turn: game.bricks.turn,
+            choice: game.bricks.choice,
+            card: game.bricks.card,
+            chest: game.bricks.lid > 0.,
+            party: game.bricks.party.as_ref().map(|p| p.tick),
+            push: game.cat.last_push.map(|p| p.0),
             held: game.friends.held,
             awake: game.awake(),
             hug: game.goal == Goal::Hug,
@@ -364,15 +376,51 @@ impl Ear {
         }
     }
 
-    fn things(&mut self, game: &Journey, was: &Seen, now: &Seen) {
-        match (was.carried, now.carried) {
-            (None, Some(_)) => self.play(Cue::new(Clip::BlockUp)),
-            (Some(i), None) => self.play(match game.props.levels[i] {
-                0 => Cue::new(Clip::BlockDown),
-                n => Cue::new(Clip::Stack).tone(scale(n as usize - 1)),
-            }),
-            _ => {}
+    fn building(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        let bricks = &game.bricks;
+        if now.carried.is_some() && was.carried.is_none() {
+            self.play(Cue::new(Clip::BlockUp));
+        } else if now.carried.is_some() && now.turn != was.turn {
+            self.play(Cue::new(Clip::Turn));
+        } else if now.carried.is_none() && now.choice != was.choice && now.chest {
+            self.play(Cue::new(Clip::Turn).tone(5));
         }
+        let mut loud = 0;
+        for i in 0..COUNT {
+            let Some((tick, landing)) = bricks.landing(i) else {
+                continue;
+            };
+            if tick != now.tick || loud == 3 {
+                continue;
+            }
+            loud += 1;
+            let tone = scale(i % 8);
+            self.play(match (landing, bricks.storey(i)) {
+                (Landing::Set, 0) => Cue::new(Clip::BlockDown),
+                (Landing::Set, n) => Cue::new(Clip::Stack).tone(scale(n - 1)),
+                (Landing::Fall, _) => Cue::new(Clip::Clack).tone(tone - 7),
+                (Landing::Home, _) => Cue::new(Clip::BlockDown).tone(tone).gain(0.7),
+            });
+        }
+        if now.chest != was.chest {
+            self.play(Cue::new(if now.chest {
+                Clip::ChestOpen
+            } else {
+                Clip::ChestClose
+            }));
+        }
+        if now.party.is_some() && now.party != was.party {
+            self.later(game, 34, Cue::new(Clip::Built));
+            if now.awake {
+                self.later(game, 130, Cue::new(Clip::InaHappy));
+            }
+        } else if now.card != was.card && now.party == was.party {
+            self.play(Cue::new(Clip::Card));
+        }
+    }
+
+    fn things(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        self.building(game, was, now);
         if now.push != was.push && now.push.is_some() && now.tick >= self.pushed + 19 {
             self.pushed = now.tick;
             self.play(Cue::new(Clip::Push));
@@ -1017,7 +1065,7 @@ mod tests {
     fn a_paused_clock_neither_repeats_nor_loses_a_sound() {
         let mut game = Journey::default();
         let mut ear = attentive(&game);
-        game.props.lift(2);
+        game.bricks.take(2);
         assert_eq!(pass(&mut ear, &mut game), [Clip::BlockUp]);
         for _ in 0..50 {
             ear.listen(&game, true);
@@ -1066,18 +1114,29 @@ mod tests {
         let mut game = Journey::default();
         let mut ear = attentive(&game);
         let mut last = 0.;
-        for (block, base) in [(2, 1), (3, 2), (4, 3)] {
-            game.props.lift(block);
+        // The first cube goes to the floor, three more on top of it.
+        for storey in 0..4 {
+            game.feet = vec3(1.4, 0.01, 1.);
+            game.bricks.fetch();
             assert_eq!(pass(&mut ear, &mut game), [Clip::BlockUp]);
-            game.props.stack(base);
-            game.tick += 1;
-            ear.listen(&game, true);
-            let cue = ear.heard.pop().unwrap();
-            assert_eq!(cue.clip, Clip::Stack);
-            assert!(cue.speed > last);
-            last = cue.speed;
+            game.build(false);
+            assert_eq!(game.bricks.on_top(), storey > 0);
+            assert!(game.bricks.set(default(), game.tick));
+            let cue = (0..30)
+                .find_map(|_| {
+                    game.tick += 1;
+                    ear.listen(&game, true);
+                    ear.heard.pop()
+                })
+                .unwrap();
+            if storey == 0 {
+                assert_eq!(cue.clip, Clip::BlockDown);
+            } else {
+                assert_eq!(cue.clip, Clip::Stack);
+                assert!(cue.speed > last);
+                last = cue.speed;
+            }
         }
-        assert_eq!(game.props.levels[4], 3);
     }
 
     #[test]

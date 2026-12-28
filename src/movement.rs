@@ -1,4 +1,5 @@
-use crate::play::{Friends, Props, Toy};
+use crate::bricks::Bricks;
+use crate::play::{Friends, Toy, WoodCat};
 use crate::{Actions, Menu, Profiles, controls::Page, jump::Jumps, settings::Aids};
 use crate::{
     enchantment::{CHARGE, DOOR, Magic, Wonder},
@@ -14,7 +15,7 @@ pub const BED: f32 = 1.85;
 pub const EDGE: f32 = -1.8;
 pub const TENT: Vec3 = Vec3::new(4.05, 0., -1.95);
 pub const EXIT: Vec3 = Vec3::new(0.35, 0., -4.3);
-const SPAWN: Vec3 = Vec3::new(-3.85, BED + 0.02, -2.8);
+pub const SPAWN: Vec3 = Vec3::new(-3.85, BED + 0.02, -2.8);
 const CENTER: Vec3 = Vec3::new(0., 0.625, 0.);
 const RADIUS: f32 = 0.26;
 const LAUNCH: f32 = 5.5;
@@ -116,8 +117,14 @@ pub enum Interaction {
     Down,
     Slide,
     Pickup(Toy),
-    Block(usize),
-    Stack(usize),
+    /// Take something from the chest
+    Chest,
+    /// Put the part back into the chest
+    Stow,
+    /// Pick up a part of a building
+    Lift(usize),
+    /// Set the part where the light shows it
+    Set,
     Hug,
     Leave,
     Return,
@@ -158,7 +165,8 @@ pub struct Journey {
     pub grounded: bool,
     pub goal: Goal,
     pub friends: Friends,
-    pub props: Props,
+    pub cat: WoodCat,
+    pub bricks: Bricks,
     pub garden: garden::Garden,
     pub home: crate::home::Home,
     pub magic: Magic,
@@ -190,7 +198,8 @@ impl Default for Journey {
             grounded: true,
             goal: Goal::Find,
             friends: default(),
-            props: default(),
+            cat: default(),
+            bricks: default(),
             garden: default(),
             home: default(),
             magic: default(),
@@ -271,8 +280,12 @@ impl Journey {
         if let Some(d) = self.home_door() {
             return Some(Interaction::Door(d));
         }
-        if self.props.carried.is_some() {
-            return self.props.top(self.feet).map(Interaction::Stack);
+        if self.bricks.carried.is_some() {
+            return if self.at_chest() {
+                Some(Interaction::Stow)
+            } else {
+                self.bricks.preview.map(|_| Interaction::Set)
+            };
         }
         if self.outside() {
             if self.feet.xz().distance(garden::GATE.xz()) < 1.22 {
@@ -305,7 +318,13 @@ impl Journey {
         }
         self.traversal()
             .or_else(|| self.friends.held.map(|_| Interaction::Hug))
-            .or_else(|| self.props.top(self.feet).map(Interaction::Block))
+            .or_else(|| self.at_chest().then_some(Interaction::Chest))
+            .or_else(|| {
+                (!self.outside())
+                    .then(|| self.bricks.within_reach(&self.around()))
+                    .flatten()
+                    .map(Interaction::Lift)
+            })
             .or_else(|| {
                 (self.awake() && self.feet.distance(self.heart.companion) < 1.9)
                     .then_some(Interaction::Hug)
@@ -350,7 +369,9 @@ impl Journey {
         self.goal = self.free_goal();
     }
     fn place_toy(&mut self) {
-        self.friends.put_down(self.feet, self.yaw, &self.props);
+        self.friends
+            .put_down(self.feet, self.yaw, self.cat.position, &self.bricks);
+        self.bricks.dirty = true;
         self.goal = self.free_goal();
     }
     fn cross_door(&mut self, outside: bool) {
@@ -379,10 +400,15 @@ impl Journey {
         self.jumps.clear();
         self.bounce = default();
         match action {
-            Interaction::Block(i) => self.props.lift(i),
-            Interaction::Stack(i) => self.props.stack(i),
+            Interaction::Chest => self.bricks.fetch(),
+            Interaction::Lift(i) => self.bricks.take(i),
+            Interaction::Stow => self.bricks.stow(self.brick_in_hands(), self.tick),
+            Interaction::Set => {
+                self.bricks.set(self.brick_in_hands(), self.tick);
+            }
             Interaction::Pickup(toy) => {
                 self.friends.pickup(toy);
+                self.bricks.dirty = true;
                 self.goal = self.free_goal();
                 self.yaw = 0.;
             }
@@ -687,6 +713,7 @@ impl Journey {
                 if self.nearby(garden::CARROT, 1.85) {
                     self.discover(Wonder::Roots);
                 }
+                self.knock_down(crate::bricks::STOMP);
             }
             self.magic.spring = None;
             self.velocity.y = 0.;
@@ -712,11 +739,20 @@ impl Journey {
     }
 }
 
-fn companion(mut game: ResMut<Journey>, menu: Res<Menu>, mut profiles: ResMut<Profiles>) {
+fn companion(
+    mut game: ResMut<Journey>,
+    menu: Res<Menu>,
+    input: Res<Actions>,
+    mut profiles: ResMut<Profiles>,
+) {
     if menu.page != Page::Playing {
         return;
     }
     game.follow();
+    game.build(input.charge);
+    if std::mem::take(&mut game.bricks.dirty) {
+        profiles.remember_bricks(&game);
+    }
     if game.awake() {
         profiles.remember_garden(game.magic.hearts, game.lumies.saved, &game.passage);
     } else if game.garden.complete(game.tick) {
@@ -744,7 +780,7 @@ fn simulate(
     let place = std::mem::take(&mut input.place);
     let cycle = std::mem::take(&mut input.cycle);
     game.previous = game.feet;
-    game.props.previous = game.props.positions;
+    game.cat.previous = game.cat.position;
     game.tick += 1;
     let position = game.feet.xz();
     game.home.step(position);
@@ -760,13 +796,14 @@ fn simulate(
         return;
     }
     game.heart.glide = input.glide;
-    if slam && game.enchanted() && !game.grounded {
+    if slam && game.can_stomp() {
         game.magic.slamming = true;
         game.jumps.clear();
     }
     let free = game.awake()
         && game.friends.held.is_none()
-        && game.props.carried.is_none()
+        && game.bricks.carried.is_none()
+        && !game.at_chest()
         && game.goal != Goal::Hug
         && game.ride.is_none();
     if place && free {
@@ -782,6 +819,9 @@ fn simulate(
         .is_some_and(|start| game.tick - start == CHARGE)
     {
         game.wave(true);
+        // A tap only shines. The big wave takes some time, so nobody loses a
+        // tower by accident.
+        game.knock_down(crate::bricks::BLAST);
     }
     if let Some(ride) = game.ride {
         game.traverse(ride, input.direction.y, interact);
@@ -803,9 +843,8 @@ fn simulate(
     }
     if game.grounded {
         let feet = game.feet;
-        if place && game.props.carried.is_some() {
-            let g = &mut *game;
-            g.props.lower(feet, g.yaw, &g.friends);
+        if place && game.bricks.carried.is_some() {
+            game.interact(Interaction::Set, &mut menu);
             return;
         }
         if place && game.friends.held.is_some() {
@@ -813,14 +852,20 @@ fn simulate(
             return;
         }
         if cycle != 0 {
-            game.friends.cycle(feet, cycle);
+            if game.bricks.carried.is_some() {
+                game.bricks.turn = (i32::from(game.bricks.turn) - cycle).rem_euclid(4) as u8;
+            } else if game.interaction() == Some(Interaction::Chest) {
+                game.bricks.browse(cycle);
+            } else {
+                game.friends.cycle(feet, cycle);
+            }
         }
     }
     if interact && let Some(action) = game.interaction() {
         game.interact(action, &mut menu);
         return;
     }
-    if jump.is_none() && game.props.carried.is_none() && game.approach_ladder(direction) {
+    if jump.is_none() && game.bricks.carried.is_none() && game.approach_ladder(direction) {
         return;
     }
     if jump.is_none() && game.settle_on_slide(direction) {
@@ -887,8 +932,13 @@ fn simulate(
     game.try_portal(direction);
     let game = &mut *game;
     if game.grounded {
-        game.props
-            .push(game.previous, game.feet, game.tick, &game.friends);
+        game.cat.push(
+            game.previous,
+            game.feet,
+            game.tick,
+            &game.friends,
+            &game.bricks,
+        );
     }
 }
 
