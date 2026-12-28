@@ -30,9 +30,12 @@ pub fn cap(p: Vec3) -> Option<usize> {
         .position(|q| q.xz().distance_squared(p.xz()) <= 0.94 * 0.94)
 }
 pub fn floor(p: Vec3) -> f32 {
-    cap(p).map_or(0., |i| CAPS[i].y)
+    cap(p).map_or_else(|| crate::playground::floor(p), |i| CAPS[i].y)
 }
 pub fn drop_spot(p: Vec2) -> bool {
+    if p.x > X + 9.6 {
+        return crate::playground::seat(p);
+    }
     (p.x - X).abs() < 8.7
         && (-4.2..6.9).contains(&(p.y - Z))
         && p.distance(TREE.xz()) > 1.55

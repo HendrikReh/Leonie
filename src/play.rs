@@ -227,7 +227,7 @@ impl Friends {
                     if !crate::garden::drop_spot(p) {
                         continue;
                     }
-                    0.04
+                    0.04 + crate::garden::floor(vec3(p.x, 0., p.y))
                 } else if crate::home::apartment(feet.xz()) {
                     let Some(height) = crate::home::drop_height(p, feet.y) else {
                         continue;
@@ -246,7 +246,7 @@ impl Friends {
                 }
             }
         }
-        if place.is_none() && crate::home::apartment(feet.xz()) {
+        if place.is_none() && (crate::home::apartment(feet.xz()) || crate::playground::area(feet)) {
             self.held = Some(toy);
             return;
         }

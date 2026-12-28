@@ -42,10 +42,11 @@ impl Journey {
     pub fn awake(&self) -> bool {
         self.friends.awake
     }
-    /// Leonie gets her witch hat with Ina's first hug and takes it off in the den.
-    /// The hat lets her glide: without it she falls like anybody else.
+    /// Leonie gets her witch clothes with Ina's first hug and wears them from then
+    /// on, in the den as well. The hat lets her glide: without it she falls like
+    /// anybody else.
     pub fn wears_hat(&self) -> bool {
-        self.awake() && !self.crawling()
+        self.awake()
     }
     pub fn scene_line(&self) -> Option<Line> {
         let age = self.scene()?;
@@ -116,6 +117,18 @@ impl Journey {
             self.heart.companion = p;
             return;
         }
+        if let Some((p, _)) = self.ina_seat() {
+            // In a hop onto the seat, then she moves with it.
+            let way = p - self.heart.companion;
+            let near = way.length();
+            self.heart.companion = if near < 0.16 || near > 14. {
+                p
+            } else {
+                self.heart.companion + way.clamp_length_max(0.085)
+            };
+            self.heart.step += near.min(0.085) * 4.6;
+            return;
+        }
         let delta = self.feet - self.heart.companion;
         let mut target = self.feet + Vec3::Y * 0.58;
         let gap = delta.xz().length();
@@ -133,7 +146,8 @@ impl Journey {
                 } else if self.in_home() {
                     !self.home.contains(self.feet.xz() + Vec2::X * 0.88)
                 } else if self.outside() {
-                    self.feet.x > garden::X + 8.
+                    let x = self.feet.x - garden::X;
+                    (8. ..11.6).contains(&x) || x > 20.
                 } else {
                     self.feet.x > 5.
                 };
@@ -148,7 +162,8 @@ impl Journey {
             } else if self.passage.island {
                 target = crate::portal::island_floor(target);
             } else if self.outside() {
-                target.x = target.x.clamp(garden::X - 9., garden::X + 9.);
+                let east = if self.at_playground() { 21.9 } else { 9. };
+                target.x = target.x.clamp(garden::X - 9., garden::X + east);
                 target.z = target.z.clamp(garden::Z - 4.65, garden::Z + 7.82);
                 target.y = target.y.max(0.58 + garden::floor(target));
             } else if self.in_home() {

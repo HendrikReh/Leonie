@@ -7,6 +7,7 @@ use crate::{
     garden,
     glide::Flight,
     heart::{self, ease},
+    playground::{self, Play},
 };
 use bevy::prelude::*;
 
@@ -126,7 +127,7 @@ fn present(
     let pos = game.previous.lerp(game.feet, fixed.overstep_fraction());
     let facing = Quat::from_rotation_y(game.yaw);
     let walk = game.speed.min(2.) * 0.5;
-    let climbing = matches!(game.riding(), Some(Interaction::Up | Interaction::Down));
+    let climbing = game.climbing();
     let swing = game.step.sin() * if climbing { 1. } else { walk };
     let bob = if !game.airborne() && !climbing {
         swing.abs() * 0.055
@@ -190,15 +191,26 @@ fn present(
                         Vec3::new(pos.x * 0.60 - 1.54, 0.61, pos.z.min(-2.2)),
                         Vec3::new(0., 0.72, 3.88),
                     )
+                } else if let Some(Interaction::Play(Play::Swing(_))) = game.riding() {
+                    // Low and close, so that the feet fly into the sky.
+                    let middle = playground::show::swing_middle();
+                    let along = (pos - middle) * vec3(0.30, 0.22, 0.);
+                    (middle + along, vec3(6.2, 1.5, 3.5))
                 } else if game.outside() && !hug {
-                    let x = garden::X + (pos.x - garden::X) * 0.81;
+                    // Behind the arch the picture belongs to the playground.
+                    let far = pos.x - garden::X;
+                    let there = ease(far, 8.6, 13.4);
+                    let x = garden::X + (far * 0.81).lerp(16.4 + (far - 16.4) * 0.74, there);
+                    let focus = Vec3::new(
+                        x,
+                        1.42 + 0.3 * pos.y,
+                        garden::Z + (pos.z - garden::Z) * 0.77 - 1.24,
+                    );
+                    // The cakes are small, so it comes closer at the sandbox.
+                    let sand = playground::sand::near(pos);
                     (
-                        Vec3::new(
-                            x,
-                            1.42 + 0.3 * pos.y,
-                            garden::Z + (pos.z - garden::Z) * 0.77 - 1.24,
-                        ),
-                        Vec3::new(0., 5.05, 9.62),
+                        focus.lerp(pos + vec3(0., 0.42, 0.35), sand),
+                        Vec3::new(0., 5.05, 9.62).lerp(vec3(0., 3.7, 4.9), sand),
                     )
                 } else if game.in_home() && !hug {
                     let tight = pos.x >= crate::home::EAST || pos.z >= crate::home::KITCHEN;
@@ -291,6 +303,7 @@ fn present(
             }
             Part::Player => {
                 let (offset, turn) = flight.body(facing);
+                let pose = game.play_pose();
                 t.translation =
                     pos + offset + Vec3::Y * (0.006 + if game.grounded { spring } else { 0. });
                 let impact = game.magic.impact.map_or(0., |(start, _)| {
@@ -298,6 +311,12 @@ fn present(
                     0.17 * (u * std::f32::consts::PI).sin()
                 });
                 t.scale = Vec3::new(1. + impact * 0.42, 1. - impact, 1. + impact * 0.42);
+                if let Some(pose) = &pose {
+                    // The seat has to stay under her while the clock runs on.
+                    t.translation = pos;
+                    t.rotation = pose.turn * facing;
+                    continue;
+                }
                 t.rotation = turn
                     * Quat::from_rotation_x(if hug {
                         0.12
@@ -346,6 +365,13 @@ fn present(
                         );
                     continue;
                 }
+                if let Some((_, turn)) = game.ina_seat() {
+                    *t = Transform::from_translation(
+                        game.heart.companion + Vec3::Y * 0.05 * stride.abs(),
+                    )
+                    .with_rotation(turn);
+                    continue;
+                }
                 let yaw = if walk > 0.1 {
                     game.yaw
                 } else {
@@ -373,8 +399,14 @@ fn present(
             Part::Friend(id, home) => {
                 *t = home;
                 if game.friends.held == Some(id) {
+                    // On the lap while she sits, else on her back
+                    let toy = game.play_ride().map(|r| r.kind);
                     let offset = if crawl {
                         Vec3::new(0., 0.73, -0.29)
+                    } else if matches!(toy, Some(Play::Swing(_) | Play::Chute)) {
+                        Vec3::new(0., 0.27, 0.19)
+                    } else if toy.is_some() {
+                        Vec3::new(0.13, 0.46, -0.25)
                     } else if climbing {
                         Vec3::new(0.18, 0.52, -0.36)
                     } else if hug {
@@ -385,6 +417,7 @@ fn present(
                     t.scale = home
                         .scale
                         .min(Vec3::splat(if id == Toy::Ina { 1. } else { 0.64 }));
+                    let facing = game.play_pose().map_or(facing, |p| p.turn * facing);
                     t.rotation = facing
                         * Quat::from_rotation_z(if hug { 0.23 } else { -0.17 + swing * 0.11 });
                     t.translation =

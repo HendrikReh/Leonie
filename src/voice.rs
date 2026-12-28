@@ -1,6 +1,7 @@
 use crate::{
     Journey, Menu, Profiles,
     controls::Page,
+    glide::noise,
     movement::{Goal, Interaction, MAX_BOUNCE},
     play::Toy,
 };
@@ -54,6 +55,13 @@ lines! {
     Cuddle, Guide, "Kuschelzeit!";
     Love, Leonie, "Ich habe dich lieb!";
     Missed, Leonie, "Du hast mir gefehlt!";
+    Soft, Leonie, "Du bist so schön weich!";
+    Tight, Leonie, "Ich halte dich ganz fest!";
+    Tickle, Leonie, "Hihi, du kitzelst!";
+    Pair, Leonie, "Wir zwei gehören zusammen!";
+    Best, Leonie, "Kuscheln mit dir ist am schönsten!";
+    Nose, Leonie, "Hihi, deine Nase ist ganz kalt!";
+    Attack, Leonie, "Achtung, Kuschelangriff!";
     Follow, Guide, "Folge dem Schmetterling!";
     Bed, Guide, "Geh zur Leiter oder zur Rutsche.";
     Tent, Guide, "Schau im rosa Zelt nach!";
@@ -119,6 +127,47 @@ lines! {
     LoveToo, Ina, "Ich hab dich auch lieb!";
 }
 
+/// Everything Leonie may say while she cuddles
+const CUDDLES: [Line; 9] = [
+    Line::Love,
+    Line::Missed,
+    Line::Soft,
+    Line::Tight,
+    Line::Tickle,
+    Line::Pair,
+    Line::Best,
+    Line::Nose,
+    Line::Attack,
+];
+
+/// Each sentence has its turn before one of them comes again.
+#[derive(Default)]
+pub struct Cuddles {
+    said: u16,
+    line: Option<Line>,
+}
+impl Cuddles {
+    /// `first` opens the round as long as it has not been said yet.
+    pub fn next(&mut self, first: Option<Line>, tick: u64) {
+        let free = |said: u16| (0..CUDDLES.len()).filter(move |i| said & 1 << i == 0);
+        if free(self.said).next().is_none() {
+            // A new round, but never the same sentence twice in a row
+            self.said = self
+                .line
+                .and_then(|l| CUDDLES.iter().position(|&c| c == l))
+                .map_or(0, |i| 1 << i);
+        }
+        let pick = noise(tick as u32) * free(self.said).count() as f32;
+        let i = free(self.said)
+            .find(|&i| Some(CUDDLES[i]) == first)
+            .or_else(|| free(self.said).nth(pick as usize))
+            .or_else(|| free(self.said).next_back())
+            .unwrap_or_default();
+        self.said |= 1 << i;
+        self.line = Some(CUDDLES[i]);
+    }
+}
+
 impl Line {
     pub fn main(game: &Journey) -> Self {
         if let Some(line) = game.travel_line() {
@@ -137,10 +186,7 @@ impl Line {
             Goal::Find => Self::Find,
             Goal::Carry if game.friends.held == Some(Toy::Ina) => Self::CuddleIna,
             Goal::Carry => Self::Cuddle,
-            Goal::Hug if game.friends.held == Some(Toy::Ina) || game.friends.held.is_none() => {
-                Self::Love
-            }
-            Goal::Hug => Self::Missed,
+            Goal::Hug => game.cuddles.line.unwrap_or(Self::Love),
             Goal::Follow if game.awake() => {
                 if game.outside() {
                     if game.passage.island {
@@ -203,11 +249,14 @@ impl Line {
                 I::Set if game.bricks.on_top() => Some(Self::Stack),
                 I::Chest if game.bricks.next().is_some() => Some(Self::TakeBlock),
                 // Only written on the screen by crate::ui
-                I::Chest | I::Stow | I::Set => None,
+                I::Chest | I::Stow | I::Set | I::Play(_) => None,
             };
         }
         if game.bricks.carried.is_some() {
             return (game.grounded && !game.outside()).then_some(Self::Build);
+        }
+        if game.play_ride().is_some() {
+            return None;
         }
         if let Some(ride) = game.riding() {
             return Some(if ride == I::Slide {
@@ -489,6 +538,40 @@ mod tests {
         assert_eq!(heard, crate::heart::CUES);
         j.wake();
         assert_eq!(voice.next(&j, false, false), Some(Line::Explore));
+    }
+
+    #[test]
+    fn every_cuddle_sentence_has_its_turn_before_one_returns() {
+        for start in 0..40 {
+            let mut c = Cuddles::default();
+            let mut last = None;
+            for round in 0..4 {
+                let mut heard = std::collections::HashSet::new();
+                // Later rounds leave out the sentence that ended the one before.
+                for n in 0..CUDDLES.len() - usize::from(round > 0) {
+                    c.next(None, start * 977 + round * 5000 + n as u64 * 263);
+                    assert_ne!(c.line, last);
+                    assert!(heard.insert(c.line));
+                    last = c.line;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_hugs_keep_their_words() {
+        let mut j = Journey::default();
+        let mut menu = Menu::default();
+        let mut hug = |j: &mut Journey, toy| {
+            j.friends.pickup(toy);
+            j.tick += 700;
+            j.interact(Interaction::Hug, &mut menu);
+            Line::main(j)
+        };
+        assert_eq!(hug(&mut j, Toy::Cat), Line::Missed);
+        assert_eq!(hug(&mut j, Toy::Ina), Line::Love);
+        let later = hug(&mut j, Toy::Ina);
+        assert!(![Line::Love, Line::Missed].contains(&later), "{later:?}");
     }
 
     #[test]

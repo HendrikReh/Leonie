@@ -195,6 +195,7 @@ impl Home {
                 garden::X + 9.,
                 FRONT - SKIN,
             )
+            || crate::playground::contains(p)
             || Door::ALL.into_iter().any(|d| {
                 let a = self.amount(d);
                 let delta = p - d.center();

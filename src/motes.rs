@@ -617,7 +617,233 @@ fn fireflies(p: &mut Painter, seed: u32, count: u32, center: Vec3, half: Vec3, h
     }
 }
 
+const SANDY: Vec3 = vec3(1.0, 0.83, 0.55);
+
+/// A small cloud of sand
+fn dust(p: &mut Painter, seed: u32, at: Vec3, u: f32, wide: f32) {
+    if !(0. ..1.).contains(&u) {
+        return;
+    }
+    for k in 0..9u32 {
+        let h = |n: u32| noise(seed + k * 7 + n);
+        let turn = (k as f32 + h(0)) / 9. * TAU;
+        let away = wide * (0.35 + 0.65 * h(1)) * ease(u, 0., 0.8);
+        let rise = (0.10 + 0.26 * h(2)) * (u * PI * 0.8).sin();
+        let at = at + vec3(turn.cos() * away, 0.03 + rise, turn.sin() * away);
+        p.spot(Shape::Aura, at, 0.07 + 0.10 * u, 0., SANDY, 0.30 * (1. - u));
+        p.spot(Shape::Dot, at, 0.016, 0., SANDY, 0.9 * (1. - u));
+    }
+}
+/// Stars that fly apart
+fn sparkle(p: &mut Painter, seed: u32, at: Vec3, u: f32, wide: f32, count: u32, color: Vec3) {
+    if !(0. ..1.).contains(&u) {
+        return;
+    }
+    for k in 0..count {
+        let h = |n: u32| noise(seed + k * 7 + n);
+        let turn = (k as f32 + h(0)) / count as f32 * TAU;
+        let away = wide * (0.3 + 0.7 * h(1)) * ease(u, 0., 1.);
+        let at = at
+            + vec3(
+                turn.cos() * away,
+                wide * (h(2) * 1.3 * u - 0.2 * u * u),
+                turn.sin() * away,
+            );
+        let size = (0.05 + 0.05 * h(3)) * (1. - u * u);
+        p.spot(Shape::Star, at, size, turn + u * 2., color, 1. - u * u);
+    }
+}
+
+/// Everything that glitters on the playground
+fn playground(p: &mut Painter, game: &Journey) {
+    use crate::playground::{self as ground, Play, pivot, sand};
+    if game.feet.x < ground::ARCH.x - 7. {
+        return;
+    }
+    let play = &game.playground;
+    let ticks = p.now * 100.;
+    let age = |tick: u64| (ticks - tick as f32) * 0.01;
+    petals(
+        p,
+        51,
+        16,
+        ground::ARCH + Vec3::Y * 1.5,
+        vec3(1.7, 1.5, 1.5),
+        0.8,
+    );
+    // The seats draw arcs of light into the air.
+    for (i, swing) in play.swings.iter().enumerate() {
+        let bright = ((swing.power() - 0.30) * 2.).clamp(0., 1.) * (swing.rate.abs() * 0.5).min(1.);
+        for k in 0..22 {
+            let back = k as f32 * 0.016;
+            let a = swing.angle - swing.rate * back;
+            let fade = (1. - k as f32 / 22.).powi(2) * bright;
+            for side in [-0.27, 0.27] {
+                let at = pivot(i) + vec3(a.sin() * ground::ROPE, -a.cos() * ground::ROPE, side);
+                let hue = [GOLD, ROSE][i].lerp(PEARL, k as f32 / 22.);
+                p.spot(
+                    Shape::Dot,
+                    at,
+                    0.045 * (1. - 0.6 * k as f32 / 22.),
+                    0.,
+                    hue,
+                    0.8 * fade,
+                );
+            }
+            if k % 5 == 2 {
+                let wave = noise(6100 + k) - 0.5;
+                let at = pivot(i) + vec3(a.sin(), -a.cos(), 0.) * (ground::ROPE + 0.2 * wave);
+                p.spot(Shape::Star, at, 0.07, p.now * 2. + wave * 9., PEARL, fade);
+            }
+        }
+    }
+    if let Some(tick) = play.leapt {
+        let u = age(tick) / 0.8;
+        sparkle(p, 6200, game.feet + Vec3::Y * 0.2, u, 0.9, 16, GOLD);
+    }
+    let sand = &play.sand;
+    if let Some(ride) = game.play_ride() {
+        match ride.kind {
+            Play::Chute => {
+                for k in 0..26u32 {
+                    let h = |n: u32| noise(6300 + k * 7 + n);
+                    let u = ride.s - 0.10 - 1.5 * h(0) * (ride.s * 0.7).min(1.);
+                    let fade = (1. - (ride.s - u) / 1.7).clamp(0., 1.) * ride.hold();
+                    let at = ground::chute_point(u.max(0.))
+                        + vec3(0., 0.08 + 0.35 * h(1), (h(2) - 0.5) * 0.9);
+                    let on = (p.now * 5. + h(3) * TAU).sin().max(0.);
+                    let hue = [GOLD, PEARL, ROSE, MINT][(k % 4) as usize];
+                    p.spot(
+                        Shape::Star,
+                        at,
+                        0.06 + 0.05 * h(4),
+                        h(5) * TAU,
+                        hue,
+                        on * fade,
+                    );
+                }
+            }
+            Play::Pole => {
+                for k in 0..14u32 {
+                    let h = |n: u32| noise(6400 + k * 7 + n);
+                    let up = h(0) * (ride.s * 0.8).min(1.1);
+                    let turn = h(1) * TAU + up * 5.;
+                    let at = game.feet + vec3(turn.cos() * 0.16, 1.15 + up, turn.sin() * 0.16);
+                    p.spot(
+                        Shape::Star,
+                        at,
+                        0.055,
+                        turn,
+                        GOLD,
+                        ride.hold() * (1. - up / 1.1),
+                    );
+                }
+            }
+            Play::Bake | Play::Dig => {
+                if let Some(spot) = sand.spot {
+                    let at = ground::SAND + vec3(spot.x, ground::SAND_TOP, spot.y);
+                    let work = ride.age as f32 + ticks.fract();
+                    let puffs: &[f32] = if ride.kind == Play::Dig {
+                        &[14., 39., 64.]
+                    } else {
+                        &[42., 70.]
+                    };
+                    for (i, start) in puffs.iter().enumerate() {
+                        dust(p, 6500 + 70 * i as u32, at, (work - start) / 45., 0.42);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let near = 1. - ((game.feet.distance(ground::SAND) - 4.) / 3.).clamp(0., 1.);
+    if near > 0. {
+        for (i, at) in sand.glints().enumerate() {
+            // Each buried treasure blinks in its own rhythm.
+            let beat = (p.now * 0.9 + at.x * 3.7 + i as f32).sin().max(0.).powi(8);
+            p.spot(
+                Shape::Star,
+                at + Vec3::Y * 0.06,
+                0.10,
+                at.x + p.now * 0.3,
+                PEARL,
+                beat * near,
+            );
+            p.halo(at + Vec3::Y * 0.03, 0.16, GOLD, 0.35 * beat * near);
+        }
+        for cake in &sand.cakes {
+            let top = cake.place() + Vec3::Y * (ground::show::top(cake.mould) + 0.18);
+            if cake.deco == 4 {
+                let flicker = 0.85 + 0.15 * (p.now * 13. + cake.at.x * 9.).sin();
+                p.halo(top, 0.30, vec3(1.3, 0.72, 0.30), 0.42 * flicker);
+            }
+            let seed = 6700 + (cake.at.x * 97.) as i32 as u32;
+            if cake.born > 0 {
+                sparkle(
+                    p,
+                    seed,
+                    cake.place() + Vec3::Y * 0.15,
+                    age(cake.born) / 0.7,
+                    0.5,
+                    12,
+                    GOLD,
+                );
+            }
+            if cake.dressed > 0 {
+                sparkle(p, seed + 90, top, age(cake.dressed) / 0.6, 0.35, 9, ROSE);
+            }
+        }
+        for (i, (at, tick)) in sand.crumbs.iter().enumerate() {
+            dust(p, 6900 + 70 * i as u32, *at, age(*tick) / 0.8, 0.6);
+        }
+    }
+    // A ring of light shows where the mould or the shovel will go.
+    if game.play_ride().is_none()
+        && let Some(act) = game.sand_choice()
+        && act != Play::Hide
+        && let Some(spot) = sand.spot
+    {
+        let mut at = ground::SAND + vec3(spot.x, ground::SAND_TOP + 0.02, spot.y);
+        let mut color = GOLD;
+        if let Some(cake) = sand.cake().map(|i| sand.cakes[i]) {
+            at = cake.place() + Vec3::Y * 0.02;
+            color = ROSE;
+        }
+        for k in 0..28 {
+            let turn = k as f32 / 28. * TAU + p.now * 0.6;
+            let at = at + vec3(turn.cos(), 0., turn.sin()) * 0.27;
+            let beat = 0.6 + 0.4 * (p.now * 4. + k as f32 * TAU / 7.).sin();
+            p.spot(Shape::Dot, at, 0.022, 0., color, beat);
+        }
+    }
+    if let Some((i, tick)) = sand.treasure
+        && (0. ..3.).contains(&age(tick))
+    {
+        let from = sand.spot.unwrap_or_default();
+        let from = ground::SAND + vec3(from.x, ground::SAND_TOP, from.y);
+        let t = ground::show::treasure_way(i, from, game.feet, age(tick));
+        let on = (age(tick) * 3.).min(1.) * ((3. - age(tick)) * 2.).min(1.);
+        p.halo(t.translation, 0.62, GOLD, 0.42 * on);
+        for k in 0..10 {
+            let turn = k as f32 / 10. * TAU + p.now * 1.4;
+            let away = 0.24 + 0.05 * (p.now * 5. + k as f32 * 2.).sin();
+            let at = t.translation + (p.right * turn.cos() + p.up * turn.sin()) * away;
+            p.spot(Shape::Star, at, 0.055, turn, PEARL, on);
+        }
+        sparkle(p, 7100, from, age(tick) / 0.9, 0.8, 18, GOLD);
+    }
+    if sand.full() {
+        for k in 0..9u32 {
+            let h = |n: u32| noise(7300 + k * 7 + n);
+            let u = (p.now * (0.25 + 0.2 * h(0)) + h(1)).fract();
+            let at = sand::BOWL + vec3((h(2) - 0.5) * 1.3, 0.15 + 0.45 * u, (h(3) - 0.5) * 0.2);
+            p.spot(Shape::Star, at, 0.05, u * 4., GOLD, (u * PI).sin());
+        }
+    }
+}
+
 fn garden(p: &mut Painter, game: &Journey) {
+    playground(p, game);
     let feet = game.feet;
     let area = feet + vec3(0., 1.5, -1.);
     for m in p.field(11, 110, area, vec3(8., 2.1, 6.5), vec3(0.24, 0.02, 0.10)) {

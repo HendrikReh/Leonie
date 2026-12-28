@@ -4,6 +4,10 @@ use crate::{
     controls::{Click, Page},
     movement::{Goal, Interaction},
     play::Toy,
+    playground::{
+        Play,
+        sand::{MOULDS, TREASURES},
+    },
     settings::Device,
     voice::Line,
 };
@@ -262,6 +266,104 @@ fn building(game: &Journey) -> Option<String> {
         _ => return None,
     })
 }
+/// What the button does on the playground
+fn verb(game: &Journey, toy: Play) -> String {
+    match toy {
+        Play::Swing(_) => "Auf die Schaukel setzen",
+        Play::Ladder { up: true } => "Die Leiter hochklettern",
+        Play::Ladder { up: false } => "Die Leiter runterklettern",
+        Play::Net { up: true } => "Das Netz hochklettern",
+        Play::Net { up: false } => "Das Netz runterklettern",
+        Play::Rails { .. } => "Hangeln",
+        Play::Pole => "Die Stange runterrutschen",
+        Play::Chute => "Rutschen",
+        Play::Bake => {
+            let mould = MOULDS[game.playground.sand.tool.max(1) - 1];
+            return format!("{mould} backen");
+        }
+        Play::Adorn => "Kuchen schmücken",
+        Play::Dig => "Graben",
+        Play::Hide => "Schätze wieder verstecken",
+    }
+    .into()
+}
+/// Short words for the buttons of the mouse
+fn short(toy: Play) -> &'static str {
+    match toy {
+        Play::Swing(_) => "Schaukeln",
+        Play::Ladder { up: true } | Play::Net { up: true } => "Hoch",
+        Play::Ladder { up: false } | Play::Net { up: false } => "Runter",
+        Play::Rails { .. } => "Hangeln",
+        Play::Pole => "Runterrutschen",
+        Play::Chute => "Rutschen",
+        Play::Bake => "Backen",
+        Play::Adorn => "Schmücken",
+        Play::Dig => "Graben",
+        Play::Hide => "Verstecken",
+    }
+}
+/// The line at the bottom while something of the playground is in use
+fn playing(game: &Journey, device: Device) -> Option<(Option<ButtonPic>, String)> {
+    if !game.at_playground() || game.scene().is_some() || game.goal == Goal::Hug {
+        return None;
+    }
+    let sand = &game.playground.sand;
+    if let Some((i, tick)) = sand.treasure
+        && game.tick < tick + 330
+    {
+        let found = TREASURES[i];
+        return Some((
+            None,
+            if sand.full() && game.tick > tick + 210 {
+                "Alle Schätze sind gefunden!".into()
+            } else {
+                format!("Gefunden: {found}!")
+            },
+        ));
+    }
+    let press = |verb: String| match device {
+        Device::Controller => (Some(Triangle), verb),
+        Device::Mouse => (None, verb),
+        _ => (None, format!("[ E ]   {verb}")),
+    };
+    if let Some(ride) = game.play_ride() {
+        let pad = device == Device::Controller;
+        let mouse = device == Device::Mouse;
+        return Some(match ride.kind {
+            Play::Swing(_) if ride.auto => (None, "Gleich steht die Schaukel still.".into()),
+            Play::Swing(_) if pad => (Some(Stick), "Hin und her drücken und Schwung holen".into()),
+            Play::Swing(_) if mouse => (None, "Zieh die Maus hin und her und hol Schwung.".into()),
+            Play::Swing(_) => (None, "Mit A und D Schwung holen".into()),
+            Play::Ladder { .. } | Play::Net { .. } if pad => {
+                (Some(Stick), Line::Climb.text().into())
+            }
+            Play::Ladder { .. } | Play::Net { .. } if mouse => {
+                (None, "Zieh die Maus hoch oder runter.".into())
+            }
+            Play::Ladder { .. } | Play::Net { .. } => (None, "Mit W und S klettern".into()),
+            Play::Rails { .. } if pad => (Some(Stick), "Zur Seite hangeln".into()),
+            Play::Rails { .. } if mouse => (None, "Zieh die Maus zur Seite.".into()),
+            Play::Rails { .. } => (None, "Mit A und D hangeln".into()),
+            Play::Chute => (None, Line::Whee.text().into()),
+            _ => (None, String::new()),
+        });
+    }
+    if game.sand_full_hands()
+        && let Some(toy) = game.friends.held
+        && game.playground.sand.spot.is_some()
+    {
+        let text = format!("{} in den Sand setzen", toy.label());
+        return Some(match device {
+            Device::Controller => (Some(Square), text),
+            Device::Mouse => (None, text),
+            _ => (None, format!("[ F ]   {text}")),
+        });
+    }
+    match game.interaction() {
+        Some(Interaction::Play(toy)) => Some(press(verb(game, toy))),
+        _ => None,
+    }
+}
 /// Whether a stomp or a big wave would knock something down here
 fn near_tower(game: &Journey) -> bool {
     !game.outside()
@@ -270,11 +372,27 @@ fn near_tower(game: &Journey) -> bool {
             .tower(game.feet, if game.grounded { BLAST } else { STOMP })
 }
 
+/// The shovel or a mould can be chosen.
+fn browses(game: &Journey) -> bool {
+    matches!(
+        game.interaction(),
+        Some(Interaction::Play(Play::Bake | Play::Dig))
+    )
+}
+
 fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> {
-    let mut buttons = if game.crawling() {
+    let ride = game.play_ride().map(|r| r.kind);
+    let mut buttons = if game.crawling() || ride.is_some_and(Play::digs) {
         vec![]
     } else {
-        vec![(Click::Jump, "Springen")]
+        vec![(
+            Click::Jump,
+            match ride {
+                Some(Play::Swing(_)) => "Abspringen",
+                Some(_) => "Loslassen",
+                None => "Springen",
+            },
+        )]
     };
     if game.scene().is_some() || game.passage.start.is_some() {
         return vec![(Click::Pause, "Pause")];
@@ -286,7 +404,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
     if game.bricks.carried.is_some() {
         buttons.push((Click::Previous, "< Drehen"));
         buttons.push((Click::Next, "Drehen >"));
-    } else if can_cycle || choice == Some(Interaction::Chest) {
+    } else if can_cycle || choice == Some(Interaction::Chest) || browses(game) {
         buttons.push((Click::Previous, "<"));
         buttons.push((Click::Next, ">"));
     }
@@ -309,10 +427,15 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
                 Interaction::Down => "Runter",
                 Interaction::Up => "Hoch",
                 Interaction::Slide => "Rutschen",
+                Interaction::Play(toy) => short(toy),
             },
         ));
-    } else if matches!(game.riding(), Some(Interaction::Up | Interaction::Down)) {
+    } else if game.climbing() {
         buttons.push((Click::Action, "Weiterklettern"));
+    } else if let Some(ride) = game.play_ride()
+        && matches!(ride.kind, Play::Swing(_))
+    {
+        buttons.push((Click::Action, "Absteigen"));
     }
     if game.friends.held.is_some() && game.goal != Goal::Hug && game.riding().is_none() {
         buttons.push((
@@ -331,7 +454,11 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
         if game.bricks.any() {
             buttons.push((Click::Place, "Aufräumen: halten"));
         }
-    } else if game.awake() && game.friends.held.is_none() && game.bricks.carried.is_none() {
+    } else if game.awake()
+        && game.friends.held.is_none()
+        && game.bricks.carried.is_none()
+        && game.play_ride().is_none()
+    {
         buttons.push((Click::Place, "Zaubern"));
     }
     buttons.push((Click::Pause, "Pause"));
@@ -531,6 +658,7 @@ fn display(
         Page::Playing if game.in_home() && game.goal != Goal::Hug => {
             crate::home::room(game.feet.xz())
         }
+        Page::Playing if game.at_playground() && game.goal != Goal::Hug => "Spielplatz",
         Page::Playing => Line::main(&game).text(),
     };
     let cue = Line::hint(&game);
@@ -538,6 +666,9 @@ fn display(
     let hint = if play {
         if game.passage.start.is_some() {
             String::new()
+        } else if let Some((button, text)) = playing(&game, device) {
+            icon = button;
+            text
         } else if let Some(line) = game.garden_hint() {
             let (button, key, mouse_key) = match line {
                 Line::EnterArch => (Stick, "WASD", "Ziehen"),
@@ -688,6 +819,28 @@ fn display(
         } else {
             (&[(L1, ""), (R1, "Aussuchen")], "Q / R   Aussuchen")
         }
+    } else if let Some(ride) = game.play_ride() {
+        match ride.kind {
+            Play::Swing(_) => (
+                &[(Cross, "Abspringen"), (Triangle, "Absteigen")],
+                "Leertaste   Abspringen     E   Absteigen",
+            ),
+            toy if toy.climbs() => (
+                &[(Triangle, "Weiterklettern"), (Cross, "Loslassen")],
+                "E   Weiterklettern     Leertaste   Loslassen",
+            ),
+            toy if toy.digs() => (&[(OptionsButton, "Pause")], "Esc   Pause"),
+            _ => (&[(Cross, "Loslassen")], "Leertaste   Loslassen"),
+        }
+    } else if browses(&game) {
+        (
+            &[
+                (L1, ""),
+                (R1, "Förmchen aussuchen"),
+                (Circle, "Platt stampfen"),
+            ],
+            "Q / R   Förmchen aussuchen     C   Platt stampfen",
+        )
     } else if near_tower(&game) && game.can_stomp() {
         (
             &[(Circle, "Stampfen und umwerfen")],
@@ -955,6 +1108,13 @@ fn display(
                         bar.spawn(face.label("In der Luft auf Stampfen klicken", 15., rose));
                     } else if game.crawling() {
                         bar.spawn(face.label("Links halten   Krabbeln", 15., rose));
+                    } else if let Some(ride) = game.play_ride() {
+                        let jump = match ride.kind {
+                            Play::Swing(_) => "Rechtsklick   Abspringen",
+                            toy if toy.digs() => "Gleich ist es fertig.",
+                            _ => "Rechtsklick   Loslassen",
+                        };
+                        bar.spawn(face.label(jump, 15., rose));
                     } else if !can_cycle {
                         bar.spawn(face.label(
                             "Links halten   Laufen     Rechtsklick   Springen",

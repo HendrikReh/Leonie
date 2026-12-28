@@ -172,6 +172,110 @@ def Slide(_):
     return k.room(s.x, 0.6, 0.12)
 
 
+# Spielplatz ----------------------------------------------------------------
+
+
+def grains(seconds, count, seed, low, high, early=2.0, late=3.0):
+    """Many tiny grains that rub against each other"""
+    r = k.rng(seed)
+    x = np.zeros(int(seconds * k.RATE))
+    for _ in range(count):
+        n = int(r.uniform(0.001, 0.005) * k.RATE)
+        at = int(r.beta(early, late) * (len(x) - n - 1))
+        x[at : at + n] += r.uniform(0.15, 1) * np.hanning(n) * r.standard_normal(n)
+    x = k.band(x, low, high)
+    return x / (np.abs(x).max() + 1e-9)
+
+
+@sound(-33, 4)
+def StepSand(i):
+    x = step(180, 900, 72, i + 601, 0.8, 0.15, 0.22)
+    sand = grains(0.26, 260, i + 611, 1500, 6000, 1.6, 3.2)
+    x = np.pad(x, (0, max(0, len(sand) - len(x))))
+    x[: len(sand)] += 0.42 * sand
+    return x
+
+
+@sound(-29, 2)
+def Swing(i):
+    """The seat rushes past, first forward and then back"""
+    n = 0.75
+    t = k.time(n)
+    x = k.noise(n, 240 + 60 * i, 1300 + 260 * i, 621 + i) * k.swell(n, 0.30, 0.42) * 0.6
+    x += k.noise(n, 1200, 3600, 623 + i) * k.swell(n, 0.34, 0.36) ** 2 * 0.14
+    s = k.Score(1.2)
+    s.add(x * (1 + 0.05 * np.sin(2 * np.pi * 7 * t)), 0, 1.0, -0.25 + 0.5 * i)
+    return k.room(s.x, 0.5, 0.1)
+
+
+@sound(-36, 2)
+def Creak(i):
+    """The rope turns on its wooden beam"""
+    n = 0.30
+    s = k.Score(0.6)
+    s.add(hinge(631 + i, n, 300 + 70 * i, 460 + 90 * i), 0, 0.5)
+    s.add(k.wood(250 + 40 * i, seed=633 + i, hard=0.2), 0.02, 0.25)
+    return k.room(s.x, 0.4, 0.1, 3500)
+
+
+@sound(-28, 2)
+def Dig(i):
+    """The shovel cuts into the sand and throws it aside"""
+    s = k.Score(0.7)
+    s.add(k.noise(0.13, 700, 3200, 641 + i) * k.swell(0.13, 0.03, 0.09), 0, 0.5)
+    s.add(grains(0.30, 420, 643 + i, 1300, 6500, 1.8, 2.6), 0.07, 0.55, 0.25)
+    s.add(step(120, 700, 88, 645 + i, 0.8, 0.2), 0.03, 0.6)
+    return s.x
+
+
+@sound(-28, 2)
+def Pat(i):
+    """A small hand pats the mould"""
+    s = k.Score(0.5)
+    s.add(k.modes(190 + 24 * i, [1, 1.9, 3.1], [0.5, 0.2, 0.1], [0.035, 0.02, 0.01], 0.2), 0, 0.8)
+    s.add(step(160, 1100, 96, 651 + i, 0.8, 0.3), 0.0, 0.6)
+    s.add(grains(0.14, 90, 653 + i, 1400, 5200), 0.02, 0.2)
+    return k.room(s.x, 0.4, 0.08)
+
+
+@sound(-25)
+def Cake(_):
+    """The mould comes off with a soft pop"""
+    s = k.Score(1.7)
+    n = 0.12
+    t = k.time(n)
+    pop = np.sin(2 * np.pi * np.cumsum(260 + 520 * (t / n) ** 2) / k.RATE) * k.swell(n, 0.03, 0.05)
+    s.add(pop, 0, 0.5)
+    s.add(grains(0.22, 160, 661, 1500, 6000), 0.03, 0.16)
+    for i, note in enumerate((72, 77, 81)):
+        s.add(k.kalimba(note, 1.1, 0.30), 0.09 + i * 0.075, side=-0.25 + 0.25 * i)
+    return k.room(s.x, 0.7, 0.14)
+
+
+@sound(-22)
+def Treasure(_):
+    """Something glitters in the sand: a run of bells and a warm chord"""
+    s = k.Score(3.6)
+    for i, note in enumerate((65, 69, 72, 77, 81, 84, 89)):
+        s.add(k.musicbox(note, 1.8, 0.24), i * 0.07, side=-0.5 + 0.16 * i)
+        s.add(k.bell(note + 12, 1.4, 0.08), 0.02 + i * 0.07, side=0.5 - 0.16 * i)
+    for note in (53, 60, 65, 69, 72):
+        s.add(k.string(note, 2.2, 0.20, 0.5), 0.56, side=(note - 62) * 0.05)
+    r = k.rng(671)
+    for _ in range(14):
+        s.add(k.bell(int(r.choice([89, 93, 96, 101])), 0.9, 0.05), 0.5 + r.uniform(0, 1.3), side=r.uniform(-0.8, 0.8))
+    return k.room(s.x, 1.2, 0.22, 7500)
+
+
+@sound(-27)
+def Crumble(_):
+    """A sand cake becomes a pancake"""
+    s = k.Score(0.9)
+    s.add(step(90, 600, 70, 681, 1.0, 0.3, 0.2), 0, 0.8)
+    s.add(grains(0.6, 900, 682, 1100, 5600, 1.3, 3.6), 0.01, 0.6)
+    return k.room(s.x, 0.3, 0.06)
+
+
 # Bausteine und Kuscheltiere --------------------------------------------------
 
 

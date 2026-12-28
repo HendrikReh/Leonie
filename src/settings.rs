@@ -149,6 +149,7 @@ pub struct Profiles {
     pub islands: [crate::portal::IslandSave; 2],
     /// None until something was built
     bricks: [Option<crate::bricks::Save>; 2],
+    sand: [crate::playground::sand::Save; 2],
     pub preferences: [Preferences; 2],
     #[serde(skip)]
     path: PathBuf,
@@ -166,6 +167,7 @@ impl Default for Profiles {
             lumies: default(),
             islands: default(),
             bricks: default(),
+            sand: default(),
             preferences: default(),
             path: PathBuf::new(),
             warning: false,
@@ -207,6 +209,7 @@ impl Profiles {
         if let Some(save) = &self.bricks[self.active] {
             j.bricks = crate::bricks::Bricks::restore(save, &mut j.friends);
         }
+        j.playground.sand = crate::playground::Sandbox::restore(&self.sand[self.active]);
         j
     }
     pub fn remember_bricks(&mut self, game: &crate::Journey) {
@@ -214,6 +217,14 @@ impl Profiles {
         let slot = self.active;
         if self.bricks[slot] != save {
             self.bricks[slot] = save;
+            self.save();
+        }
+    }
+    pub fn remember_sand(&mut self, game: &crate::Journey) {
+        let save = game.playground.sand.save();
+        let slot = self.active;
+        if self.sand[slot] != save {
+            self.sand[slot] = save;
             self.save();
         }
     }

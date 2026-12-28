@@ -12,13 +12,13 @@ Die fünf Sterne kannst du unterwegs sammeln. Auch ohne Sterne lässt sich die G
 | Bestätigen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Eingabe oder Leertaste |
 | Springen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Leertaste |
 | Leiter selbst klettern | <img src="assets/controls/stick.png" width="28" alt="stick"> hoch oder runter, loslassen zum Anhalten | W/S oder Pfeil hoch/runter |
-| Kuscheltier, Baustein oder Bildkarte aussuchen, Baustein drehen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
+| Kuscheltier, Baustein, Bildkarte oder Sandförmchen aussuchen, Baustein drehen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
 | Hochheben, kuscheln, Baustein nehmen oder hinstellen, Herzstein berühren | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
 | Hinsetzen, zurücklegen, Baustein hinstellen oder mit freien Händen zaubern | <img src="assets/controls/square.png" width="28" alt="viereck"> | F |
 | Leiter automatisch, Rutsche, Tür | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
 | Aufräumen | An der Truhe <img src="assets/controls/square.png" width="28" alt="viereck"> halten | F halten |
 | Pause | <img src="assets/controls/options.png" width="28" alt="options"> oder am Boden <img src="assets/controls/circle.png" width="28" alt="kreis"> | Escape oder P |
-| In der Luft stampfen: im Haus jederzeit, im Garten, sobald Ina wach ist | <img src="assets/controls/circle.png" width="28" alt="Kreis"> | C |
+| In der Luft stampfen: im Haus und auf dem Spielplatz jederzeit, im übrigen Garten, sobald Ina wach ist | <img src="assets/controls/circle.png" width="28" alt="Kreis"> | C |
 | Zurück | <img src="assets/controls/circle.png" width="28" alt="kreis"> | Escape |
 | Neu starten | Pause → Neu starten | F5 |
 
@@ -68,11 +68,25 @@ Kuschle mit Ina und folge dem Schmetterling bis zum Herz an der Glastür. Mit <i
 
 Am Apfelbaum gibt es drei gepunktete Pilze. Spring auf einen Pilz oder stell dich darauf und hüpf einmal hoch. Eine Spur fliegt zur passenden Blüte. Die Reihenfolge ist egal und es gibt kein Zeitlimit. Sind alle drei Blüten offen, geh zum Herzstein unter dem Baum.
 
+### Der Spielplatz
+
+Hinter dem Teich führt rechts ein Rosenbogen auf den Spielplatz. Er ist schon beim ersten Gartenbesuch offen. Punkte oder Aufgaben gibt es hier nicht.
+
+**Schaukel:** Setz dich mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** auf einen der beiden Sitze. Drücke <img src="assets/controls/stick.png" width="28" alt="linker Stick"> oder **A** / **D** im Takt hin und her, dann schwingt Leonie immer höher. Den Stick nach oben oder unten zu halten geht auch, nur etwas langsamer. Mit <img src="assets/controls/cross.png" width="28" alt="Kreuz"> oder der **Leertaste** springt sie ab und fliegt nach vorn. Mit dem Hexenhut kann sie danach schweben. <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** bremst die Schaukel sanft ab.
+
+**Spielturm:** Hinauf geht es über die Leiter, das Kletternetz oder die Rutsche. Hinunter kommst du auf denselben Wegen, an der Rutschstange oder über die Hangelstangen. Lauf einfach auf Leiter oder Netz zu, oben genügt ein Schritt in Richtung Kante. An den Hangelstangen geht es zur Seite, auch vom Boden zurück auf den Turm. Mit <img src="assets/controls/cross.png" width="28" alt="Kreuz"> lässt Leonie überall los.
+
+**Sandkasten:** Mit <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> oder **Q** / **R** suchst du die Schaufel oder eines von sechs Förmchen aus. Der Lichtring zeigt, wo du arbeitest. <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** backt einen Kuchen. Vor einem fertigen Kuchen schmückt dieselbe Taste ihn mit Fähnchen, Muscheln, Blüten oder Kerze. Wo der Sand glitzert, liegt etwas vergraben: Es gibt **sechs Schätze**. Sie sammeln sich in der Schale am Rand und lassen sich dort wieder verstecken, wenn alle gefunden sind. Spring hoch und stampfe mit <img src="assets/controls/circle.png" width="28" alt="Kreis"> oder **C**, um Kuchen platt zu machen. Ein Kuscheltier musst du zum Backen und Graben vorher absetzen.
+
+Schläft Ina noch, schaukelt und rutscht sie in Leonies Armen mit. Ist sie wach, nimmt sie den zweiten Sitz, rutscht hinterher und backt in ihrer Ecke einen Igelkuchen. Kuchen und Schätze werden für jedes Profil gespeichert.
+
 ### Inas erste Umarmung
 
 Berühre den Stein mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder einem Klick auf **Berühren**. Schau auf Inas Nase! Du kannst die Szene jederzeit pausieren. Danach läuft Ina mit dir mit. Geh zu ihr und drück die Kuscheltaste, wenn du sie noch einmal umarmen möchtest.
 
-Im Zimmer trägt Leonie ihre Paillettenschleife. Zum Krabbeln in die Höhle nimmt sie die Kopfbedeckung ab. Nach der ersten erwiderten Umarmung trägt sie das Hexenkleid mit dem wippenden Hut. Die Szene dauert 46,5 Sekunden. Beim erneuten Kuscheln drückt Ina dich gleich wieder.
+Im Zimmer trägt Leonie ihre Paillettenschleife. Zum Krabbeln in die Höhle nimmt sie die Schleife ab. Nach der ersten erwiderten Umarmung trägt sie das Hexenkleid mit dem wippenden Hut, auch beim Krabbeln. Die Szene dauert 46,5 Sekunden. Beim erneuten Kuscheln drückt Ina dich gleich wieder.
+
+Was Leonie beim Kuscheln sagt, wechselt: von „Ich habe dich lieb!“ über „Hihi, du kitzelst!“ bis „Achtung, Kuschelangriff!“. Erst wenn alle neun Sätze dran waren, kommt einer wieder.
 
 Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** eine Herzwelle aus. Probier das neben den Blumen am Baum. Drück in der Luft ein zweites Mal die Sprungtaste für den Doppelsprung. Halte die Taste beim Fallen zum Schweben gedrückt. Das geht erst, wenn Leonie ihren Hexenhut bekommen hat. Sie dreht dann eine Pirouette, bekommt Flügel aus Licht und zieht Glitzerbänder hinter sich her. Der leuchtende Kreis am Boden zeigt, wo sie landet. Mit der Maus benutzt du dafür die rechte Maustaste.
 
@@ -181,6 +195,7 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel und Herzbaum-Insel teilen sich eine
 | `assets/zimmer/Kinderzimmer.glb` | Zimmer, Zelt, Holzkatze, Ausblick | `art/zimmer/build.py` mit `weich.py` |
 | `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py` und `kueche.py` |
 | `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
+| `assets/spielplatz/Spielplatz.glb` | Rosenbogen, Schaukel, Spielturm, Sandkasten, Förmchen und Schätze | `art/spielplatz/build.py` |
 | `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken | `art/insel/build.py` |
 | `assets/bausteine/Bausteine.glb`, `Karte1.png` bis `Karte6.png` | Bausteine, Truhe, Kartentafel und die Bilder der Karten | `art/bausteine/build.py` |
 | `assets/titel/Titel.glb` | Buchstaben des Startbildschirms | `art/titel/build.py` |
@@ -243,6 +258,14 @@ cargo test --release --locked room_tests
 
 Der Export enthält die Farben und die Windstärke an den Meshes. Die Bäume im Hintergrund teilen sich fünf Modelle. Rasen, Büsche und Bäume sparen den Grundriss des Hauses aus (`PLOT` und `WING`). Bevy platziert die Szene am Gartenursprung und steuert Portal, Sammelobjekte und Interaktionen. Beim Ändern der Pilzkappen müssen ihre Mittelpunkte und Höhen zu den Landeflächen passen. Der Grafiktest mit `LEONIE_ROOM_TEST=1` speichert zusätzlich die Ansichten `witch.png`, `friends.png` und `apple-garden.png` im Testverzeichnis.
 
+### Spielplatz in Blender
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/spielplatz/build.py
+```
+
+`build.py` liest Orte und Maße aus den Konstanten am Anfang von `src/playground.rs`, damit Modell, Boden und Bewegungen zusammenpassen. Ändere sie dort und exportiere danach neu. Hecken, Blumen und die ebene Fläche unter dem Spielplatz gehören zu `art/garten/build.py`.
+
 ### Figuren und Spieltests
 
 Die animierten Figuren liegen in `assets/leonie/Leonie.glb` und `assets/ina/Ina.glb`. Die zwei Dateien in `assets/pair/` liefern die synchronisierten Bewegungen der Umarmung. Beide Animationen laufen auf den bereits sichtbaren Skeletten. Bei einem neuen Blender-Export prüft `cargo test --release --locked actors::` die Clip-Reihenfolge, die Gelenkpfade und die Dauer. Die deutsche Sprachausgabe läuft weiterhin über die Einstellungen des aktiven Profils.
@@ -273,6 +296,8 @@ Mit `LEONIE_SLIDE_TEST=1` und `LEONIE_PAD_TEST=1` läuft Leonie auf die Rutsche,
 
 Mit `LEONIE_BAU_TEST=1` holt Leonie Teile aus der Truhe, baut das Tor der Bildkarte, läuft hindurch, stampft es um, klettert auf eine Treppe, räumt auf und wählt eine Karte. Der Test prüft dabei Vorschau, Feier und Speichern. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
 
+Mit `LEONIE_SPIEL_TEST=1` geht Leonie durch den Rosenbogen und benutzt jedes Spielgerät: Sie schaukelt und springt ab, klettert, hangelt in beide Richtungen, rutscht, läuft die Rutsche hinauf, backt, schmückt und gräbt. Der Test prüft, dass sie überall wieder auf eigenen Füßen steht und dass Ina mitspielt. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
+
 Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
@@ -295,7 +320,7 @@ Doppelklicke auf **Stimmenstudio.command**. Beim ersten Start baut der Mac das k
 
 Mit **Anhören** kannst du die Probe prüfen und mit **Neu aufnehmen** noch einmal beginnen. Klicke vor dem Wechsel zu einem anderen Satz auf **Übernehmen**, wenn du die Probe behalten möchtest. Das Spiel verwendet sie beim nächsten Abspielen des Satzes automatisch. **Eigene Aufnahme entfernen** legt die gespeicherte Datei nach einer Rückfrage in den Papierkorb. Danach übernimmt wieder die Mädchenstimme.
 
-Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Die vier Sätze sind „Ich habe dich lieb!“, „Du hast mir gefehlt!“, „Noch höher!“ und „Hui!“. Die letzten beiden gehören zu den Spieltipps.
+Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein sowie „Noch höher!“ und „Hui!“ aus den Spieltipps.
 
 ### Mitgelieferte deutsche Stimmen
 
@@ -310,7 +335,7 @@ target/voice-lab/env/bin/hf download mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesi
 target/voice-lab/env/bin/python tools/make_voices.py
 ```
 
-Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
+Mit `--only cuddleSoft cuddleFun` entstehen nur diese Gruppen. Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
 
 ### Musik und Geräusche erzeugen
 

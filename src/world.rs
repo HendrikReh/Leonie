@@ -154,6 +154,8 @@ pub fn look(name: &str) -> Option<Look> {
         "rinde" => Look::new(Bark, 1.0, 1.15, 0.62).mottle(0.42).pile(0.15),
         "wiese" => Look::new(Meadow, 0.85, 0.9, 0.55).mottle(0.40).pile(0.35),
         "fels" => Look::new(Rock, 1.5, 0.75, 0.40).mottle(0.40),
+        // Damp sand of the playground with a few bright grains
+        "sand" => Look::new(Paper, 2.6, 0.95, 0.34).mottle(0.26).sparkle(0.05),
         "blatt" => Look::new(Paper, 0.35, 0.35, 0.20)
             .wind(0.075)
             .mottle(0.30)
@@ -195,7 +197,7 @@ fn finish(name: &str, base: &mut StandardMaterial) {
         "holz" | "quer" | "wood" => (0.55, 0.34, 0.),
         "papier" | "matte" => (0.72, 0.30, 0.),
         "putz" => (0.92, 0.18, 0.),
-        "rinde" | "wiese" | "fels" => (0.94, 0.14, 0.),
+        "rinde" | "wiese" | "fels" | "sand" => (0.94, 0.14, 0.),
         "blatt" => (0.62, 0.26, 0.42),
         "halm" => (0.68, 0.22, 0.36),
         "blüte" => (0.86, 0.16, 0.36),

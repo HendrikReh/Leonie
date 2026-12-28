@@ -5,7 +5,7 @@ app="$PWD/target/Leonies Stimmenstudio.app"
 exe="$app/Contents/MacOS/Studio"
 if [[ ! -x "$exe" || tools/Studio.swift -nt "$exe" || src/voice.rs -nt "$exe" || "$0" -nt "$exe" ]]; then
     mkdir -p "$app/Contents/"{MacOS,Resources}
-    /usr/bin/awk -F'[,"]' '/^    [A-Za-z]+, Leonie, "/ { gsub(/^ +/, "", $1); print $1 "\t" $4 }' src/voice.rs > "$app/Contents/Resources/lines.tsv"
+    /usr/bin/awk -F'"' '/^    [A-Za-z]+, Leonie, "/ { gsub(/^ +|,.*$/, "", $1); print $1 "\t" $2 }' src/voice.rs > "$app/Contents/Resources/lines.tsv"
     test -s "$app/Contents/Resources/lines.tsv"
     cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

@@ -5,6 +5,7 @@ use crate::{
     glide::Flight,
     movement::{Goal, Interaction},
     play::Toy,
+    playground::Play,
     view::Part,
     voice::Line,
 };
@@ -221,7 +222,7 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
         {
             return ("Talk", t % 2.);
         }
-        return if g.speed > 0.1 {
+        return if g.speed > 0.1 && g.ina_seat().is_none() {
             run(g.heart.step)
         } else {
             ("Plush", t % 2.)
@@ -229,6 +230,11 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     }
     if let Some(f) = g.slide_progress() {
         return ("Slide", f * 2.6);
+    }
+    if let Some(Interaction::Play(toy)) = g.riding()
+        && matches!(toy, Play::Swing(_) | Play::Chute)
+    {
+        return ("Slide", 1.25);
     }
     if g.riding().is_some() || g.crawling() {
         return ("Idle", t % 3.);
@@ -258,6 +264,15 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     }
 }
 
+/// She changes her clothes only once, never on the way into the den.
+fn wears(g: &Journey, clothes: &str) -> bool {
+    match clothes {
+        "leonie.witch" => g.wears_hat(),
+        "leonie.bow" => !g.wears_hat() && !g.crawling(),
+        _ => !g.wears_hat(),
+    }
+}
+
 fn animate(
     g: Res<Journey>,
     mut players: Query<(&mut AnimationPlayer, &Rig)>,
@@ -272,14 +287,8 @@ fn animate(
         }
         player.play(node).pause().set_seek_time(s);
     }
-    let witch = g.wears_hat();
     for (id, mut vis) in &mut outfits {
-        let show = match id.0.as_str() {
-            "leonie.witch" => witch,
-            "leonie.bow" => !witch && !g.crawling(),
-            _ => !witch,
-        };
-        *vis = if show {
+        *vis = if wears(&g, &id.0) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -309,6 +318,7 @@ fn adjust(
         return;
     }
     let climb = matches!(g.riding(), Some(Interaction::Up | Interaction::Down));
+    let toy = g.play_pose().map_or(0., |p| p.share);
     let crawl = g.crawling();
     let track = sample(Actor::Leonie, &g).0;
     for (name, by, mut bone) in &mut joints {
@@ -317,6 +327,17 @@ fn adjust(
         }
         let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
         let swing = g.step.sin() * if side == "L" { 1. } else { -1. };
+        if toy > 0. {
+            if joint == "Root"
+                && let Some(low) = g.play_squat()
+            {
+                bone.translation.y = bone.translation.y.lerp(low, toy);
+            }
+            if let Some(pose) = g.play_joint(joint, side) {
+                bone.rotation = bone.rotation.slerp(pose, toy);
+            }
+            continue;
+        }
         let angle = match joint {
             "Root" if track == "Jump" => {
                 bone.translation.y = 0.444;
@@ -462,6 +483,27 @@ mod tests {
                     .position(|n| n["name"] == pair["nodes"][src]["name"])
                     .unwrap();
                 assert_eq!(path(&model, dst), path(&pair, src));
+            }
+        }
+    }
+
+    #[test]
+    fn a_witch_crawls_in_her_witch_clothes() {
+        for awake in [false, true] {
+            let mut game = if awake {
+                Journey::checkpoint(true)
+            } else {
+                Journey::default()
+            };
+            for (feet, crawls) in [
+                (vec3(0., 0.01, 1.), false),
+                (vec3(crate::movement::DEN, 0.01, -3.1), true),
+            ] {
+                game.feet = feet;
+                assert_eq!(game.crawling(), crawls);
+                assert_eq!(wears(&game, "leonie.witch"), awake);
+                assert_eq!(wears(&game, "leonie.day"), !awake);
+                assert_eq!(wears(&game, "leonie.bow"), !awake && !crawls);
             }
         }
     }

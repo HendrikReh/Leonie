@@ -64,6 +64,8 @@ GATE_X, HOUSE = 6.95, 8.0
 PLOT = (-9.5, 14.35, HOUSE, 20.2)
 WING = (-9.5, -0.9, HOUSE, 29.8)
 CAPS = [(0.0, 1.2), (-3.1, -1.7), (3.1, -1.7)]
+# The playground of art/spielplatz lies on the same level behind the rose arch.
+PLAY = (10.0, 22.9, -5.9, 7.3)
 leaf, leaf_shade, leaf_tip = leaf_shape(0.30, 0.25, 0.30, 3)
 
 
@@ -71,7 +73,8 @@ def outside(x, z):
     """Metres beyond the flat meadow and the lawn around the house"""
     meadow_ = np.hypot(np.maximum(np.abs(x) - 10.4, 0), np.maximum(np.maximum(z - 8.8, -6.9 - z), 0))
     lawn = np.hypot(np.maximum(np.abs(x - 2.4) - 15.4, 0), np.maximum(np.maximum(z - 33.5, 8.0 - z), 0))
-    return np.minimum(meadow_, lawn)
+    play = np.hypot(np.maximum(np.maximum(PLAY[0] - x, x - PLAY[1]), 0), np.maximum(np.maximum(PLAY[2] - z, z - PLAY[3]), 0))
+    return np.minimum(np.minimum(meadow_, lawn), play)
 
 
 def beside(x, z):
@@ -99,6 +102,18 @@ STONES = [(0.15 * np.cos(i * 2.0), 4.76 - 0.94 * i) for i in range(8)]
 HIDDEN = [(-8.37 + 0.14 * (i % 2), 2.77 - i * 0.63) for i in range(9)]
 
 
+STEPS = [(8.75, -0.35), (9.60, -0.66), (10.45, -0.92), (11.32, -0.95), (12.15, -0.70), (12.98, -0.42), (13.85, -0.36), (14.75, -0.30), (15.60, 0.10), (16.25, 0.80), (16.75, 1.62)]
+
+
+def toys(x, z):
+    """Negative where the wood chips, the sandbox and the fence of the playground lie"""
+    chips = [((14.1, 2.2), (2.45, 2.15)), ((14.4, -3.0), (3.4, 1.30)), ((17.3, -1.9), (2.5, 1.85)), ((20.0, -3.35), (2.05, 1.25))]
+    d = np.min([np.hypot((x - c[0]) / r[0], (z - c[1]) / r[1]) - 1.04 for c, r in chips], 0)
+    d = np.minimum(d, np.maximum(np.abs(x - 18.9) - 2.28, np.abs(z - 4.0) - 1.73))
+    d = np.minimum(d, np.min([np.hypot(x - a, z - b) for a, b in STEPS], 0) - 0.40)
+    return np.minimum(d, np.maximum(np.abs(x - 20.3) - 0.80, np.abs(z - 2.18) - 0.20))
+
+
 def meadow(p):
     x, z = p[:, 0], p[:, 2]
     c = blend(np.repeat(srgb("4c9a4f")[None], len(p), 0), srgb("a9d75c"), flecks(p * vec(1, 0, 1), 0.62, 2.0))
@@ -122,7 +137,9 @@ u = np.linspace(-1, 1, 221)
 spread = lambda s: np.sign(s) * np.where(np.abs(s) < 0.62, np.abs(s) / 0.62 * 13.0, 13.0 + 21 * (np.abs(s) - 0.62) + 268 * (np.abs(s) - 0.62) ** 2 + 0 * s)
 depth = spread(u) - 1.0
 depth = np.sort(np.concatenate([depth[np.abs(depth - HOUSE) > 0.12], [HOUSE - 0.06, HOUSE + 0.12]]))
-x, z = np.meshgrid(spread(u), depth, indexing="ij")
+across = spread(u)
+across = np.sort(np.concatenate([across[(across < 12.9) | (across > 24.2)], np.arange(13.0, 24.2, 0.24)]))
+x, z = np.meshgrid(across, depth, indexing="ij")
 v = np.stack([x, high(x, z), z], -1).astype(F32)
 flat = outside(x, z) < 0.05
 v[..., 1] += np.where(flat, -0.008, 0.10 * drift(v.reshape(-1, 3), 0.9, 3.0).reshape(x.shape) * step(0.5, 6, outside(x, z)))
@@ -199,7 +216,7 @@ def free(p, roomy=0.0):
     k &= np.hypot(x - TREE[0], z - TREE[2]) > 1.0
     k &= np.min([np.hypot(x - a, z - b) for a, b in CAPS], 0) > 0.55
     k &= np.abs(x - path_x(z)) + 9 * (z > -7.4) > 0.8
-    return k
+    return k & (toys(x, z) > roomy)
 
 
 def field_points(count, reach):
@@ -211,7 +228,10 @@ green = Ding("Wiesengras")
 p = field_points(98000, 6.0)
 lawn = np.stack([rng.uniform(-16.5, 20.0, 60000), np.zeros(60000), rng.uniform(8.0, 34.0, 60000)], 1).astype(F32)
 lawn = lawn[(beside(lawn[:, 0], lawn[:, 2]) > 0.1) & (lawn[:, 2] > 8.9)]
-p = np.concatenate([p, lawn])
+more = np.random.default_rng(77)
+play = np.stack([more.uniform(16.0, 28.5, 62000), np.zeros(62000), more.uniform(-12.0, 9.5, 62000)], 1).astype(F32)
+play = play[(play[:, 0] > 16.6) | (play[:, 2] > 8.0)]
+p = np.concatenate([p, lawn, play])
 out = outside(p[:, 0], p[:, 2])
 p = p[free(p) & (rng.random(len(p)) < 1 - 0.80 * step(0.5, 6.0, out))]
 out = outside(p[:, 0], p[:, 2])
@@ -255,6 +275,13 @@ q = q[free(q, 0.06)]
 q[:, 1] = high(q[:, 0], q[:, 2])
 stems_.append(q)
 heads_.append(np.where(rng.random(len(q)) < 0.8, 0, 3))
+# The meadow of the playground
+for i, (a, b) in enumerate([(12.0, 5.4), (12.4, 0.9), (13.2, -0.9), (16.2, 5.9), (17.6, 0.6), (19.6, 0.2), (21.2, 0.8), (21.3, 5.7), (12.0, -4.4), (21.4, -1.2), (12.1, 3.2), (16.6, -4.6), (23.4, -3.0), (23.7, 1.5), (23.5, 5.0), (19.0, -6.6), (14.0, -6.7)]):
+    q = np.stack([a + more.normal(0, 0.50, 18), np.zeros(18), b + more.normal(0, 0.36, 18)], 1).astype(F32)
+    q = q[free(q, 0.06)]
+    q[:, 1] = high(q[:, 0], q[:, 2])
+    stems_.append(q)
+    heads_.append(np.where(more.random(len(q)) < 0.72, i * 5 % 6, more.integers(0, 6, len(q))))
 foot, kind = np.concatenate(stems_), np.concatenate(heads_)
 tall = np.array([k[3] for k in KIND])[kind] * rng.uniform(0.7, 1.35, len(foot))
 lean = unit(np.stack([rng.normal(0, 0.22, len(foot)), np.ones(len(foot)), rng.normal(0.18, 0.25, len(foot))], 1))
@@ -298,14 +325,21 @@ ROSES = [[srgb("ff8db0"), srgb("ffc9d9")], [srgb("fff4e2")], [srgb("ffd36b"), sr
 for s in SIDES:
     for j in range(12):
         a = s * (10.7 + 0.45 * np.sin(j * 2.3 + s)), -6.7 + j * 1.24
-        if abs(a[1] - 0.9) < 1.6 and s > 0:
-            a = (a[0] + 0.7, a[1])
+        if s > 0 and -3.1 < a[1] < 1.35:
+            continue  # the rose arch and the way to the playground
+        if s > 0 and a[1] < -6:
+            a = (a[0], -7.2)
         bush(hedge, a, rng.uniform(0.62, 0.95), 330, [GREENS[(j + 1) % 5] * 0.85, GREENS[j % 5]], ROSES[(j + (s > 0)) % 5])
 for j in range(11):
     a = -9.2 + j * 1.85
     if abs(a - path_x(-7.6)) < 1.1 or abs(a) < 1.2:
         continue
     bush(hedge, (a, -7.7 - 0.4 * np.sin(j * 1.9)), rng.uniform(0.7, 1.05), 330, [GREENS[j % 5] * 0.8, GREENS[(j + 2) % 5]], ROSES[(j * 2) % 5])
+for j in range(9):  # around the playground
+    a = 11.9 + 1.35 * j
+    bush(hedge, (a, -6.55 - 0.35 * np.sin(j * 1.7)), more.uniform(0.75, 1.10), 330, [GREENS[(j + 2) % 5] * 0.8, GREENS[j % 5]], ROSES[(j * 2 + 1) % 5])
+for j in range(10):
+    bush(hedge, (23.35 + 0.3 * np.sin(j * 2.1), -6.0 + 1.36 * j), more.uniform(0.75, 1.05), 320, [GREENS[j % 5] * 0.85, GREENS[(j + 3) % 5]], ROSES[(j * 3 + 2) % 5])
 for i in range(26):
     a = rng.uniform(0, 2 * np.pi)
     q = rng.uniform(3, 10)
@@ -342,7 +376,7 @@ hedge.done()
 
 # Boulders in the grass, half sunk and mossy
 boulders = Ding("Findlinge")
-for i, (a, b, r) in enumerate([(9.7, -2.2, 0.42), (9.9, -1.5, 0.28), (-9.6, 4.9, 0.46), (-9.9, 5.6, 0.26), (3.0, -6.3, 0.40), (-3.6, -6.0, 0.46), (-4.2, -6.4, 0.30), (9.2, 7.6, 0.38), (-2.7, 7.7, 0.24), (12.6, -8.6, 1.0), (-13.5, -3.0, 0.9), (4.6, -10.8, 0.9), (-9.4, -10.8, 1.1), (13.5, 4.5, 0.8), (-6.0, -14.0, 1.3), (8.0, -15.0, 1.4)]):
+for i, (a, b, r) in enumerate([(9.75, 1.75, 0.36), (9.35, 2.15, 0.22), (-9.6, 4.9, 0.46), (-9.9, 5.6, 0.26), (3.0, -6.3, 0.40), (-3.6, -6.0, 0.46), (-4.2, -6.4, 0.30), (9.2, 7.6, 0.38), (-2.7, 7.7, 0.24), (12.6, -8.9, 1.0), (-13.5, -3.0, 0.9), (4.6, -10.8, 0.9), (-9.4, -10.8, 1.1), (24.6, 6.6, 0.8), (-6.0, -14.0, 1.3), (8.0, -15.0, 1.4)]):
     c_ = vec(a, high(np.float32(a), np.float32(b)) + r * 0.12, b)
     f = lambda p: (egg(p, c_, vec(1.15, 0.75, 0.9) * r, turned(0, i * 1.3, 0.1)) + rock((p - c_) / r, 0.9, i * 2.0, 0.13 * r)) * 0.8
     boulders.sculpt(f, (c_ - 1.4 * r, c_ + 1.4 * r), 0.07 * r, 1300, mats["fels"], lambda v, n: blend(blend(np.repeat(srgb("a79c9f")[None], len(v), 0), srgb("d8c6bb"), flecks((v - c_) / r, 1.4, 3)), srgb("7fae5c"), 0.85 * step(0.45, 0.85, n[:, 1] + 0.2 * drift((v - c_) / r, 3, 2))), reach=0.2)

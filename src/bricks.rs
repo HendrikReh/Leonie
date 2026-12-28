@@ -1104,11 +1104,14 @@ impl Journey {
             scale: Vec3::splat(size),
         }
     }
-    /// In the house a stomp knocks buildings down, in the garden it digs.
+    /// In the house a stomp knocks buildings down, in the garden it digs and on
+    /// the playground it flattens sand cakes.
     pub fn can_stomp(&self) -> bool {
         !self.grounded
             && self.riding().is_none()
-            && (self.enchanted() || !self.outside() && self.bricks.carried.is_none())
+            && (self.enchanted()
+                || self.at_playground()
+                || !self.outside() && self.bricks.carried.is_none())
     }
     /// One tick of building at the end of a step
     pub fn build(&mut self, holding: bool) {

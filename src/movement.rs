@@ -4,6 +4,8 @@ use crate::{Actions, Menu, Profiles, controls::Page, jump::Jumps, settings::Aids
 use crate::{
     enchantment::{CHARGE, DOOR, Magic, Wonder},
     garden,
+    playground::{self, Play, Playground},
+    voice::Line,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -132,6 +134,8 @@ pub enum Interaction {
     Investigate,
     BackGarden,
     Door(crate::home::Door),
+    /// Anything on the playground
+    Play(Play),
 }
 
 const CLIMB_TICKS: u32 = 160;
@@ -151,6 +155,7 @@ enum Ride {
         up: bool,
         automatic: bool,
     },
+    Play(playground::Ride),
 }
 
 #[derive(Resource)]
@@ -172,6 +177,8 @@ pub struct Journey {
     pub magic: Magic,
     pub passage: crate::portal::Passage,
     pub lumies: crate::lumies::Rescues,
+    pub playground: Playground,
+    pub cuddles: crate::voice::Cuddles,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -205,6 +212,8 @@ impl Default for Journey {
             magic: default(),
             passage: default(),
             lumies: default(),
+            playground: default(),
+            cuddles: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -244,7 +253,35 @@ impl Journey {
             Ride::Slide { .. } => Interaction::Slide,
             Ride::Ladder { up: true, .. } => Interaction::Up,
             Ride::Ladder { up: false, .. } => Interaction::Down,
+            Ride::Play(ride) => Interaction::Play(ride.kind),
         })
+    }
+    /// The toy of the playground that carries Leonie
+    pub fn play_ride(&self) -> Option<playground::Ride> {
+        match self.ride {
+            Some(Ride::Play(ride)) => Some(ride),
+            _ => None,
+        }
+    }
+    /// Hands and feet on rungs, here or in the bedroom
+    pub fn climbing(&self) -> bool {
+        match self.riding() {
+            Some(Interaction::Up | Interaction::Down) => true,
+            Some(Interaction::Play(toy)) => toy.climbs(),
+            _ => false,
+        }
+    }
+    /// Off a toy and through the air. The speed stays until she lands.
+    pub fn leap(&mut self, velocity: Vec3) {
+        self.velocity = velocity;
+        self.playground.fling = velocity.xz();
+        self.jumps.clear();
+        self.heart.air_used = false;
+        self.grounded = false;
+        self.air = 7;
+        if velocity.x.abs() > 1. {
+            self.yaw = std::f32::consts::FRAC_PI_2 * velocity.x.signum();
+        }
     }
     /// Really in the air, not just a moment between two contacts at an edge
     pub fn airborne(&self) -> bool {
@@ -309,12 +346,18 @@ impl Journey {
         if self.guide.is_some() && self.feet.xz().distance(EXIT.xz()) < 1.38 {
             return Some(Interaction::Leave);
         }
-        // A friend placed at the top of the ladder must still be retrievable.
-        if let Some(toy) = self.friends.choice(self.feet) {
+        // A friend placed at the top of the ladder must still be retrievable. In
+        // the sandbox the marked spot decides.
+        if let Some(toy) = self.friends.choice(self.feet)
+            && self.sand_choice().is_none_or(|_| self.sand_friend(toy))
+        {
             return Some(Interaction::Pickup(toy));
         }
         if self.crawling() {
             return None;
+        }
+        if let Some(toy) = self.play_choice() {
+            return Some(Interaction::Play(toy));
         }
         self.traversal()
             .or_else(|| self.friends.held.map(|_| Interaction::Hug))
@@ -395,7 +438,7 @@ impl Journey {
         self.goal = Goal::Follow;
         self.guide = Some((self.tick, self.feet));
     }
-    fn interact(&mut self, action: Interaction, _menu: &mut Menu) {
+    pub(crate) fn interact(&mut self, action: Interaction, _menu: &mut Menu) {
         self.velocity = Vec3::ZERO;
         self.jumps.clear();
         self.bounce = default();
@@ -415,6 +458,13 @@ impl Journey {
             Interaction::Hug => {
                 self.goal = Goal::Hug;
                 self.hug_start = self.tick;
+                // The first words belong to the story.
+                let first = match self.friends.held {
+                    _ if self.awake() => None,
+                    Some(Toy::Ina) | None => Some(Line::Love),
+                    _ => Some(Line::Missed),
+                };
+                self.cuddles.next(first, self.tick);
                 self.magic.cuddle = self.awake() && self.friends.held.is_none();
                 self.magic.press = None;
                 self.yaw = 0.;
@@ -433,7 +483,15 @@ impl Journey {
                 })
             }
             Interaction::Up | Interaction::Down => self.mount(action, true),
+            Interaction::Play(toy) => self.play(toy, true),
         }
+    }
+
+    fn play(&mut self, toy: Play, automatic: bool) {
+        self.velocity = Vec3::ZERO;
+        self.jumps.clear();
+        self.bounce = default();
+        self.ride = Some(Ride::Play(self.play_start(toy, automatic)));
     }
 
     fn mount(&mut self, action: Interaction, automatic: bool) {
@@ -504,8 +562,25 @@ impl Journey {
         true
     }
 
+    /// Puts Leonie on a toy for the gallery and lets `ticks` pass.
+    #[cfg(feature = "playtest")]
+    pub fn stage(&mut self, toy: Play, ticks: u32, stick: Vec2) {
+        self.grounded = true;
+        self.playground.sand.spot = Some(vec2(0.35, 0.2));
+        self.play(toy, true);
+        for _ in 0..ticks {
+            self.tick += 1;
+            self.previous = self.feet;
+            if let Some(Ride::Play(ride)) = self.ride {
+                self.ride = self.play_on(ride, stick, false, false).map(Ride::Play);
+            }
+            self.play_along();
+            self.follow();
+        }
+    }
     fn traverse(&mut self, ride: Ride, input_y: f32, interact: bool) {
         match ride {
+            Ride::Play(_) => unreachable!("moved by the playground"),
             Ride::Slide {
                 start,
                 elapsed,
@@ -619,6 +694,15 @@ impl Journey {
         self.grounded = false;
     }
 
+    #[cfg(test)]
+    pub fn ride_for_test(&mut self, ride: Option<playground::Ride>) {
+        self.ride = ride.map(Ride::Play);
+    }
+    #[cfg(test)]
+    pub fn advance_for_test(&mut self, dir: Vec2, sweep: impl FnOnce(Vec3, Vec3) -> (Vec3, bool)) {
+        self.advance(dir, None, Aids::default(), 0.01, sweep);
+    }
+
     fn advance(
         &mut self,
         dir: Vec2,
@@ -643,7 +727,14 @@ impl Journey {
         {
             dir = Vec2::new(towards_gap.signum(), 0.45) * dir.y * 0.9;
         }
-        let v = Vec3::new(dir.x, 0., dir.y) * if crawl { 2.1 } else { 5. };
+        let mut v = Vec3::new(dir.x, 0., dir.y) * if crawl { 2.1 } else { 5. };
+        // A leap from the swing carries on while she steers.
+        let fling = &mut self.playground.fling;
+        if self.grounded {
+            *fling = Vec2::ZERO;
+        }
+        *fling *= 1. - 0.45 * dt;
+        v = (v + vec3(fling.x, 0., fling.y)).clamp_length_max(7.5);
         if crawl {
             self.jumps.clear();
         }
@@ -714,6 +805,7 @@ impl Journey {
                     self.discover(Wonder::Roots);
                 }
                 self.knock_down(crate::bricks::STOMP);
+                self.sand_flatten();
             }
             self.magic.spring = None;
             self.velocity.y = 0.;
@@ -748,10 +840,14 @@ fn companion(
     if menu.page != Page::Playing {
         return;
     }
+    game.play_along();
     game.follow();
     game.build(input.charge);
     if std::mem::take(&mut game.bricks.dirty) {
         profiles.remember_bricks(&game);
+    }
+    if std::mem::take(&mut game.playground.sand.dirty) {
+        profiles.remember_sand(&game);
     }
     if game.awake() {
         profiles.remember_garden(game.magic.hearts, game.lumies.saved, &game.passage);
@@ -823,6 +919,11 @@ fn simulate(
         // tower by accident.
         game.knock_down(crate::bricks::BLAST);
     }
+    if let Some(Ride::Play(ride)) = game.ride {
+        let next = game.play_on(ride, input.direction, interact, jump.is_some());
+        game.ride = next.map(Ride::Play);
+        return;
+    }
     if let Some(ride) = game.ride {
         game.traverse(ride, input.direction.y, interact);
         return;
@@ -856,6 +957,8 @@ fn simulate(
                 game.bricks.turn = (i32::from(game.bricks.turn) - cycle).rem_euclid(4) as u8;
             } else if game.interaction() == Some(Interaction::Chest) {
                 game.bricks.browse(cycle);
+            } else if game.sand_choice().is_some() {
+                game.sand_browse(cycle);
             } else {
                 game.friends.cycle(feet, cycle);
             }
@@ -871,8 +974,19 @@ fn simulate(
     if jump.is_none() && game.settle_on_slide(direction) {
         return;
     }
+    if jump.is_none() {
+        if let Some(toy) = game.play_approach(direction) {
+            game.play(toy, false);
+            return;
+        }
+        if game.play_sit(direction) {
+            game.play(Play::Chute, true);
+            return;
+        }
+    }
     let island = game.passage.island;
     let was_outside = game.outside();
+    let stood = game.grounded;
     let home = game.walkable_home();
     let capsule = shape.get_or_insert_with(|| Collider::capsule(RADIUS, 0.73));
     game.advance(
@@ -909,8 +1023,14 @@ fn simulate(
             next = home.constrain(feet, next);
             if garden::outdoors(next) {
                 // Soft caps: walk on from any side and jump in place, or land from a distance.
+                // On the slopes of the playground the feet stay down.
                 let floor = garden::floor(next) + 0.01;
-                if next.y <= floor + 0.001 && v.y <= 0. {
+                let slack = if stood && playground::area(next) {
+                    0.09
+                } else {
+                    0.001
+                };
+                if next.y <= floor + slack && v.y <= 0. {
                     next.y = floor;
                     grounded = true;
                 }

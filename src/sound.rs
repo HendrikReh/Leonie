@@ -12,6 +12,7 @@ use crate::{
     lumies::{Lumie, TRIO},
     movement::{Goal, Interaction, MAX_BOUNCE},
     play::Toy,
+    playground::{self, Fun, Pendulum, Play},
     sky::Place,
     voice::Line,
 };
@@ -41,6 +42,8 @@ clips! {
     StepWood 1 2 3 4 5; StepRug 1 2 3 4 5; StepGrass 1 2 3 4 5;
     StepTile 1 2 3 4; StepStone 1 2 3 4; StepSoft 1 2 3; Rung 1 2 3 4;
     Jump 1 2 3; AirJump; Land 1 2 3; Bounce; Cap; Slide;
+    StepSand 1 2 3 4; Swing 1 2; Creak 1 2;
+    Dig 1 2; Pat 1 2; Cake; Treasure; Crumble;
     BlockUp 1 2; BlockDown 1 2; Stack; Push 1 2 3 4;
     Clack 1 2 3 4; Turn 1 2; ChestOpen; ChestClose; Card; Built;
     ToyUp 1 2 3; ToyDown 1 2; Hug;
@@ -158,6 +161,14 @@ fn ground(game: &Journey) -> Clip {
             let slab = |x: f32, z: f32, r: f32| q.distance(vec2(x, z)) < r;
             if garden::cap(game.feet).is_some() {
                 Clip::StepSoft
+            } else if playground::area(game.feet) {
+                if playground::in_sand(game.feet) {
+                    Clip::StepSand
+                } else if game.feet.y > 0.15 {
+                    Clip::StepWood
+                } else {
+                    Clip::StepGrass
+                }
             } else if within(q, vec2(6.95, 6.38), vec2(2.25, 1.25)) {
                 Clip::StepWood
             } else if (0..8).any(|i| slab(0., 4.76 - 0.94 * i as f32, 0.45))
@@ -231,6 +242,12 @@ struct Seen {
     landed: Option<u64>,
     bloom: Option<u64>,
     island: bool,
+    swings: [Pendulum; 2],
+    fun: Option<Fun>,
+    cakes: Option<u64>,
+    crumbs: usize,
+    treasure: Option<u64>,
+    hidden: Option<u64>,
 }
 
 impl Seen {
@@ -269,6 +286,12 @@ impl Seen {
             landed: game.passage.landed,
             bloom: game.passage.bloom_tick,
             island: game.passage.island,
+            swings: game.playground.swings,
+            fun: game.playground.fun.map(|f| f.0),
+            cakes: game.playground.sand.cakes.last().map(|c| c.born),
+            crumbs: game.playground.sand.crumbs.len(),
+            treasure: game.playground.sand.treasure.map(|t| t.1),
+            hidden: game.playground.sand.hidden_at,
         }
     }
 }
@@ -315,6 +338,7 @@ impl Ear {
             self.moves(game, &was, &now);
             self.things(game, &was, &now);
             self.magic(game, &was, &now);
+            self.playground(game, &was, &now);
             self.creatures(game, &was, &now, speaking);
         }
         self.seen = Some(now);
@@ -340,7 +364,8 @@ impl Ear {
     }
 
     fn moves(&mut self, game: &Journey, was: &Seen, now: &Seen) {
-        let climbing = matches!(game.riding(), Some(Interaction::Up | Interaction::Down));
+        let hangs = matches!(game.riding(), Some(Interaction::Play(Play::Rails { .. })));
+        let climbing = game.climbing() || hangs;
         if now.stride != was.stride && climbing {
             self.play(Cue::new(Clip::Rung).tone(((now.feet.y * 2.) as i32).min(3)));
         } else if now.stride != was.stride && now.grounded && game.riding().is_none() {
@@ -461,6 +486,77 @@ impl Ear {
         }
         if now.picnic.is_some() && now.picnic != was.picnic {
             self.play(Cue::new(Clip::Cups).gain(0.7));
+        }
+    }
+
+    fn playground(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        if !game.at_playground() {
+            return;
+        }
+        for i in 0..2 {
+            let (a, b) = (was.swings[i], now.swings[i]);
+            let own = matches!(
+                game.riding(),
+                Some(Interaction::Play(Play::Swing(k))) if k == i
+            );
+            let loud = b.power().min(1.).sqrt() * if own { 1. } else { 0.4 };
+            let mut cue = None;
+            if a.angle * b.angle < 0. && loud > 0.12 {
+                cue = Some(Cue::new(Clip::Swing).gain(loud * loud));
+            } else if a.rate * b.rate < 0. && loud > 0.2 {
+                cue = Some(Cue::new(Clip::Creak).gain(loud));
+            }
+            if let Some(mut cue) = cue {
+                // Faster past the lowest point sounds brighter.
+                cue.speed = 0.86 + 0.24 * loud + 0.04 * (b.rate > 0.) as i32 as f32;
+                self.play(cue);
+            }
+        }
+        let awake = now.awake;
+        if let Some(ride) = game.play_ride() {
+            match (ride.kind, ride.age) {
+                (Play::Chute, 16) => self.play(Cue::new(Clip::Slide)),
+                (Play::Pole, 24) => self.play(Cue::new(Clip::Slide).gain(0.6).tone(5)),
+                (Play::Dig, 12 | 37 | 62) => self.play(Cue::new(Clip::Dig)),
+                (Play::Bake, 46 | 60) => self.play(Cue::new(Clip::Pat)),
+                (Play::Bake, 6) => self.play(Cue::new(Clip::Dig).gain(0.6).tone(4)),
+                (Play::Adorn, 16) => {
+                    let deco = game
+                        .playground
+                        .sand
+                        .cake()
+                        .map_or(0, |i| game.playground.sand.cakes[i].deco);
+                    self.play(Cue::new(Clip::Bud).tone(scale(deco as usize)));
+                }
+                _ => {}
+            }
+        }
+        if now.cakes > was.cakes {
+            let place = game.playground.sand.cakes.last().unwrap().place();
+            self.play(Cue::new(Clip::Cake).gain(near(game, place.xz(), 5.)));
+            if game.play_ride().is_none() && awake {
+                self.later(game, 40, Cue::new(Clip::InaHappy));
+            }
+        }
+        if now.crumbs > was.crumbs {
+            self.play(Cue::new(Clip::Crumble));
+        }
+        if now.treasure.is_some() && now.treasure != was.treasure {
+            self.play(Cue::new(Clip::Treasure));
+            if awake {
+                self.later(game, 120, Cue::new(Clip::InaHappy));
+            }
+        }
+        if now.hidden != was.hidden {
+            self.play(Cue::new(Clip::Hats).gain(0.6));
+        }
+        if now.fun != was.fun && awake {
+            let delay = match now.fun {
+                Some(Fun::Swing(_)) => 170,
+                Some(Fun::Chute) => 95,
+                _ => return,
+            };
+            self.later(game, delay, Cue::new(Clip::InaHappy).gain(0.8));
         }
     }
 

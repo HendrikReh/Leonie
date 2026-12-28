@@ -72,7 +72,7 @@ impl Journey {
     fn guided_view(&self) -> bool {
         self.scene().is_some()
             || self.travel_time().is_some()
-            || self.riding().is_some()
+            || self.riding().is_some() && self.play_squat().is_none()
             || self.goal == Goal::Hug
     }
 
@@ -129,6 +129,14 @@ impl Journey {
                 // The crown is wide and flat, inside it there are only leaves.
                 avoid(garden::TREE + CROWN.0, CROWN.1);
                 avoid(garden::SHED + Vec3::Y * 1.7, vec3(1.9, 1.7, 1.7));
+                avoid(
+                    crate::playground::TOWER + Vec3::Y * 0.9,
+                    vec3(1.25, 0.9, 1.05),
+                );
+                avoid(
+                    crate::playground::TOWER + Vec3::Y * 4.7,
+                    vec3(1.5, 0.7, 1.3),
+                );
             }
         }
         let mut arm = back * radius;

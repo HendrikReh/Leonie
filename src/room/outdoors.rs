@@ -463,6 +463,12 @@ fn corners(k: &mut Kit) {
         object(k, "garden.meadow", p, Motion::Butterfly(p));
         k.butterfly(["FalterRosa", "FalterGelb", "FalterBlau"][i % 3], 0.26);
     }
+    // Two of them live in the roses of the arch.
+    for (i, x) in [9.5, 11.3].into_iter().enumerate() {
+        let p = at(x, 1.7 + 0.4 * i as f32, -0.4 - 0.9 * i as f32);
+        object(k, "garden.meadow", p, Motion::Butterfly(p));
+        k.butterfly(["FalterBlau", "FalterRosa"][i], 0.28);
+    }
     k.parent = None;
     k.prop("Picknick", Transform::from_translation(PICNIC));
     for s in [-1., 1.] {

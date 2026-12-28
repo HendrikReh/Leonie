@@ -57,6 +57,8 @@ GROUPS = {
     "storyIna": (["Sneeze","Name","Really","Wish","Hold","LoveToo"], [0,0.87,2.24,4.52,7.3,9.42,10.88]),
     "gardenVoice": (["Find", "Follow", "Den", "Home", "Tree", "Caps", "Gem"],
                     [0, 1.4, 3.35, 5.12, 7.24, 9.6, 13.1, 15.43]),
+    "cuddleSoft": (["Love","Soft","Tight","Pair"], [0,1.7,4.6,7.3,9.84]),
+    "cuddleFun": (["Love","Tickle","Best","Nose","Attack"], [0,1.7,4.7,6.77,9.87,11.76]),
     "leonie": (["Love", "Missed", "Higher", "Whee"], [0, 2.00, 3.80, 4.94, 5.76]),
     "guideA": (["Find", "Follow", "Bed", "Tent", "Choose", "PickUp", "Cuddle", "CuddleIna"],
                [0, 1.68, 3.8, 6.21, 8.52, 10.36, 11.86, 13.43, 15.04]),
@@ -81,7 +83,7 @@ def generate(model, text, speaker, group):
     mx.random.seed(51 if group == "inaGarden" else seed)
     take = next(model.generate_voice_design(
         text=text, language="German", instruct=style, temperature=0.68,
-        max_tokens=290 if speaker != "Leonie" else 125, verbose=False,
+        max_tokens=290 if speaker != "Leonie" or group.startswith("cuddle") else 125, verbose=False,
     ))
     return np.asarray(take.audio).reshape(-1), take.sample_rate
 
@@ -104,6 +106,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, default=LAB / "model")
     parser.add_argument("--out", type=Path, default=LAB / "review")
+    parser.add_argument("--only", nargs="+", choices=GROUPS, default=list(GROUPS), metavar="GROUP")
     args = parser.parse_args()
     source = (ROOT / "src" / "voice.rs").read_text()
     lines = re.findall(r'^\s*(\w+), (Guide|Leonie|Ina), "([^"]+)";', source, re.M)
@@ -117,7 +120,8 @@ def main():
     model = load_model(str(args.model))
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out) as work:
-        for group, (names, cuts) in GROUPS.items():
+        for group in args.only:
+            names, cuts = GROUPS[group]
             roles = {speakers[name] for name in names}
             if len(roles) != 1:
                 raise ValueError(f"{group} must contain a single speaker")

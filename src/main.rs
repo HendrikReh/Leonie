@@ -13,6 +13,7 @@ mod lumies;
 mod motes;
 mod movement;
 mod play;
+mod playground;
 #[cfg(feature = "playtest")]
 mod playtest;
 mod portal;
@@ -64,6 +65,7 @@ fn main() {
         sky::Skies,
         motes::Motes,
         bricks::show::Building,
+        playground::show::Playing,
     ))
     .add_systems(Startup, room::build)
     .add_systems(
