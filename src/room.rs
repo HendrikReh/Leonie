@@ -345,9 +345,7 @@ pub(crate) fn bind_bedroom(
             "Vorhaenge" => Part::Curtains,
             "Zeltdach" | "Eingang.3" | "Eingang.17" => Part::Roof,
             "Holzkatze" => Part::WoodCat,
-            "Auge.L" => Part::CatEye(-1.),
-            "Auge.R" => Part::CatEye(1.),
-            "Schwanz" => Part::Tail,
+            "Auge.L" | "Auge.R" => Part::CatEye,
             _ => match id.strip_prefix("Mobile.").and_then(|i| i.parse().ok()) {
                 Some(i) => Part::Mobile(i),
                 None => continue,
@@ -566,7 +564,6 @@ mod room_tests {
             "Zeltdach",
             "Auge.L",
             "Auge.R",
-            "Schwanz",
             "Holzkatze",
             "Nachtlicht",
         ] {

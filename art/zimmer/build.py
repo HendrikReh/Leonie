@@ -1,7 +1,8 @@
 """Rebuild the bedroom with Blender -b --factory-startup --python art/zimmer/build.py.
 Authoring coordinates follow the Bevy room (y up, +z towards the player).
 Each furniture group becomes a multi-material mesh with a stable game_id.
-Cloth, plush, the wooden cat and the view from the window come from weich.py.
+Cloth, plush and the view from the window come from weich.py, the wooden cat
+from katze.py.
 The first word of a material names its surface, see src/world.rs.
 """
 
@@ -17,6 +18,7 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import katze
 import weich
 
 OUT = ROOT / "assets/zimmer"
@@ -925,12 +927,12 @@ def export():
         obj.location = xyz(origin - groups[parent][0] if parent else origin)
         obj["game_id"] = "zimmer." + name
         objects[name] = obj
-    for obj in weich.all_pieces():
+    for obj in [*weich.all_pieces(), *katze.cat()]:
         obj["game_id"] = "zimmer." + obj.name
         # Their surfaces need no coordinates.
         obj.data.uv_layers.remove(obj.data.uv_layers[0])
         objects[obj.name] = obj
-    for name in ("Auge.L", "Auge.R", "Schwanz"):
+    for name in ("Auge.L", "Auge.R"):
         home = objects["Holzkatze"]
         objects[name].parent = home
         objects[name].location -= home.location

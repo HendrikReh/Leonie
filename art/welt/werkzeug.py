@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "figuren"))
 from stoff import (  # noqa: F401
     F32,
     Figure,
+    Profile,
     around,
     ball,
     bell,
@@ -23,6 +24,7 @@ from stoff import (  # noqa: F401
     box,
     cards,
     chain,
+    column,
     crease,
     cut,
     drift,

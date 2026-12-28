@@ -217,7 +217,7 @@ LEONIE_DATA_DIR="$PWD/target/blick" LEONIE_OFFSCREEN=1 LEONIE_VIEWS="zelt@4,3.8,
 
 ### Kinderzimmer in Blender
 
-Die bearbeitbare Szene liegt in `art/zimmer/Kinderzimmer.blend`. Im Spiel lädt Bevy `assets/zimmer/Kinderzimmer.glb`. Leonie, Ina und die auswählbaren Kuscheltiere fügt das Spiel separat hinzu. Als Vorlagen dienten die Zimmerfotos. Die Spielassets enthalten modellierte Motive und prozedurale Stoffe. Die Fotos bleiben außerhalb des Projekts. Möbel und Wände baut `build.py`. Teppich, Decke, Vorhänge, Zelt, Holzkatze, Wandfalter und der Blick aus der Tür entstehen in `weich.py`.
+Die bearbeitbare Szene liegt in `art/zimmer/Kinderzimmer.blend`. Im Spiel lädt Bevy `assets/zimmer/Kinderzimmer.glb`. Leonie, Ina und die auswählbaren Kuscheltiere fügt das Spiel separat hinzu. Als Vorlagen dienten die Zimmerfotos. Die Spielassets enthalten modellierte Motive und prozedurale Stoffe. Die Fotos bleiben außerhalb des Projekts. Möbel und Wände baut `build.py`. Teppich, Decke, Vorhänge, Zelt, Wandfalter und der Blick aus der Tür entstehen in `weich.py`, die Holzkatze in `katze.py`.
 
 Das Hochbett steht links, das Schlosszelt rechts vom Gartenausgang. Die Terrassentür, die beiden Eingänge und die Rutsche folgen den vorhandenen Spielwegen. Die Spielküche und der Maltisch stehen in einer seitlichen Nische. Die Spielwelt ist für die Kamera verbreitert.
 

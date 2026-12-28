@@ -16,7 +16,6 @@ from werkzeug import (
     blend,
     both,
     box,
-    chain,
     crown,
     cut,
     drift,
@@ -26,7 +25,6 @@ from werkzeug import (
     flower_shape,
     grass,
     axes,
-    heart_field,
     join,
     leaf_shape,
     merge,
@@ -39,7 +37,6 @@ from werkzeug import (
     stitches,
     strew,
     tube,
-    turned,
     unit,
     vec,
 )
@@ -236,123 +233,6 @@ def rug():
             d.put(tube((path + vec(0, 0, 1.25)).astype(F32), [0.012, 0.015, 0.012, 0.017, 0.020, 0.010], 6), mat("strick"), srgb("d9c391") * rng.uniform(0.85, 1.1))
             d.put(egg_mesh(path[2] + vec(0, 0, 1.25) + out * 0.004, (0.013, 0.017, 0.020), 8, 5), mat("strick"), srgb("5f86bf"))
     return d.done()
-
-
-# --- wooden cat --------------------------------------------------------------------
-
-
-def cat():
-    home = vec(-1.10, 0.048, -1.51)
-    d = Ding("Holzkatze", home)
-
-    def split(p):
-        q = p - home
-        s = q.copy()
-        s[:, 0] = np.abs(s[:, 0])
-        return q, s
-
-    def body(p):
-        q, s = split(p)
-        f = egg(q, (0, 0.47, -0.01), (0.215, 0.49, 0.185))
-        f = join(f, egg(s, (0.10, 0.22, -0.03), (0.175, 0.23, 0.21)), 0.10)
-        f = join(f, rod(s, (0.085, 0.56, 0.09), (0.112, 0.10, 0.145), 0.072, 0.080), 0.035)
-        f = join(f, egg(s, (0.125, 0.065, 0.185), (0.098, 0.080, 0.125)), 0.02)
-        toes = np.minimum(rod(s, (0.092, 0.02, 0.32), (0.094, 0.11, 0.30), 0.011), rod(s, (0.156, 0.02, 0.32), (0.154, 0.11, 0.30), 0.011))
-        return both(cut(f, toes, 0.012), -q[:, 1], 0.02)
-
-    def head(p):
-        q, s = split(p)
-        f = egg(q, (0, 1.13, 0), (0.285, 0.240, 0.222))
-        f = join(f, egg(s, (0.150, 1.055, 0.05), (0.145, 0.115, 0.145)), 0.06)
-        flat = s * vec(1, 1, 1.75)
-        ear = join(rod(flat, (0.160, 1.27, -0.01), (0.236, 1.565, -0.01), 0.112, 0.020), egg(s, (0.16, 1.27, 0), (0.12, 0.08, 0.09)), 0.03)
-        hollow = rod(flat, (0.166, 1.30, 0.115), (0.228, 1.50, 0.075), 0.062, 0.014)
-        f = join(f, cut(ear * 0.7, hollow * 0.7, 0.015), 0.035)
-        f = join(f, egg(s, (0.060, 1.058, 0.205), (0.080, 0.060, 0.056)), 0.014)
-        return f
-
-    def coat(p, n):
-        q, s = split(p)
-        c = np.repeat(srgb("bd7140")[None], len(p), 0)
-        c = blend(c, srgb("a45a30"), 0.6 * step(0.55, 0.1, q[:, 1]) * step(0.1, -0.3, n[:, 2]))
-        belly = np.hypot(q[:, 0] / 0.150, (q[:, 1] - 0.44) / 0.37)
-        c = blend(c, srgb("f2c98e"), step(1.02, 0.94, belly) * step(0.05, 0.25, n[:, 2]))
-        for y in (0.40, 0.55, 0.70):
-            band = np.abs(q[:, 1] - y - 0.05 * s[:, 0]) / 0.022
-            c = blend(c, srgb("6b3a2c"), step(1.2, 0.8, band) * step(0.135, 0.165, s[:, 0]))
-        return blend(c, srgb("7d3c28"), step(0.155, 0.135, q[:, 1]) * step(0.0, 0.06, q[:, 2]))
-
-    def face(p, n):
-        q, s = split(p)
-        c = np.repeat(srgb("cd8147")[None], len(p), 0)
-        front = step(-0.1, 0.25, n[:, 2])
-        c = blend(c, srgb("efc288"), step(1.05, 0.9, np.hypot(q[:, 0] / 0.055, (q[:, 1] - 1.19) / 0.16)) * front)
-        patch_ = np.hypot((s[:, 0] - 0.116) / 0.098, (q[:, 1] - 1.165 - 0.25 * (s[:, 0] - 0.11)) / 0.098)
-        c = blend(c, srgb("44303a"), step(1.04, 0.95, patch_) * front)
-        for x in (0.0, 0.062):
-            c = blend(c, srgb("6b3a2c"), step(1.1, 0.85, np.hypot((s[:, 0] - x) / 0.015, (q[:, 1] - 1.345) / 0.075)))
-        c = blend(c, srgb("fbe5c2"), step(1.06, 0.96, np.hypot((s[:, 0] - 0.060) / 0.083, (q[:, 1] - 1.053) / 0.062)) * step(0.16, 0.20, q[:, 2]))
-        ear = step(1.345, 1.375, q[:, 1] - 0.10 * (s[:, 0] - 0.16))
-        c = blend(c, srgb("44303a"), ear)
-        inner = step(0.062, 0.045, np.abs(s[:, 0] - 0.166 - 0.31 * (q[:, 1] - 1.30))) * step(0.012, 0.03, q[:, 2] + 0.03) * step(1.30, 1.36, q[:, 1]) * step(1.50, 1.46, q[:, 1]) * step(0.2, 0.5, n[:, 2])
-        return blend(c, srgb("f0a08e"), inner)
-
-    whole = lambda p: np.minimum(body(p), head(p))
-    lo, hi = home + vec(-0.36, -0.03, -0.30), home + vec(0.36, 1.66, 0.36)
-    d.sculpt(body, (lo, vec(hi[0], 1.02, hi[2])), 0.011, 15000, mat("holz"), coat, whole, 0.12, 0.7)
-    d.sculpt(head, (vec(lo[0], 0.86, lo[2]), hi), 0.0095, 17000, mat("holz"), face, whole, 0.09, 0.6)
-
-    def scarf(p):
-        q, _ = split(p)
-        t = np.hypot(q[:, 0] / 1.08, q[:, 2] - 0.005)
-        a = np.arctan2(q[:, 0], q[:, 2])
-        y = q[:, 1] - 0.905 - 0.018 * np.cos(a)
-        return np.hypot(t - 0.165, y * 1.05) - 0.070 - 0.007 * np.sin(y * 85 + 0.7 * np.sin(a * 3))
-
-    def tails(p):
-        q, _ = split(p)
-        a = box((q - vec(0.115, 0.735, 0.205)) @ turned(-0.10, 0.25, 0.16).T, (0, 0, 0), (0.052, 0.140, 0.019), 0.017)
-        b = box((q - vec(0.055, 0.775, 0.222)) @ turned(-0.10, 0.1, -0.12).T, (0, 0, 0), (0.048, 0.100, 0.018), 0.016)
-        return join(np.minimum(a, b), egg(q, (0.088, 0.885, 0.215), (0.056, 0.052, 0.040)), 0.012)
-
-    red = lambda v, n: blend(np.repeat(srgb("cf3350")[None], len(v), 0), srgb("ffd9c9"), step(0.2, 0.5, np.sin((v[:, 1] - home[1]) * 62)) * step(home[1] + 0.80, home[1] + 0.78, v[:, 1]))
-    d.sculpt(scarf, (home + vec(-0.30, 0.78, -0.28), home + vec(0.30, 1.04, 0.30)), 0.010, 6500, mat("strick"), red, whole)
-    d.sculpt(tails, (home + vec(-0.05, 0.55, 0.10), home + vec(0.24, 0.98, 0.30)), 0.008, 2600, mat("strick"), red, whole)
-    d.sculpt(lambda p: heart_field(p, home + vec(-0.075, 0.795, 0.245), 0.105, 0.030), (home + vec(-0.16, 0.71, 0.19), home + vec(0.01, 0.88, 0.30)), 0.006, 900, mat("glasur"), GOLD, strength=0.3)
-    d.put(egg_mesh(home + vec(0, 1.092, 0.263), (0.036, 0.026, 0.020), 16, 9), mat("lack"), INK)
-    d.put(egg_mesh(home + vec(-0.012, 1.101, 0.280), (0.010, 0.006, 0.004), 8, 5), mat("lack"), WHITE)
-    for s in SIDES:
-        mouth = spline([(0, 1.068, 0.268), (s * 0.018, 1.040, 0.266), (s * 0.052, 1.030, 0.260), (s * 0.088, 1.048, 0.246)], 12)
-        d.put(tube(mouth + home, 0.0052, 6), mat("lack"), INK)
-        for i in range(3):
-            y = 1.075 - 0.024 * i
-            line = spline([(s * 0.095, y, 0.238), (s * 0.20, y + 0.022 - 0.022 * i, 0.262), (s * 0.31, y + 0.018 - 0.040 * i, 0.215)], 12)
-            d.put(tube(line + home, np.linspace(0.0052, 0.0018, 12), 5), mat("lack"), srgb("fff1da"))
-    objects = [d.done()]
-
-    for s, side in ((-1, "L"), (1, "R")):
-        at = home + vec(s * 0.107, 1.16, 0.238)
-        d = Ding(f"Auge.{side}", at)
-        d.put(egg_mesh(at - vec(0, 0, 0.014), (0.054, 0.056, 0.034), 24, 13), mat("glasur"), srgb("fffaf0"))
-        d.put(egg_mesh(at + vec(0, -0.002, 0.004), (0.041, 0.044, 0.024), 22, 11), mat("glasur"), srgb("2f7fb8"))
-        d.put(egg_mesh(at + vec(0, -0.008, 0.009), (0.030, 0.032, 0.0215), 20, 10), mat("glasur"), srgb("7fd6f0"))
-        d.put(egg_mesh(at + vec(0, 0, 0.012), (0.017, 0.031, 0.0225), 18, 10), mat("lack"), INK)
-        d.put(egg_mesh(at + vec(-0.014, 0.018, 0.031), (0.011, 0.012, 0.005), 10, 6), mat("glasur"), WHITE)
-        d.put(egg_mesh(at + vec(0.014, -0.016, 0.029), (0.005, 0.006, 0.004), 8, 5), mat("glasur"), WHITE)
-        objects.append(d.done())
-
-    mid = home + vec(0.31, 0.37, -0.09)
-    d = Ding("Schwanz", mid)
-    line = spline([(0.0, -0.30, 0), (0.03, -0.16, 0), (0.02, 0.0, 0), (-0.03, 0.14, 0), (-0.02, 0.26, 0), (0.06, 0.33, 0)], 40) + mid
-    u = np.linspace(0, 1, 40)
-    r = 0.052 + 0.016 * np.sin(np.pi * u) - 0.024 * step(0.88, 1.0, u)
-    v, t, n = tube(line, r, 18)
-    ring = np.concatenate([np.repeat(u, 18), [0, 1]])
-    c = blend(np.repeat(srgb("bd7140")[None], len(v), 0), srgb("6b3a2c"), np.maximum(step(0.80, 0.83, ring), step(0.35, 0.7, np.sin(ring * 26)) * step(0.80, 0.76, ring)))
-    d.put((v, t, n), mat("holz"), c)
-    d.put(egg_mesh(line[-1], (0.030, 0.030, 0.030), 14, 8), mat("holz"), srgb("6b3a2c"))
-    objects.append(d.done())
-    return objects
 
 
 # --- bed --------------------------------------------------------------------------
@@ -989,7 +869,6 @@ def all_pieces():
     walls = [tent_wall("Eingang.3", 3, 3), tent_wall("Zeltstoff", 4, 16), tent_wall("Eingang.17", 17, 17)]
     return [
         rug(),
-        *cat(),
         quilt(),
         pillow("Kissen.Wolke", -5.62, False),
         pillow("Kissen.Muster", -2.10, True),

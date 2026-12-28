@@ -296,7 +296,8 @@ impl WoodCat {
             return;
         }
         let delta = self.position - from.xz();
-        if delta.length() > 0.58 || delta.dot(movement) <= 0. {
+        // Her arms touch the slim figure at this distance.
+        if delta.length() > 0.46 || delta.dot(movement) <= 0. {
             return;
         }
         let normal = delta.normalize_or_zero();

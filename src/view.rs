@@ -43,8 +43,7 @@ pub enum Part {
     Fairy(usize),
     Friend(Toy, Transform),
     WoodCat,
-    CatEye(f32),
-    Tail,
+    CatEye,
     Pillow,
     Mattress,
     /// Wing of the big felt butterfly on the wall, −1 left
@@ -478,16 +477,12 @@ fn present(
                 t.rotation =
                     Quat::from_rotation_z(-0.14 * nudge.x) * Quat::from_rotation_x(0.14 * nudge.y);
             }
-            Part::CatEye(side) => {
+            Part::CatEye => {
+                // The painted pupil glides over the eyeball around its middle.
                 let look = (pos.xz() - game.cat.position).normalize_or_zero();
-                t.translation.x = side * 0.107 + look.x * 0.038;
-                t.translation.y = 1.16 + pos.y.min(2.) * 0.025;
+                t.rotation = Quat::from_rotation_y(look.x * 0.16)
+                    * Quat::from_rotation_x(0.10 - pos.y.min(2.) * 0.08);
                 t.scale.y = 1. + nudge.length() * 0.4;
-            }
-            Part::Tail => {
-                let angle = -0.48 - nudge.length() * 0.68;
-                t.rotation = Quat::from_rotation_z(angle);
-                t.translation = Vec3::new(0.16, 0.12, -0.09) + t.rotation * Vec3::Y * 0.29;
             }
             Part::WallWing(side) => {
                 // Slow breaths, and a flutter now and then
