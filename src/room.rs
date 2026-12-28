@@ -40,7 +40,6 @@ struct Kit<'w, 's, 'a> {
     stuff: &'static str,
     palette: HashMap<(&'static str, u32), Handle<Scenery>>,
     lights: HashMap<(u32, u32), Handle<Scenery>>,
-    cube: Handle<Mesh>,
     petal: Handle<Mesh>,
     ball: Handle<Mesh>,
     heart: Handle<Mesh>,
@@ -89,28 +88,11 @@ impl Kit<'_, '_, '_> {
             .entity(e)
             .insert((MeshMaterial3d(paint), bevy::light::NotShadowCaster));
     }
-    fn glass(&mut self, color: Color) -> Handle<Scenery> {
-        self.paints.add(self.patterns.cover(
-            crate::world::look("lack").expect("known surface"),
-            StandardMaterial {
-                base_color: color,
-                alpha_mode: AlphaMode::Blend,
-                perceptual_roughness: 0.1,
-                ..default()
-            },
-        ))
-    }
-    fn block(&mut self, at: Vec3, size: Vec3, c: u32) -> Entity {
-        self.form(self.cube.clone(), at, size, c, Quat::IDENTITY)
-    }
     fn oval(&mut self, at: Vec3, size: Vec3, c: u32) -> Entity {
         self.form(self.ball.clone(), at, size, c, Quat::IDENTITY)
     }
     fn round(&mut self, at: Vec3, d: f32, c: u32) -> Entity {
         self.oval(at, Vec3::splat(d), c)
-    }
-    fn roll(&mut self, at: Vec3, size: Vec3, c: u32, a: f32) {
-        self.form(self.ball.clone(), at, size, c, Quat::from_rotation_z(a));
     }
     fn solid(&mut self, at: Vec3, size: Vec3) {
         self.commands.spawn((
@@ -239,7 +221,6 @@ pub fn build(
         stuff: "filz",
         palette: default(),
         lights: default(),
-        cube: meshes.add(Cuboid::default()),
         petal: meshes.add(outdoors::petal()),
         ball: meshes.add(Sphere::new(0.5).mesh().uv(20, 14)),
         heart: meshes.add(plump_heart()),
@@ -250,7 +231,7 @@ pub fn build(
     // complete the reverse angle without hiding the room or casting shadows.
     let panel = meshes.add(Rectangle::new(1., 1.));
     let front = k.group("bedroom.front", Vec3::ZERO);
-    k.commands.entity(front).insert(home::Bedroom);
+    k.commands.entity(front).insert(home::Section::Bedroom);
     k.stuff = "putz";
     for (y, z, height, paint) in [
         (4.55, 4.55, 9.12, 0xfff6e8),
@@ -282,10 +263,10 @@ pub fn build(
     k.parent = None;
     k.commands.spawn((
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb"))),
-        home::Bedroom,
+        home::Section::Bedroom,
     ));
     bedroom(&mut k);
-    home::build(&mut k, &mut meshes);
+    home::build(&mut k, &server);
     characters(&mut k);
     for (i, p) in SPARKS.iter().enumerate() {
         let e = k.group("stardust", *p);

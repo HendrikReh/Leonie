@@ -60,13 +60,27 @@ GREENS = [srgb(c) for c in ("2f8a55", "4aa354", "74b84c", "8dc653", "57a86a")]
 TREE, POND, SHED = vec(0, 0, -4.3), vec(6.6, 0, 0.9), vec(-7.3, 0, -4.9)
 # Local coordinates of the bedroom heart door and the house facade.
 GATE_X, HOUSE = 6.95, 8.0
+# Outer walls of the flat and the bedroom: west, east, front and back
+PLOT = (-9.5, 14.35, HOUSE, 20.2)
+WING = (-9.5, -0.9, HOUSE, 29.8)
 CAPS = [(0.0, 1.2), (-3.1, -1.7), (3.1, -1.7)]
 leaf, leaf_shade, leaf_tip = leaf_shape(0.30, 0.25, 0.30, 3)
 
 
 def outside(x, z):
-    """Metres beyond the flat meadow"""
-    return np.hypot(np.maximum(np.abs(x) - 10.4, 0), np.maximum(np.maximum(z - 8.8, -6.9 - z), 0))
+    """Metres beyond the flat meadow and the lawn around the house"""
+    meadow_ = np.hypot(np.maximum(np.abs(x) - 10.4, 0), np.maximum(np.maximum(z - 8.8, -6.9 - z), 0))
+    lawn = np.hypot(np.maximum(np.abs(x - 2.4) - 15.4, 0), np.maximum(np.maximum(z - 33.5, 8.0 - z), 0))
+    return np.minimum(meadow_, lawn)
+
+
+def beside(x, z):
+    """Metres to the walls of the house, negative below its floors"""
+    near = []
+    for x0, x1, z0, z1 in (PLOT, WING):
+        a, b = np.maximum(x0 - x, x - x1), np.maximum(z0 - z, z - z1)
+        near.append(np.hypot(np.maximum(a, 0), np.maximum(b, 0)) + np.minimum(np.maximum(a, b), 0))
+    return np.minimum(*near)
 
 
 def high(x, z):
@@ -107,13 +121,17 @@ ground = Ding("Moos")
 u = np.linspace(-1, 1, 221)
 spread = lambda s: np.sign(s) * np.where(np.abs(s) < 0.62, np.abs(s) / 0.62 * 13.0, 13.0 + 21 * (np.abs(s) - 0.62) + 268 * (np.abs(s) - 0.62) ** 2 + 0 * s)
 depth = spread(u) - 1.0
-x, z = np.meshgrid(spread(u), np.append(depth[depth < HOUSE], HOUSE), indexing="ij")
+depth = np.sort(np.concatenate([depth[np.abs(depth - HOUSE) > 0.12], [HOUSE - 0.06, HOUSE + 0.12]]))
+x, z = np.meshgrid(spread(u), depth, indexing="ij")
 v = np.stack([x, high(x, z), z], -1).astype(F32)
 flat = outside(x, z) < 0.05
 v[..., 1] += np.where(flat, -0.008, 0.10 * drift(v.reshape(-1, 3), 0.9, 3.0).reshape(x.shape) * step(0.5, 6, outside(x, z)))
 # The bed of the pond
 dip = np.hypot((x - POND[0]) / 2.36, (z - POND[2]) / 1.88)
 v[..., 1] -= 0.10 * step(1.0, 0.75, dip)
+# The floors of the house lie on top.
+wall_ = beside(x, z)
+v[..., 1] -= 0.16 * np.where(z < 20, step(0.0, -0.12, wall_), step(1.6, 0.0, wall_))
 v, t, n = sheet(v)
 if n[:, 1].mean() < 0:
     t, n = t[:, ::-1], -n
@@ -122,6 +140,7 @@ c = blend(meadow(v) * 0.80, srgb("c99a66"), worn(v))
 shade_ = np.ones(len(v), F32)
 for sx, sz, r, k in [(0, -4.3, 2.6, 0.45), (*CAPS[0], 1.15, 0.45), (*CAPS[1], 1.15, 0.45), (*CAPS[2], 1.15, 0.45), (-7.3, -4.9, 2.4, 0.4)]:
     shade_ *= 1 - k * step(r, r * 0.45, np.hypot(v[:, 0] - sx, v[:, 2] - sz))
+shade_ *= 1 - 0.42 * step(1.1, 0.0, beside(v[:, 0], v[:, 2]))
 ground.put((v, t, n), mats["wiese"], c * shade_[:, None], size=0.4)
 ground.done()
 
@@ -168,9 +187,9 @@ way.done()
 
 def free(p, roomy=0.0):
     x, z = p[:, 0], p[:, 2]
-    k = z < HOUSE - 0.22 - roomy
-    k &= (np.abs(x - GATE_X) > 2.35 + roomy) | (z < 5.0 - roomy)
-    k &= (np.abs(x + 8.0) > 1.45 + roomy) | (z < 6.0 - roomy)
+    k = beside(x, z) > 0.22 + roomy
+    k &= (np.abs(x - GATE_X) > 2.35 + roomy) | (z < 5.0 - roomy) | (z > HOUSE)
+    k &= (np.abs(x + 8.0) > 1.45 + roomy) | (z < 6.0 - roomy) | (z > HOUSE)
     k &= np.min([np.hypot((x - a) / 1.75, z - b) for a, b in STONES], 0) > 0.42 + roomy * 0.5
     k &= np.min([np.hypot(x - a, z - b) for a, b in HIDDEN], 0) > 0.30
     k &= np.hypot((x - POND[0]) / 2.75, (z - POND[2]) / 2.2) > 1.0 + roomy * 0.2
@@ -190,6 +209,9 @@ def field_points(count, reach):
 
 green = Ding("Wiesengras")
 p = field_points(98000, 6.0)
+lawn = np.stack([rng.uniform(-16.5, 20.0, 60000), np.zeros(60000), rng.uniform(8.0, 34.0, 60000)], 1).astype(F32)
+lawn = lawn[(beside(lawn[:, 0], lawn[:, 2]) > 0.1) & (lawn[:, 2] > 8.9)]
+p = np.concatenate([p, lawn])
 out = outside(p[:, 0], p[:, 2])
 p = p[free(p) & (rng.random(len(p)) < 1 - 0.80 * step(0.5, 6.0, out))]
 out = outside(p[:, 0], p[:, 2])
@@ -288,9 +310,21 @@ for i in range(26):
     a = rng.uniform(0, 2 * np.pi)
     q = rng.uniform(3, 10)
     at = (np.sign(np.cos(a)) * 9.5 * min(1, abs(np.cos(a)) * 1.6) + np.cos(a) * q, -1 + np.sin(a) * (8 + q))
-    if at[1] > HOUSE - 1.4 or outside(*at) < 2 or abs(at[0] - path_x(at[1])) < 1.4:
+    if beside(*at) < 1.4 or outside(*at) < 2 or abs(at[0] - path_x(at[1])) < 1.4:
         continue
     bush(hedge, at, rng.uniform(0.7, 1.15), 210, [GREENS[i % 5] * 0.8, GREENS[(i + 2) % 5]], ROSES[i % 5], 0.21)
+# Roses and shrubs along the outer walls
+for j in range(10):
+    at = (PLOT[0] - 0.95 - 0.25 * np.sin(j * 1.7), HOUSE + 1.1 + 2.15 * j)
+    bush(hedge, at, rng.uniform(0.55, 0.80), 260, [GREENS[(j + 1) % 5] * 0.85, GREENS[j % 5]], ROSES[j % 5])
+for j in range(9):
+    at = (PLOT[0] - 5.4 + 0.5 * np.sin(j * 2.1), HOUSE + 0.8 + 2.7 * j)
+    bush(hedge, at, rng.uniform(0.85, 1.20), 240, [GREENS[j % 5] * 0.8, GREENS[(j + 2) % 5]], ROSES[(j * 3) % 5], 0.20)
+for j, (a, b) in enumerate([(0.5, 21.6), (3.4, 21.3), (6.1, 21.7), (9.0, 21.2), (12.0, 21.8), (0.2, 24.5), (0.4, 27.2)]):
+    bush(hedge, (a, b), rng.uniform(0.60, 0.90), 230, [GREENS[(j + 1) % 5] * 0.85, GREENS[j % 5]], ROSES[(j * 2) % 5], 0.18)
+for j in range(6):
+    at = (PLOT[1] + 1.3 + 0.3 * np.sin(j * 1.9), HOUSE + 0.8 + 2.3 * j)
+    bush(hedge, at, rng.uniform(0.60, 0.95), 220, [GREENS[(j + 2) % 5] * 0.85, GREENS[j % 5]], ROSES[(j + 1) % 5], 0.19)
 # The clipped hedge that hides the way to the shed
 ends = (vec(-7.45, 0.36, 2.0), vec(-4.8, 0.36, 2.0))
 body = lambda p: join(box(p, (-6.12, 0.34, 2.0), (1.62, 0.36, 0.40), 0.16), np.min([ball(p, (-7.4 + 0.64 * k, 0.60, 2.0), 0.30) for k in range(5)], 0), 0.15) + 0.03 * drift(p, 4, 1)
@@ -601,12 +635,12 @@ placed = []
 for i in range(2600):
     a, q = rng.uniform(0, 2 * np.pi), 17.5 + 34 * rng.random() ** 1.25
     px, pz = q * 1.08 * np.cos(a), q * np.sin(a) - 0.5
-    if pz > HOUSE or outside(px, pz) < 9.5 or abs(px - path_x(pz)) < 2.0 and pz < 0 or np.hypot(px - MILL[0], pz - MILL[2]) < 7:
+    if beside(px, pz) < 8.5 or outside(px, pz) < (9.5 if pz < HOUSE else 3.5) or abs(px - path_x(pz)) < 2.0 and pz < 0 or np.hypot(px - MILL[0], pz - MILL[2]) < 7:
         continue
     if pz < 0 and abs(px - MILL[0] * -pz / 33) < 2.6 and pz > MILL[2]:
         continue  # keep the view to the mill open
     room = 2.6 + 0.045 * q
-    if any((px - b) ** 2 + (pz - c_) ** 2 < room**2 for b, c_ in placed) or len(placed) > 150:
+    if any((px - b) ** 2 + (pz - c_) ** 2 < room**2 for b, c_ in placed) or len(placed) > 190:
         continue
     placed.append((px, pz))
     grove = drift(np.array([[px, 0, pz]], F32), 0.11, 3.0)[0]

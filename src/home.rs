@@ -15,6 +15,25 @@ pub fn over_sofa(p: Vec3) -> bool {
     v.x <= 0.675 && v.y <= 1.775
 }
 
+/// Centre x and z, width and length of every wall. The Blender scripts in
+/// art/wohnung read this table, too.
+pub const WALLS: [(f32, f32, f32, f32); 14] = [
+    (WEST, 6.35, 0.16, 21.7),
+    (EAST, 0., 0.16, 9.),
+    (EAST, 11.6, 0.16, 8.2),
+    (-5.25, HALL, 4.7, 0.16),
+    (-0.15, HALL, 1.5, 0.16),
+    (0.6, 6., 0.16, 3.),
+    (-3.5, 7.5, 8.2, 0.16),
+    (-15.625, KITCHEN, 0.75, 0.16),
+    (-11.825, KITCHEN, 2.85, 0.16),
+    (-8., KITCHEN, 0.8, 0.16),
+    (-12., 14.1, 0.16, 3.2),
+    (-12.5, 14.85, 0.16, 4.7),
+    (-14.25, 17.2, 3.5, 0.16),
+    (-9.8, 15.7, 4.4, 0.16),
+];
+
 // Solid furniture doubles as a placement map for toys. The seat, table and
 // worktop can all be reached with an ordinary jump.
 pub(crate) struct Piece {
@@ -42,6 +61,13 @@ pub(crate) const PIECES: &[Piece] = &[
     piece(-11.35, 14.94, 0.84, 0.83, 1.74),
     piece(-8.08, 14.24, 0.78, 2.63, 2.6),
     piece(-15.58, 15.92, 0.67, 1.84, 1.05),
+    // Plants, the standing lamp, the basket for toys, herbs and the shoe shelf
+    piece(-15.62, 2.26, 0.5, 0.5, 1.2),
+    piece(-15.6, -2.45, 0.5, 0.5, 1.2),
+    piece(-7.98, 2.86, 0.34, 0.34, 1.9),
+    piece(-8.02, 3.62, 0.56, 0.56, 1.12),
+    piece(-15.62, 10.66, 0.5, 0.8, 1.5),
+    piece(-0.18, 4.77, 1.12, 0.36, 1.12),
 ];
 pub(crate) fn drop_height(p: Vec2, y: f32) -> Option<f32> {
     if !apartment(p) || !Home::default().contains(p) || Door::ALL.iter().any(|d| d.near(p)) {

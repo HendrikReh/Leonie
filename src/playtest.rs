@@ -1981,6 +1981,8 @@ pub(crate) fn inspect_room(
 
 /// Free views for art review: LEONIE_VIEWS="name@eye@focus@place;…" with three
 /// numbers each. The place is room, home, asleep, garden, tunnel, bare or island.
+/// With the place "walk" the camera of the game looks at Leonie. Then the two
+/// points are her feet and yaw, tilt and a glass door (1 is open).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gallery(
     mut commands: Commands,
@@ -1993,6 +1995,7 @@ pub(crate) fn gallery(
     mut ui: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
     surfaces: Query<&bevy::gltf::GltfMaterialName>,
     time: Res<Time<Real>>,
+    mut menu: ResMut<Menu>,
 ) {
     // More frames per view turn the gallery into a measurement of the load.
     let hold: usize = std::env::var("LEONIE_HOLD").map_or(40, |v| v.parse().unwrap());
@@ -2029,6 +2032,15 @@ pub(crate) fn gallery(
                 *game = Journey::default();
                 game.feet = vec3(-9.57, 0.01, 1.66);
             }
+            "walk" => {
+                let look = point(view[2]);
+                game.feet = point(view[1]);
+                game.turn_view(look.x, look.y);
+                if look.z > 0. {
+                    game.home.toggle(crate::home::Door::Glass);
+                }
+                menu.open(Page::Playing);
+            }
             "asleep" => {}
             "bare" | "island" => {
                 game.passage.island = true;
@@ -2046,7 +2058,9 @@ pub(crate) fn gallery(
         game.previous = game.feet;
         game.heart.companion = game.feet + vec3(0.92, 0.59, 0.04);
     }
-    **camera = Transform::from_translation(point(view[1])).looking_at(point(view[2]), Vec3::Y);
+    if view.get(3) != Some(&"walk") {
+        **camera = Transform::from_translation(point(view[1])).looking_at(point(view[2]), Vec3::Y);
+    }
     if *frame > 120 && age % hold == hold - 12 {
         let output = std::env::var("LEONIE_DATA_DIR").unwrap();
         capture(

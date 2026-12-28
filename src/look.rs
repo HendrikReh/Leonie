@@ -48,7 +48,17 @@ impl Look {
     }
 }
 
+/// Crown of the apple tree above its foot: middle and half size
+const CROWN: (Vec3, Vec3) = (vec3(0., 4.4, -0.28), vec3(4., 1.75, 1.9));
+/// Just before the gutter of the house
+const EAVES: f32 = crate::home::FRONT - 1.2;
+
 impl Journey {
+    #[cfg(feature = "playtest")]
+    pub fn turn_view(&mut self, yaw: f32, tilt: f32) {
+        (self.look.yaw, self.look.tilt) = (yaw, tilt);
+    }
+
     pub fn steer(&mut self, axis: Vec2, stick: Vec2, center: bool, dt: f32) -> Vec2 {
         if self.guided_view() {
             self.look = default();
@@ -92,7 +102,9 @@ impl Journey {
                 radius = radius.min((hit - 0.28).max(0.65));
             }
         };
-        if !self.outside() {
+        if self.in_home() {
+            // Walls in the way sink into the floor, see room/home.rs.
+        } else if !self.outside() {
             for x in [-7., 7.] {
                 avoid(vec3(x, 4., 0.), vec3(0.65, 5., 4.55));
             }
@@ -113,8 +125,23 @@ impl Journey {
                 garden::TREE
             };
             avoid(tree + Vec3::Y * 2.5, vec3(0.96, 2.5, 0.96));
+            if !self.passage.island {
+                // The crown is wide and flat, inside it there are only leaves.
+                avoid(garden::TREE + CROWN.0, CROWN.1);
+                avoid(garden::SHED + Vec3::Y * 1.7, vec3(1.9, 1.7, 1.7));
+            }
         }
-        (focus, back * radius)
+        let mut arm = back * radius;
+        if self.outside() && !self.passage.island && !self.in_tunnel() {
+            // A camera just behind the front would show an empty corner of the
+            // house. It stays before the eaves until it has to go far inside.
+            let deep = (focus + arm).z - EAVES;
+            if deep > 0. {
+                let f = ((deep - 2.3) / 1.5).clamp(0., 1.);
+                arm.z -= deep * (1. - f * f * (3. - 2. * f)) * blend;
+            }
+        }
+        (focus, arm)
     }
 }
 
@@ -132,6 +159,32 @@ mod tests {
         assert!(look.yaw < 0. && look.yaw > -1.);
         look.step(Vec2::ZERO, false, 0.2, false);
         assert_eq!(look.direction(Vec2::NEG_Y), Vec2::NEG_Y);
+    }
+
+    #[test]
+    fn garden_camera_stays_out_of_leaves_and_walls() {
+        let mut game = Journey::checkpoint(true);
+        let crown = Aabb3d::new(garden::TREE + CROWN.0, CROWN.1);
+        let offset = vec3(0., 5., 7.);
+        for x in -8..=8 {
+            for z in -4..=6 {
+                let feet = garden::at(x as f32, 0.01, z as f32);
+                for turn in 1..24 {
+                    game.feet = feet;
+                    game.look.yaw = turn as f32 * TAU / 24.;
+                    let (focus, arm) = game.orbit(feet, feet + Vec3::Y, offset);
+                    let eye = focus + arm;
+                    assert!(
+                        crown.closest_point(eye).distance(eye.into()) > 0.,
+                        "{feet} {turn}: {eye}"
+                    );
+                    // Seen along the front the house keeps its walls.
+                    if (5..=19).contains(&turn) {
+                        assert!(eye.z < crate::home::FRONT - 0.95, "{feet} {turn}: {eye}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -57,13 +57,17 @@ struct Rim;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place {
     Room,
+    /// The flat, open to the garden through the glass front
+    Home,
     Garden,
     Tunnel,
     Island,
 }
 impl Place {
     pub fn of(game: &Journey) -> Self {
-        if !game.outside() {
+        if game.in_home() {
+            Self::Home
+        } else if !game.outside() {
             Self::Room
         } else if game.in_tunnel() {
             Self::Tunnel
@@ -75,6 +79,7 @@ impl Place {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Mood {
     sun: (Vec3, [f32; 3], f32),
     rim: (Vec3, [f32; 3], f32),
@@ -84,6 +89,30 @@ struct Mood {
     bloom: f32,
     /// Steps of the shadows and how far they reach
     shadow: (usize, f32),
+}
+
+impl Mood {
+    /// Light of a neighbouring room, `f` of the way there
+    fn towards(self, to: Self, f: f32) -> Self {
+        let mix = |a: [f32; 3], b: [f32; 3]| Vec3::from(a).lerp(b.into(), f).to_array();
+        let lamp = |a: (Vec3, [f32; 3], f32), b: (Vec3, [f32; 3], f32)| {
+            (
+                a.0.normalize().lerp(b.0.normalize(), f),
+                mix(a.1, b.1),
+                a.2.lerp(b.2, f),
+            )
+        };
+        Self {
+            sun: lamp(self.sun, to.sun),
+            rim: lamp(self.rim, to.rim),
+            ambient: (
+                mix(self.ambient.0, to.ambient.0),
+                self.ambient.1.lerp(to.ambient.1, f),
+            ),
+            bloom: self.bloom.lerp(to.bloom, f),
+            ..to
+        }
+    }
 }
 
 /// Where the moon stands above the island
@@ -99,6 +128,15 @@ fn mood(place: Place) -> Mood {
             haze: None,
             bloom: 0.10,
             shadow: (2, 24.),
+        },
+        // Morning sun over the garden, and the soft light of the rooms
+        Place::Home => Mood {
+            sun: (vec3(-4.4, 7.6, -4.2), [1.0, 0.87, 0.68], 4500.),
+            rim: (vec3(3.8, 3.6, 6.0), [1.0, 0.95, 0.94], 3100.),
+            ambient: ([0.96, 0.95, 1.0], 740.),
+            haze: Some(([0.66, 0.82, 0.98], 20., 125.)),
+            bloom: 0.13,
+            shadow: (2, 30.),
         },
         Place::Garden => Mood {
             sun: (vec3(-3.6, 6.4, 5.2), [1.0, 0.86, 0.66], 6100.),
@@ -163,18 +201,36 @@ fn light(
     mut commands: Commands,
     game: Res<Journey>,
     mut place: Local<Option<Place>>,
+    // Mood at the last change of rooms, when that was, and the one shown now
+    mut fade: Local<Option<(Mood, u64, Mood)>>,
     mut suns: Query<(Entity, &mut DirectionalLight, &mut Transform, Has<Rim>)>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut camera: Single<(Entity, &mut Bloom), With<Camera3d>>,
 ) {
     let now = Place::of(&game);
-    if *place == Some(now) {
+    let changed = *place != Some(now);
+    let to = mood(now);
+    if changed {
+        let near = |p| matches!(p, Place::Room | Place::Home | Place::Garden);
+        *fade = match *fade {
+            Some((.., shown)) if near(now) && place.is_some_and(near) => {
+                Some((shown, game.tick, shown))
+            }
+            _ => Some((to, 0, to)),
+        };
+        *place = Some(now);
+    }
+    let Some((from, start, shown)) = &mut *fade else {
+        return;
+    };
+    let f = game.tick.abs_diff(*start) as f32 / 70.;
+    if !changed && f > 1.1 {
         return;
     }
-    *place = Some(now);
-    let m = mood(now);
+    let m = from.towards(to, f.min(1.) * f.min(1.) * (3. - 2. * f.min(1.)));
+    *shown = m;
     for (entity, mut lamp, mut t, rim) in &mut suns {
-        if !rim {
+        if !rim && changed {
             // Most of the picture lies between six and twenty metres.
             let (num_cascades, maximum_distance) = m.shadow;
             commands.entity(entity).insert(
@@ -197,6 +253,9 @@ fn light(
     ambient.brightness = power;
     let (entity, bloom) = &mut *camera;
     bloom.intensity = m.bloom;
+    if !changed {
+        return;
+    }
     let mut camera = commands.entity(*entity);
     match m.haze {
         Some(([r, g, b], start, end)) => camera.insert(DistanceFog {
@@ -221,7 +280,7 @@ fn follow(
             visible.set_if_neq(Visibility::Hidden);
             return;
         }
-        Place::Garden => (0., SUN),
+        Place::Garden | Place::Home => (0., SUN),
         Place::Tunnel => (1., SUN),
         Place::Island => (2., MOON),
     };
@@ -253,6 +312,8 @@ mod tests {
     fn every_place_has_its_own_light() {
         let mut j = Journey::default();
         assert_eq!(Place::of(&j), Place::Room);
+        j.feet = vec3(-11., 0.01, 1.);
+        assert_eq!(Place::of(&j), Place::Home);
         j = Journey::checkpoint(true);
         assert_eq!(Place::of(&j), Place::Garden);
         j.passage.start = Some(j.tick);

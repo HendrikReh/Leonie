@@ -169,7 +169,7 @@ pub fn look(name: &str) -> Option<Look> {
             .yields(0.12)
             .pile(0.6)
             .lift(0.7),
-        "lack" | "lacquer" | "glasur" => Look::new(Smooth, 1., 0., 0.),
+        "lack" | "lacquer" | "glasur" | "glas" => Look::new(Smooth, 1., 0., 0.),
         "wasser" => Look::new(Water, 1., 0., 0.).sparkle(0.01).lift(0.8),
         "wolke" => Look::new(Smooth, 1., 0., 0.).pile(1.2).lift(1.1),
         // Hearts, stars and bells shine from within.
@@ -207,6 +207,12 @@ fn finish(name: &str, base: &mut StandardMaterial) {
         "himmel" => {
             base.unlit = true;
             return;
+        }
+        // Clear panes catch the light of the lamps.
+        "glas" => {
+            base.base_color = Color::srgba(0.80, 0.95, 1., 0.10);
+            base.alpha_mode = AlphaMode::Blend;
+            (0.06, 0.6, 0.)
         }
         _ => return,
     };
@@ -354,7 +360,7 @@ fn dress(
         let kind = name.0.split(' ').next().unwrap_or_default();
         if matches!(
             kind,
-            "himmel" | "licht" | "flor" | "decke" | "halm" | "putz"
+            "himmel" | "licht" | "flor" | "decke" | "halm" | "putz" | "glas"
         ) {
             e.insert(NotShadowCaster);
         }
@@ -443,6 +449,7 @@ mod tests {
             "garten/Apfelgarten.glb",
             "insel/Herzinsel.glb",
             "requisiten/Requisiten.glb",
+            "wohnung/Wohnung.glb",
         ] {
             for name in materials(file) {
                 assert!(look(&name).is_some(), "{file}: {name}");

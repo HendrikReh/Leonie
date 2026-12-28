@@ -479,8 +479,7 @@ fn present(
             }
             Part::Seat => {
                 let dip = if sofa_bounce { spring } else { 0. };
-                t.scale.y = 0.31 + dip;
-                t.translation.y = 0.5 + dip * 0.5;
+                t.scale.y = 1. + dip / 0.31;
             }
             Part::Mattress => {
                 t.scale.y = 1. + if sofa_bounce { 0. } else { spring / 0.12 };

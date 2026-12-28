@@ -64,7 +64,9 @@ fn main() {
     .add_systems(
         Update,
         (
-            room::home::animate.after(view::Presenting),
+            (room::home::bind, room::home::animate, room::home::live)
+                .chain()
+                .after(view::Presenting),
             room::outdoors::animate,
             room::enchanted::animate,
             room::passage::animate,

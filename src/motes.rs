@@ -186,6 +186,7 @@ fn drift(
     }
     match place {
         Place::Room => room(&mut p, &game),
+        Place::Home => home(&mut p, &game),
         Place::Garden => garden(&mut p, &game),
         Place::Tunnel => tunnel(&mut p, &game),
         Place::Island => island(&mut p, &game),
@@ -275,6 +276,110 @@ fn room(p: &mut Painter, game: &Journey) {
             vec3(5., 1.8, 3.),
             vec3(0.05, 0.04, 0.),
         ) {
+            let on = (p.now * (0.9 + m.seed) + m.second * TAU)
+                .sin()
+                .max(0.)
+                .powi(3);
+            p.spot(Shape::Star, m.at, 0.05, m.seed, GOLD, on * m.fade);
+        }
+    }
+}
+
+/// The flat: sun through the glass front, dust, lamps and steam over the soup
+fn home(p: &mut Painter, game: &Journey) {
+    let warm = vec3(1.0, 0.88, 0.62);
+    let fall = vec3(2.2, -3.8, 2.1);
+    if game.feet.x < crate::home::EAST {
+        for i in 0..6 {
+            let x = -15.3 + 1.4 * i as f32;
+            for k in 0..2 {
+                let slow = p.now * (0.15 + 0.05 * k as f32) + i as f32 * 1.9 + k as f32 * 2.7;
+                let at = vec3(x + 0.35 * slow.sin(), 3.75, -4.25) + fall * 0.5;
+                p.sheet.quad(
+                    Shape::Beam,
+                    at - p.origin,
+                    Vec3::X * (0.52 + 0.16 * slow.cos()),
+                    fall * -0.5,
+                    (warm * (0.055 + 0.030 * (slow * 1.3).sin())).extend(1.),
+                );
+            }
+        }
+        for m in p.field(
+            61,
+            110,
+            vec3(-11.8, 2.0, -0.6),
+            vec3(4.1, 1.9, 4.0),
+            vec3(0.035, -0.03, 0.03),
+        ) {
+            let glint = 0.35 + 0.65 * (p.now * (0.7 + m.seed) + m.second * TAU).sin().max(0.);
+            let size = 0.013 + 0.013 * m.seed;
+            p.spot(Shape::Dot, m.at, size, 0., warm, 0.6 * glint * m.fade);
+        }
+        // Light of the screen, the lamps and the oven
+        let flicker = 0.9 + 0.1 * (p.now * 3.1).sin() * (p.now * 1.7).cos();
+        p.halo(
+            vec3(-15.45, 1.66, 0.),
+            2.1,
+            vec3(0.55, 0.80, 1.0),
+            0.10 * flicker,
+        );
+        for x in [-12.95, -11.45] {
+            p.halo(vec3(x, 3.1, 5.64), 0.95, vec3(1.0, 0.82, 0.50), 0.26);
+        }
+        p.halo(vec3(-7.98, 1.66, 2.86), 0.85, vec3(1.0, 0.68, 0.40), 0.26);
+        p.halo(
+            vec3(-8.72, 1.19, 8.05),
+            0.62,
+            vec3(1.0, 0.58, 0.28),
+            0.26 * flicker,
+        );
+        // Steam curls from under the lid and fades below the ceiling.
+        for i in 0..22u32 {
+            let h = |k: u32| noise(1700 + i * 7 + k);
+            let u = (p.now * (0.20 + 0.06 * h(0)) + h(1)).fract();
+            let turn = p.now * 0.8 + h(2) * TAU + u * 3.4;
+            let at = vec3(-11.60, 1.24, 10.57)
+                + vec3(
+                    (0.05 + 0.20 * u) * turn.sin(),
+                    1.05 * u,
+                    (0.05 + 0.16 * u) * turn.cos(),
+                );
+            let grow = 0.07 + 0.20 * u;
+            let veil = 0.30 * (u * PI).sin();
+            p.spot(Shape::Aura, at, grow, 0., vec3(1.0, 0.96, 0.92), veil);
+            if i % 5 == 0 {
+                p.spot(
+                    Shape::Heart,
+                    at,
+                    0.045 + 0.02 * u,
+                    0.2 * turn.sin(),
+                    ROSE,
+                    veil * 3.,
+                );
+            }
+        }
+        // Bubbles rise from the dishes.
+        for i in 0..7u32 {
+            let h = |k: u32| noise(1900 + i * 7 + k);
+            let u = (p.now * (0.09 + 0.05 * h(0)) + h(1)).fract();
+            let at = vec3(-8.24, 1.02, 9.95)
+                + vec3(
+                    0.18 * (h(2) - 0.5) - 0.22 * u + 0.05 * (p.now + h(3) * TAU).sin(),
+                    0.95 * u,
+                    0.5 * (h(4) - 0.5) + 0.06 * (p.now * 0.8 + h(5) * TAU).cos(),
+                );
+            let r = (0.022 + 0.030 * h(6)) * (u * 12.).min(1.) * ((1. - u) * 30.).min(1.);
+            if r > 0.004 {
+                let color = vec3(p.now * 0.12 + h(3), 0., 0.);
+                let (right, up) = (p.right * r, p.up * r);
+                p.sheet
+                    .quad(Shape::Soap, at - p.origin, right, up, color.extend(1.));
+            }
+        }
+    }
+    if game.awake() {
+        let feet = game.feet + Vec3::Y * 1.2;
+        for m in p.field(71, 16, feet, vec3(4., 1.3, 3.), vec3(0.05, 0.04, 0.)) {
             let on = (p.now * (0.9 + m.seed) + m.second * TAU)
                 .sin()
                 .max(0.)

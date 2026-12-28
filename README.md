@@ -157,12 +157,13 @@ cargo clippy --release --locked --all-targets --all-features -- -D warnings
 
 ### Oberflächen, Licht und Luft der Orte
 
-Kinderzimmer, Garten, Sternentunnel und Herzbaum-Insel teilen sich einen Materialkasten. Das erste Wort eines Blender-Materials bestimmt die Oberfläche, zum Beispiel `plüsch`, `filz`, `samt`, `holz`, `blatt`, `halm`, `wasser` oder `zauber`. `src/world.rs` ordnet ihm Relief, Glanz, Wind und eigenes Leuchten zu, `assets/shaders/welt.wesl` zeichnet es. Die Reliefs liegen gestapelt in `assets/welt/Muster.png`. Endet ein Materialname auf ` außen`, bekommt das Teil keinen Schatten. Bei Blättern, Gräsern und Vorhängen steht die Beweglichkeit im Alphakanal der Farbe: 1 ist fest, 0 weht am stärksten.
+Kinderzimmer, Wohnung, Garten, Sternentunnel und Herzbaum-Insel teilen sich einen Materialkasten. Das erste Wort eines Blender-Materials bestimmt die Oberfläche, zum Beispiel `plüsch`, `filz`, `samt`, `holz`, `blatt`, `halm`, `wasser` oder `zauber`. `src/world.rs` ordnet ihm Relief, Glanz, Wind und eigenes Leuchten zu, `assets/shaders/welt.wesl` zeichnet es. Die Reliefs liegen gestapelt in `assets/welt/Muster.png`. Endet ein Materialname auf ` außen`, bekommt das Teil keinen Schatten. Bei Blättern, Gräsern und Vorhängen steht die Beweglichkeit im Alphakanal der Farbe: 1 ist fest, 0 weht am stärksten.
 
 | Datei | Inhalt | Blender-Skript |
 | --- | --- | --- |
 | `assets/welt/Muster.png` | Reliefs für alle Oberflächen | `art/welt/muster.py` |
 | `assets/zimmer/Kinderzimmer.glb` | Zimmer, Zelt, Holzkatze, Ausblick | `art/zimmer/build.py` mit `weich.py` |
+| `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py` und `kueche.py` |
 | `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
 | `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken | `art/insel/build.py` |
 | `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
@@ -172,7 +173,7 @@ Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --p
 
 `src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
 
-Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `asleep`, `garden`, `tunnel`, `bare` und `island`.
+Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
 ```sh
 mkdir -p "$PWD/target/blick"
@@ -202,6 +203,17 @@ cargo build --release --locked
 
 Der Grafiktest speichert Ansichten im Tageslicht und bei gedämpftem Abendlicht. Die Abendbeleuchtung ist eine Materialprobe. Die separate Cycles-Studie in `target/Kuschelmoment.png` zeigt die Umarmung auf dem Bett für den Lichtvergleich. Die erste erwiderte Umarmung findet im Spiel weiterhin am Apfelbaum statt.
 
+### Wohnung in Blender
+
+Der folgende Befehl erzeugt `art/wohnung/Wohnung.blend` und `assets/wohnung/Wohnung.glb` neu. Manuelle Änderungen vorher sichern.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/wohnung/build.py
+cargo test --release --locked room::home
+```
+
+Die Wände stehen in `src/home.rs` unter `WALLS`. Das Skript liest sie von dort, Modell und Kollision passen deshalb zusammen. Die Stellflächen der Möbel stehen daneben unter `PIECES`. Der Test vergleicht beides mit dem Export. `src/room/home.rs` legt fest, was die Kamera zeigt: Wände und hohe Möbel vor Leonie sinken in ihren Sockel, von der Wiese aus ist das Haus geschlossen. Der gemalte Ausblick des Kinderzimmers ist nur im Kinderzimmer zu sehen. Dort stehen auch die Bewegungen von Uhr, Lampen, Mobile, Topfdeckel und Film.
+
 ### Apfelgarten in Blender
 
 Der folgende Befehl erzeugt `art/garten/Apfelgarten.blend` und `assets/garten/Apfelgarten.glb` neu. Manuelle Änderungen vorher sichern.
@@ -211,7 +223,7 @@ Der folgende Befehl erzeugt `art/garten/Apfelgarten.blend` und `assets/garten/Ap
 cargo test --release --locked room_tests
 ```
 
-Der Export enthält die Farben und die Windstärke an den Meshes. Die Bäume im Hintergrund teilen sich fünf Modelle. Bevy platziert die Szene am Gartenursprung und steuert Portal, Sammelobjekte und Interaktionen. Beim Ändern der Pilzkappen müssen ihre Mittelpunkte und Höhen zu den Landeflächen passen. Der Grafiktest mit `LEONIE_ROOM_TEST=1` speichert zusätzlich die Ansichten `witch.png`, `friends.png` und `apple-garden.png` im Testverzeichnis.
+Der Export enthält die Farben und die Windstärke an den Meshes. Die Bäume im Hintergrund teilen sich fünf Modelle. Rasen, Büsche und Bäume sparen den Grundriss des Hauses aus (`PLOT` und `WING`). Bevy platziert die Szene am Gartenursprung und steuert Portal, Sammelobjekte und Interaktionen. Beim Ändern der Pilzkappen müssen ihre Mittelpunkte und Höhen zu den Landeflächen passen. Der Grafiktest mit `LEONIE_ROOM_TEST=1` speichert zusätzlich die Ansichten `witch.png`, `friends.png` und `apple-garden.png` im Testverzeichnis.
 
 ### Figuren und Spieltests
 
