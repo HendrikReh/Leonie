@@ -16,10 +16,11 @@ impl Plugin for Props {
     }
 }
 
-const FILES: [&str; 3] = [
+const FILES: [&str; 4] = [
     "freunde/Freunde.glb",
     "requisiten/Requisiten.glb",
     "insel/Herzinsel.glb",
+    "titel/Titel.glb",
 ];
 
 /// Shows the model with this name below its entity.

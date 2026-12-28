@@ -16,6 +16,7 @@ pub const TENT: Vec3 = Vec3::new(4.05, 0., -1.95);
 pub const EXIT: Vec3 = Vec3::new(0.35, 0., -4.3);
 const SPAWN: Vec3 = Vec3::new(-3.85, BED + 0.02, -2.8);
 const CENTER: Vec3 = Vec3::new(0., 0.625, 0.);
+const RADIUS: f32 = 0.26;
 const LAUNCH: f32 = 5.5;
 const GRAVITY: f32 = 13.75;
 // At 100 Hz this is the time to press again *after landing*, independent
@@ -25,6 +26,58 @@ pub const MAX_BOUNCE: u8 = 5;
 
 pub(crate) fn over_mattress(p: Vec3) -> bool {
     (-6.15..=-1.55).contains(&p.x) && (-4.2..=EDGE).contains(&p.z)
+}
+
+/// Length of the slide on the floor. The collider in room.rs has the same slope.
+pub const RUN: f32 = 3.44;
+/// Leonie sits down on the slide after standing still for this long.
+const SIT_TICKS: u8 = 12;
+/// Ticks a ride over the whole slide takes after she sat down
+const WHEE: f32 = 86.25;
+
+/// Height of Leonie's feet where her round capsule rests on the slide
+fn slide_floor(p: Vec3) -> Option<f32> {
+    let z = p.z - EDGE;
+    ((p.x - SLIDE).abs() <= 0.72 && (0. ..=RUN + 0.06).contains(&z)).then(|| {
+        let slant = BED.hypot(RUN) / RUN;
+        let surface = BED * 0.5 - 0.04 + 0.05 * slant - (z - RUN * 0.5) * BED / RUN;
+        surface + RADIUS * (slant - 1.) + 0.01
+    })
+}
+
+/// The path of a ride, `s` from the lip of the bed to the rug
+fn slide_path(s: f32) -> Vec3 {
+    Vec3::new(SLIDE, 0.02 + BED * (1. - s * 1.14).max(0.), EDGE + 3.92 * s)
+}
+
+/// Soft and sloped floors of the rooms. A contact of the collision alone comes
+/// and goes, the feet have to stay down.
+fn soft_floor(next: &mut Vec3, fall: f32) -> bool {
+    if fall > 0. {
+        return false;
+    }
+    let mut down = false;
+    // The collision skin can leave the feet a few millimetres above
+    // the mattress without a new contact on a horizontal step.
+    if over_mattress(*next) && (BED - 0.01..=BED + 0.011).contains(&next.y) {
+        next.y = BED + 0.01;
+        down = true;
+    }
+    if crate::home::over_sofa(*next) && (next.y - crate::home::SEAT).abs() <= 0.011 {
+        next.y = crate::home::SEAT + 0.01;
+        down = true;
+    }
+    if let Some(floor) = slide_floor(*next)
+        && (floor - 0.03..=floor + 0.07).contains(&next.y)
+    {
+        next.y = floor;
+        down = true;
+    }
+    if next.y <= 0.011 {
+        next.y = 0.01;
+        down = true;
+    }
+    down
 }
 
 #[derive(Default)]
@@ -78,9 +131,11 @@ const CLIMB_TICKS: u32 = 160;
 
 #[derive(Clone, Copy)]
 enum Ride {
+    /// `from` is None on the bed, or the place on the slide where she sat down.
     Slide {
         start: Vec3,
         elapsed: u32,
+        from: Option<f32>,
     },
     Ladder {
         bottom: Vec3,
@@ -118,6 +173,9 @@ pub struct Journey {
     pub last_spark: Option<(u64, Vec3)>,
     ride: Option<Ride>,
     velocity: Vec3,
+    /// Ticks without ground under the feet, and ticks of standing on the slide
+    air: u16,
+    still: u8,
 }
 impl Default for Journey {
     fn default() -> Self {
@@ -147,6 +205,8 @@ impl Default for Journey {
             last_spark: None,
             ride: None,
             velocity: Vec3::ZERO,
+            air: 0,
+            still: 0,
         }
     }
 }
@@ -156,6 +216,16 @@ impl Journey {
     }
     pub fn slide_progress(&self) -> Option<f32> {
         match self.ride {
+            Some(Ride::Slide {
+                elapsed,
+                from: Some(s),
+                ..
+            }) => {
+                // Sit down quickly, then continue the pose of the whole ride.
+                let sit = (elapsed as f32 / 22.).min(1.);
+                let s = (s + (elapsed as f32 / WHEE).powi(2)).min(1.);
+                Some(sit * (0.25 + 0.75 * s.sqrt()))
+            }
             Some(Ride::Slide { elapsed, .. }) => Some(elapsed as f32 / 115.),
             _ => None,
         }
@@ -166,6 +236,10 @@ impl Journey {
             Ride::Ladder { up: true, .. } => Interaction::Up,
             Ride::Ladder { up: false, .. } => Interaction::Down,
         })
+    }
+    /// Really in the air, not just a moment between two contacts at an edge
+    pub fn airborne(&self) -> bool {
+        !self.grounded && (self.air > 6 || self.velocity.y > 1.)
     }
     pub fn outside(&self) -> bool {
         garden::outdoors(self.feet)
@@ -329,6 +403,7 @@ impl Journey {
                 self.ride = Some(Ride::Slide {
                     start: self.feet,
                     elapsed: 0,
+                    from: None,
                 })
             }
             Interaction::Up | Interaction::Down => self.mount(action, true),
@@ -376,25 +451,73 @@ impl Journey {
         true
     }
 
+    /// Without the stick Leonie sits down on the slide and slides off. She can
+    /// run up as long as the player wants her to.
+    fn settle_on_slide(&mut self, direction: Vec2) -> bool {
+        let on = self.grounded
+            && !self.outside()
+            && (0.12..3.2).contains(&(self.feet.z - EDGE))
+            && slide_floor(self.feet).is_some_and(|y| (self.feet.y - y).abs() < 0.08);
+        if !on || direction.length() > 0.2 {
+            self.still = 0;
+            return false;
+        }
+        self.still += 1;
+        if self.still < SIT_TICKS {
+            return false;
+        }
+        self.still = 0;
+        self.velocity = Vec3::ZERO;
+        self.jumps.clear();
+        self.bounce = default();
+        self.ride = Some(Ride::Slide {
+            start: self.feet,
+            elapsed: 0,
+            from: Some((self.feet.z - EDGE) / 3.92),
+        });
+        true
+    }
+
     fn traverse(&mut self, ride: Ride, input_y: f32, interact: bool) {
         match ride {
-            Ride::Slide { start, elapsed } => {
+            Ride::Slide {
+                start,
+                elapsed,
+                from: Some(from),
+            } => {
+                let elapsed = elapsed + 1;
+                let s = (from + (elapsed as f32 / WHEE).powi(2)).min(1.);
+                // From wherever she stood into the middle of the slide
+                let rest = (1. - elapsed as f32 / 22.).max(0.);
+                let shift = start - slide_path(from);
+                self.feet = slide_path(s) + shift * rest * rest * (3. - 2. * rest);
+                self.yaw -= self.yaw.sin().atan2(self.yaw.cos()) * 0.2;
+                self.speed = 0.;
+                self.ride = (s < 1.).then_some(Ride::Slide {
+                    start,
+                    elapsed,
+                    from: Some(from),
+                });
+                if s >= 1. {
+                    self.yaw = 0.;
+                }
+            }
+            Ride::Slide { start, elapsed, .. } => {
                 let elapsed = elapsed + 1;
                 let t = (elapsed as f32 / 115.).min(1.);
                 let lip = Vec3::new(SLIDE, BED + 0.04, EDGE);
                 self.feet = if t < 0.25 {
                     start.lerp(lip, t * 4.)
                 } else {
-                    let progress = ((t - 0.25) / 0.75).powi(2);
-                    Vec3::new(
-                        SLIDE,
-                        0.02 + BED * (1. - progress * 1.14).max(0.),
-                        EDGE + 3.92 * progress,
-                    )
+                    slide_path(((t - 0.25) / 0.75).powi(2))
                 };
                 self.yaw = 0.;
                 self.speed = 0.;
-                self.ride = (t < 1.).then_some(Ride::Slide { start, elapsed });
+                self.ride = (t < 1.).then_some(Ride::Slide {
+                    start,
+                    elapsed,
+                    from: None,
+                });
             }
             Ride::Ladder {
                 bottom,
@@ -536,6 +659,11 @@ impl Journey {
         }
         self.velocity.y -= GRAVITY * dt * 0.5;
         self.grounded = land && self.velocity.y <= 0.;
+        self.air = if self.grounded {
+            0
+        } else {
+            self.air.saturating_add(1)
+        };
         if self.outside() && !self.at_tree() {
             // The soft cap lifts a walker up. Only a descent from above its
             // surface counts, even if a floor contact flickered on the way.
@@ -695,10 +823,13 @@ fn simulate(
     if jump.is_none() && game.props.carried.is_none() && game.approach_ladder(direction) {
         return;
     }
+    if jump.is_none() && game.settle_on_slide(direction) {
+        return;
+    }
     let island = game.passage.island;
     let was_outside = game.outside();
     let home = game.walkable_home();
-    let capsule = shape.get_or_insert_with(|| Collider::capsule(0.26, 0.73));
+    let capsule = shape.get_or_insert_with(|| Collider::capsule(RADIUS, 0.73));
     game.advance(
         direction,
         jump,
@@ -740,23 +871,7 @@ fn simulate(
                 }
                 return (next, grounded);
             }
-            // The collision skin can leave the feet a few millimetres above
-            // the mattress without a new contact on a horizontal step.
-            if v.y <= 0. && over_mattress(next) && (BED - 0.01..=BED + 0.011).contains(&next.y) {
-                next.y = BED + 0.01;
-                grounded = true;
-            }
-            if v.y <= 0.
-                && crate::home::over_sofa(next)
-                && (next.y - crate::home::SEAT).abs() <= 0.011
-            {
-                next.y = crate::home::SEAT + 0.01;
-                grounded = true;
-            }
-            if next.y <= 0.011 && v.y <= 0. {
-                next.y = 0.01;
-                grounded = true;
-            }
+            grounded |= soft_floor(&mut next, v.y);
             (next, grounded)
         },
     );
@@ -1184,5 +1299,153 @@ mod tests {
             assert!((peak - 1.1).abs() < 0.001);
             assert!(j.grounded);
         }
+    }
+
+    #[derive(Resource, Default)]
+    struct Trial {
+        ticks: u32,
+        report: Vec<String>,
+        runs: usize,
+    }
+
+    /// Leonie on the real colliders of bed and slide, everywhere on the slope
+    fn on_the_slide(mover: MoveAndSlide, mut trial: ResMut<Trial>) {
+        trial.ticks += 1;
+        if trial.ticks != 20 {
+            return;
+        }
+        let capsule = Collider::capsule(RADIUS, 0.73);
+        let step = |j: &mut Journey, dir: Vec2| {
+            j.tick += 1;
+            if let Some(ride) = j.ride {
+                j.traverse(ride, dir.y, false);
+                return;
+            }
+            if j.settle_on_slide(dir) {
+                return;
+            }
+            j.advance(dir, None, default(), 0.01, |feet, v| {
+                let mut grounded = false;
+                let moved = mover.move_and_slide(
+                    &capsule,
+                    feet + CENTER,
+                    Quat::IDENTITY,
+                    v,
+                    std::time::Duration::from_millis(10),
+                    &MoveAndSlideConfig::default(),
+                    &SpatialQueryFilter::default(),
+                    |hit| {
+                        grounded |= hit.normal.y > 0.7;
+                        MoveAndSlideHitResponse::Accept
+                    },
+                );
+                let mut next = moved.position - CENTER;
+                grounded |= soft_floor(&mut next, v.y);
+                (next, grounded)
+            });
+        };
+        // Dropped anywhere on the slope she lands once, sits down and ends on the rug.
+        for x in -7..=7 {
+            for z in 2..=30 {
+                let start = vec3(SLIDE + x as f32 * 0.1, 0., EDGE + z as f32 * 0.1);
+                let mut j = Journey {
+                    feet: start.with_y(slide_floor(start).unwrap() + 0.12),
+                    grounded: false,
+                    ..default()
+                };
+                let (mut poses, mut last, mut rode) = (0, j.airborne(), false);
+                for _ in 0..260 {
+                    let before = j.feet;
+                    step(&mut j, Vec2::ZERO);
+                    poses += usize::from(j.airborne() != last);
+                    last = j.airborne();
+                    rode |= j.slide_progress().is_some();
+                    if before.distance(j.feet) > 0.12 {
+                        trial.report.push(format!("{x} {z}: jump at {}", j.feet));
+                    }
+                }
+                trial.runs += 1;
+                if poses > 2 || !rode || j.feet.y > 0.03 || j.ride.is_some() {
+                    trial
+                        .report
+                        .push(format!("{x} {z}: {poses} poses, rode {rode}, {}", j.feet));
+                }
+            }
+        }
+        // At the rims, the lip of the bed and the lower end her pose settles as well.
+        for x in -10..=10 {
+            for z in -4..=40 {
+                let mut j = Journey {
+                    feet: vec3(SLIDE + x as f32 * 0.1, BED + 0.3, EDGE + z as f32 * 0.1),
+                    grounded: false,
+                    ..default()
+                };
+                let (mut poses, mut last) = (0, j.airborne());
+                for _ in 0..400 {
+                    step(&mut j, Vec2::ZERO);
+                    poses += usize::from(j.airborne() != last);
+                    last = j.airborne();
+                }
+                // Four when she brushes an edge first and lands a second time below it.
+                if poses > 4 || j.airborne() {
+                    trial
+                        .report
+                        .push(format!("rim {x} {z}: {poses} poses at {}", j.feet));
+                }
+            }
+        }
+        // Up and down with the stick she keeps her feet on the slope.
+        for (from, dir) in [(3.3, Vec2::NEG_Y), (0.3, Vec2::Y)] {
+            let start = vec3(SLIDE + 0.2, 0., EDGE + from);
+            let mut j = Journey {
+                feet: start.with_y(slide_floor(start).unwrap()),
+                ..default()
+            };
+            for _ in 0..58 {
+                step(&mut j, dir);
+                if !j.grounded || j.ride.is_some() {
+                    trial.report.push(format!("run {dir}: lost at {}", j.feet));
+                }
+            }
+            if (j.feet.z - start.z).abs() < 2. {
+                trial.report.push(format!("run {dir}: stuck at {}", j.feet));
+            }
+        }
+    }
+
+    #[test]
+    fn slide_holds_her_feet_and_takes_her_down() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            PhysicsPlugins::default(),
+        ))
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Trial>()
+        .add_systems(FixedUpdate, on_the_slide)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(20),
+        ));
+        for (at, size, turn) in crate::room::loft().into_iter().chain([(
+            Vec3::NEG_Y * 0.5,
+            vec3(40., 1., 40.),
+            Quat::IDENTITY,
+        )]) {
+            app.world_mut().spawn((
+                RigidBody::Static,
+                Collider::cuboid(size.x, size.y, size.z),
+                Transform::from_translation(at).with_rotation(turn),
+            ));
+        }
+        app.finish();
+        app.cleanup();
+        for _ in 0..40 {
+            app.update();
+        }
+        let trial = app.world().resource::<Trial>();
+        assert_eq!(trial.runs, 15 * 29);
+        assert!(trial.report.is_empty(), "{:#?}", trial.report);
     }
 }

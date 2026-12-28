@@ -19,6 +19,8 @@ mod props;
 mod room;
 mod settings;
 mod sky;
+mod sound;
+mod title;
 mod ui;
 mod view;
 mod voice;
@@ -55,6 +57,7 @@ fn main() {
         glide::Gliding,
         ui::Interface,
         voice::Voices,
+        sound::Sounds,
         world::Worlds,
         props::Props,
         sky::Skies,
@@ -89,8 +92,16 @@ fn main() {
             playtest::inspect_room.before(TransformSystems::Propagate),
         );
     }
+    // The gallery sets up its own scenes behind the title page.
     #[cfg(feature = "playtest")]
-    if std::env::var_os("LEONIE_VIEWS").is_some() {
+    let staged = std::env::var_os("LEONIE_VIEWS").is_none();
+    #[cfg(not(feature = "playtest"))]
+    let staged = true;
+    if staged {
+        app.add_plugins(title::Titles);
+    }
+    #[cfg(feature = "playtest")]
+    if !staged {
         app.add_systems(
             PostUpdate,
             playtest::gallery.before(TransformSystems::Propagate),

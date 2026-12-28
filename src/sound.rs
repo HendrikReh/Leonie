@@ -1,0 +1,1186 @@
+//! Music, sounds and ambience. `Ear` compares the journey with the previous tick of
+//! the fixed game clock and names what became audible. Voices always come first:
+//! while somebody speaks, everything here steps back.
+use crate::{
+    Journey, Menu, Profiles,
+    controls::{OPTION_MUSIC, Page},
+    enchantment::{self, Wonder},
+    garden,
+    glide::{floating, noise},
+    home::{self, Door},
+    lumies::{Lumie, TRIO},
+    movement::{Goal, Interaction, MAX_BOUNCE},
+    play::Toy,
+    sky::Place,
+    voice::Line,
+};
+use bevy::{audio::Volume, prelude::*};
+
+// tools/make_sounds.py computes these files. A missing one fails the build.
+macro_rules! clips {
+    (@files $id:ident) => {
+        &[include_bytes!(concat!("../assets/sounds/", stringify!($id), ".ogg")) as &[u8]]
+    };
+    (@files $id:ident $($take:literal)+) => {
+        &[$(include_bytes!(concat!("../assets/sounds/", stringify!($id), $take, ".ogg")) as &[u8],)+]
+    };
+    ($($id:ident $($take:literal)*;)+) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub enum Clip { $($id,)+ }
+        impl Clip {
+            const ALL: &[Self] = &[$(Self::$id,)+];
+            fn files(self) -> &'static [&'static [u8]] {
+                match self { $(Self::$id => clips!(@files $id $($take)*),)+ }
+            }
+        }
+    };
+}
+
+clips! {
+    StepWood 1 2 3 4 5; StepRug 1 2 3 4 5; StepGrass 1 2 3 4 5;
+    StepTile 1 2 3 4; StepStone 1 2 3 4; StepSoft 1 2 3; Rung 1 2 3 4;
+    Jump 1 2 3; AirJump; Land 1 2 3; Bounce; Cap; Slide;
+    BlockUp 1 2; BlockDown 1 2; Stack; Push 1 2 3 4;
+    ToyUp 1 2 3; ToyDown 1 2; Hug;
+    DoorOpen; DoorClose; GlassDoor;
+    Star; Bud; Wave 1 2; BigWave; Charge; Slam;
+    Flowers; Bubbles; Roots; Hats; Cups; Lumie; Finale;
+    Portal; Dust; Bloom;
+    Frog 1 2; Purr; InaSniff 1 2 3; InaHappy 1 2 3;
+    Tick 1 2; Cuckoo; Lid 1 2;
+    MenuMove; MenuOk; MenuBack;
+    RoomAir; HomeAir; GardenAir; PondAir; IslandAir; GlideAir;
+}
+
+/// Seamless loops, present as long as Leonie is near enough
+const AIRS: [Clip; 6] = [
+    Clip::RoomAir,
+    Clip::HomeAir,
+    Clip::GardenAir,
+    Clip::PondAir,
+    Clip::IslandAir,
+    Clip::GlideAir,
+];
+
+/// Two takes of the same theme for every place, see tools/make_music.py
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum Tune {
+    Title,
+    Room,
+    Home,
+    Garden,
+    Island,
+}
+
+impl Tune {
+    const ALL: [Self; 5] = [
+        Self::Title,
+        Self::Room,
+        Self::Home,
+        Self::Garden,
+        Self::Island,
+    ];
+    fn takes(self) -> [&'static [u8]; 2] {
+        macro_rules! takes {
+            ($name:literal) => {
+                [
+                    include_bytes!(concat!("../assets/music/", $name, "1.ogg")),
+                    include_bytes!(concat!("../assets/music/", $name, "2.ogg")),
+                ]
+            };
+        }
+        match self {
+            Self::Title => takes!("Title"),
+            Self::Room => takes!("Room"),
+            Self::Home => takes!("Home"),
+            Self::Garden => takes!("Garden"),
+            Self::Island => takes!("Island"),
+        }
+    }
+}
+
+const CLOCK: Vec2 = vec2(-7.7, 3.62);
+const POT: Vec2 = vec2(-11.6, 10.57);
+/// The first notes of the theme in semitones. The five stars of the bedroom play them.
+const THEME: [i32; 5] = [0, 5, 7, 9, 12];
+/// Steps for everything that grows: storeys, jumps, stars
+const SCALE: [i32; 8] = [0, 2, 4, 7, 9, 12, 14, 16];
+
+/// The scene falls silent before the sneeze. Afterwards the theme returns.
+const HUSH: std::ops::Range<u64> = 1210..2420;
+/// The theme plays on in the garden once Ina is awake.
+const AFTERGLOW: u64 = 3000;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Cue {
+    clip: Clip,
+    gain: f32,
+    speed: f32,
+}
+
+impl Cue {
+    fn new(clip: Clip) -> Self {
+        Self {
+            clip,
+            gain: 1.,
+            speed: 1.,
+        }
+    }
+    fn gain(mut self, gain: f32) -> Self {
+        self.gain *= gain;
+        self
+    }
+    fn tone(mut self, semitones: i32) -> Self {
+        self.speed *= 2_f32.powf(semitones as f32 / 12.);
+        self
+    }
+}
+
+fn scale(i: usize) -> i32 {
+    SCALE[i.min(SCALE.len() - 1)]
+}
+
+/// Loudness of something at a fixed place, 1 right beside it
+fn near(game: &Journey, p: Vec2, reach: f32) -> f32 {
+    1. / (1. + (game.feet.xz().distance(p) / reach).powi(2))
+}
+
+/// What Leonie's shoes touch. The rugs and tiles follow the scripts in art/.
+fn ground(game: &Journey) -> Clip {
+    let p = game.feet.xz();
+    let within = |p: Vec2, c: Vec2, half: Vec2| (p - c).abs().cmple(half).all();
+    match Place::of(game) {
+        Place::Tunnel | Place::Island => Clip::StepGrass,
+        Place::Garden => {
+            let q = p - vec2(garden::X, garden::Z);
+            let slab = |x: f32, z: f32, r: f32| q.distance(vec2(x, z)) < r;
+            if garden::cap(game.feet).is_some() {
+                Clip::StepSoft
+            } else if within(q, vec2(6.95, 6.38), vec2(2.25, 1.25)) {
+                Clip::StepWood
+            } else if (0..8).any(|i| slab(0., 4.76 - 0.94 * i as f32, 0.45))
+                || (0..9).any(|i| slab(-8.3, 2.77 - 0.63 * i as f32, 0.28))
+            {
+                Clip::StepStone
+            } else {
+                Clip::StepGrass
+            }
+        }
+        Place::Home => {
+            if home::over_sofa(game.feet) && game.feet.y > 0.4 {
+                Clip::StepSoft
+            } else if game.feet.y > 0.3 {
+                Clip::StepWood
+            } else if p.x < home::EAST && (7.5..home::KITCHEN).contains(&p.y) {
+                Clip::StepTile
+            } else if within(p, vec2(-11., 0.35), vec2(2.31, 2.13)) {
+                Clip::StepRug
+            } else {
+                Clip::StepWood
+            }
+        }
+        Place::Room => {
+            if game.on_bed() {
+                Clip::StepSoft
+            } else if game.crawling()
+                || game.inside()
+                || game.feet.y < 0.2 && within(p, vec2(0., 1.25), vec2(4.64, 2.43))
+            {
+                Clip::StepRug
+            } else {
+                Clip::StepWood
+            }
+        }
+    }
+}
+
+/// Everything that can be heard when it changes
+struct Seen {
+    tick: u64,
+    feet: Vec3,
+    stride: i32,
+    fall: f32,
+    grounded: bool,
+    airborne: bool,
+    air_used: bool,
+    level: u8,
+    slid: bool,
+    carried: Option<usize>,
+    push: Option<u64>,
+    held: Option<Toy>,
+    awake: bool,
+    hug: bool,
+    doors: [bool; Door::ALL.len()],
+    outside: bool,
+    stars: usize,
+    buds: usize,
+    frog: Option<u64>,
+    picnic: Option<u64>,
+    luna: bool,
+    pulse: Option<u64>,
+    impact: Option<u64>,
+    travel: bool,
+    pickup: Option<u64>,
+    landed: Option<u64>,
+    bloom: Option<u64>,
+    island: bool,
+}
+
+impl Seen {
+    fn of(game: &Journey) -> Self {
+        Self {
+            tick: game.tick,
+            feet: game.feet,
+            stride: (game.step / std::f32::consts::PI).floor() as i32,
+            fall: game.vertical_speed(),
+            grounded: game.grounded,
+            airborne: game.airborne(),
+            air_used: game.heart.air_used,
+            level: game.bounce.level,
+            slid: game.slide_progress().is_some_and(|s| s > 0.25),
+            carried: game.props.carried,
+            push: game.props.last_push.iter().flatten().map(|p| p.0).max(),
+            held: game.friends.held,
+            awake: game.awake(),
+            hug: game.goal == Goal::Hug,
+            doors: Door::ALL.map(|d| game.home.open(d)),
+            outside: game.outside(),
+            stars: game.sparks.iter().filter(|s| **s).count(),
+            buds: game.garden.lit.iter().flatten().count(),
+            frog: game.garden.frog_start,
+            picnic: game.garden.picnic_start,
+            luna: game.nearby(garden::LUNA, 2.4),
+            pulse: game.heart.pulse.map(|p| p.0),
+            impact: game.magic.impact.map(|p| p.0),
+            travel: game.passage.start.is_some(),
+            pickup: game.passage.pickup,
+            landed: game.passage.landed,
+            bloom: game.passage.bloom_tick,
+            island: game.passage.island,
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct Ear {
+    seen: Option<Seen>,
+    /// Sounds that start a little later
+    waiting: Vec<(u64, Cue)>,
+    pushed: u64,
+    purred: Option<u64>,
+    sniff: u64,
+    heard: Vec<Cue>,
+}
+
+impl Ear {
+    fn play(&mut self, cue: Cue) {
+        self.heard.push(cue);
+    }
+    fn later(&mut self, game: &Journey, ticks: u64, cue: Cue) {
+        self.waiting.push((game.tick + ticks, cue));
+    }
+
+    fn listen(&mut self, game: &Journey, speaking: bool) {
+        let now = Seen::of(game);
+        let Some(was) = self.seen.take() else {
+            return self.settle(now);
+        };
+        if now.tick == was.tick {
+            self.seen = Some(was);
+            return;
+        }
+        // A new game or a loaded profile starts silently.
+        if now.tick != was.tick + 1 {
+            return self.settle(now);
+        }
+        let tick = now.tick;
+        for (_, cue) in self.waiting.extract_if(.., |(due, _)| *due <= tick) {
+            self.heard.push(cue);
+        }
+        if let Some(t) = game.scene() {
+            self.scene(game, t);
+        } else {
+            self.moves(game, &was, &now);
+            self.things(game, &was, &now);
+            self.magic(game, &was, &now);
+            self.creatures(game, &was, &now, speaking);
+        }
+        self.seen = Some(now);
+    }
+
+    fn settle(&mut self, now: Seen) {
+        self.waiting.clear();
+        self.heard.clear();
+        self.pushed = 0;
+        self.purred = None;
+        self.sniff = now.tick + 900;
+        self.seen = Some(now);
+    }
+
+    fn scene(&mut self, game: &Journey, t: u64) {
+        match t {
+            0 => self.play(Cue::new(Clip::Bloom).gain(0.7)),
+            1250 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
+            3650 => self.play(Cue::new(Clip::Hug)),
+            _ => {}
+        }
+        self.sniff = game.tick + 900;
+    }
+
+    fn moves(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        let climbing = matches!(game.riding(), Some(Interaction::Up | Interaction::Down));
+        if now.stride != was.stride && climbing {
+            self.play(Cue::new(Clip::Rung).tone(((now.feet.y * 2.) as i32).min(3)));
+        } else if now.stride != was.stride && now.grounded && game.riding().is_none() {
+            // Left and right shoe never sound quite the same.
+            let foot = 0.96 + 0.05 * (now.stride & 1) as f32 + 0.05 * noise(now.stride as u32);
+            let mut cue = Cue::new(ground(game)).gain((0.45 + 0.11 * game.speed).min(1.));
+            cue.speed = foot * if game.crawling() { 0.84 } else { 1. };
+            self.play(cue);
+        }
+        if now.slid && !was.slid {
+            self.play(Cue::new(Clip::Slide));
+        }
+        if now.fall > 3. && now.fall > was.fall + 2. {
+            self.play(if now.level > 0 {
+                Cue::new(Clip::Bounce).tone(scale(now.level as usize - 1))
+            } else if now.air_used && !was.air_used {
+                Cue::new(Clip::AirJump)
+            } else if game.magic.spring.is_some() && was.grounded {
+                Cue::new(Clip::Cap)
+            } else {
+                Cue::new(Clip::Jump)
+            });
+            if now.level == MAX_BOUNCE && was.level < MAX_BOUNCE && now.awake {
+                self.later(game, 35, Cue::new(Clip::InaHappy));
+            }
+        }
+        if now.impact != was.impact {
+            self.play(Cue::new(Clip::Slam));
+        } else if was.airborne && now.grounded && !was.travel {
+            let soft = ground(game) == Clip::StepSoft;
+            let clip = if soft { Clip::StepSoft } else { Clip::Land };
+            self.play(Cue::new(clip).gain((-was.fall / 6.5).clamp(0.3, 1.)));
+        }
+    }
+
+    fn things(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        match (was.carried, now.carried) {
+            (None, Some(_)) => self.play(Cue::new(Clip::BlockUp)),
+            (Some(i), None) => self.play(match game.props.levels[i] {
+                0 => Cue::new(Clip::BlockDown),
+                n => Cue::new(Clip::Stack).tone(scale(n as usize - 1)),
+            }),
+            _ => {}
+        }
+        if now.push != was.push && now.push.is_some() && now.tick >= self.pushed + 19 {
+            self.pushed = now.tick;
+            self.play(Cue::new(Clip::Push));
+        }
+        if now.held != was.held && now.awake == was.awake {
+            self.play(Cue::new(if now.held.is_some() {
+                Clip::ToyUp
+            } else {
+                Clip::ToyDown
+            }));
+        }
+        if now.hug && !was.hug {
+            self.play(Cue::new(Clip::Hug));
+            if now.awake && now.held.is_none() {
+                self.later(game, 55, Cue::new(Clip::InaHappy));
+            }
+        }
+        for (i, door) in Door::ALL.into_iter().enumerate() {
+            if now.doors[i] != was.doors[i] {
+                let clip = match (door, now.doors[i]) {
+                    (Door::Glass, _) => Clip::GlassDoor,
+                    (_, true) => Clip::DoorOpen,
+                    (_, false) => Clip::DoorClose,
+                };
+                self.play(Cue::new(clip).gain(near(game, door.center(), 5.)));
+            }
+        }
+        // Through the heart door she steps directly into the other place.
+        if now.outside != was.outside && now.feet.distance(was.feet) > 1. {
+            self.play(Cue::new(Clip::DoorClose));
+        }
+        if now.stars > was.stars {
+            let note = THEME[(now.stars - 1).min(THEME.len() - 1)];
+            self.play(Cue::new(Clip::Star).tone(note));
+        }
+        if now.buds > was.buds {
+            self.play(Cue::new(Clip::Bud).tone(scale(now.buds - 1)));
+        }
+        if now.picnic.is_some() && now.picnic != was.picnic {
+            self.play(Cue::new(Clip::Cups).gain(0.7));
+        }
+    }
+
+    fn magic(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        let tick = now.tick;
+        if now.pulse.is_some() && now.pulse != was.pulse {
+            self.play(Cue::new(if game.magic.big {
+                Clip::BigWave
+            } else {
+                Clip::Wave
+            }));
+        }
+        // The sound swells until the big wave leaves her hands.
+        let start = enchantment::CHARGE.saturating_sub(62).max(1);
+        if game.magic.press.is_some_and(|p| tick == p + start) {
+            self.play(Cue::new(Clip::Charge));
+        }
+        for wonder in enchantment::ALL {
+            if game.magic.age(wonder, tick) != Some(0) {
+                continue;
+            }
+            let (delay, clip) = match wonder {
+                Wonder::Flowers => (5, Clip::Flowers),
+                Wonder::Spring => (30, Clip::InaHappy),
+                Wonder::Bubbles => (0, Clip::Bubbles),
+                Wonder::Door => (95, Clip::DoorOpen),
+                Wonder::Hats => (10, Clip::Hats),
+                Wonder::Roots => (4, Clip::Roots),
+                Wonder::Picnic => (0, Clip::Cups),
+            };
+            let tone = if wonder == Wonder::Door { 9 } else { 0 };
+            self.later(game, delay, Cue::new(clip).tone(tone));
+        }
+        if game.magic.finale(tick) == Some(90) {
+            self.play(Cue::new(Clip::Finale));
+        }
+        for who in TRIO {
+            if game.lumies.age(who, tick) == Some(0) {
+                self.later(game, 12, Cue::new(Clip::Lumie).tone(2 * who as i32));
+            }
+        }
+        if game.lumies.celebration(tick) == Some(0) {
+            for i in 0..3 {
+                self.later(game, 28 * i, Cue::new(Clip::Lumie).tone(scale(i as usize)));
+            }
+        }
+        // The gate in the apple tree opens.
+        if game.lumies.age(Lumie::Fips, tick) == Some(345) && game.enchanted() {
+            self.play(Cue::new(Clip::Portal).gain(0.8));
+        }
+        if now.travel && !was.travel || was.island && !now.island {
+            self.play(Cue::new(Clip::Portal));
+        }
+        if now.pickup.is_some() && now.pickup != was.pickup {
+            let count = game.passage.dust.count_ones() as usize;
+            self.play(Cue::new(Clip::Dust).tone(scale(count.max(1) - 1)));
+        }
+        if now.landed.is_some() && now.landed != was.landed {
+            self.play(Cue::new(Clip::Land));
+        }
+        if now.bloom.is_some() && now.bloom != was.bloom {
+            let first = game.passage.first_bloom == now.bloom;
+            self.play(Cue::new(Clip::Bloom).gain(if first { 1. } else { 0.6 }));
+        }
+    }
+
+    fn creatures(&mut self, game: &Journey, was: &Seen, now: &Seen, speaking: bool) {
+        let tick = now.tick;
+        match Place::of(game) {
+            Place::Home => {
+                // In step with the pendulum, the bird and the lid in room/home.rs
+                let clock = near(game, CLOCK, 2.6);
+                if tick.is_multiple_of(100) {
+                    self.play(Cue::new(Clip::Tick).gain(clock));
+                }
+                if matches!(tick % 2000, 35 | 155 | 275) {
+                    self.play(Cue::new(Clip::Cuckoo).gain(clock.sqrt()));
+                }
+                if tick.is_multiple_of(280) {
+                    self.play(Cue::new(Clip::Lid).gain(near(game, POT, 2.4)));
+                }
+            }
+            Place::Garden => {
+                if now.frog.is_some() && now.frog != was.frog || tick.is_multiple_of(1300) {
+                    self.play(Cue::new(Clip::Frog).gain(near(game, garden::POND.xz(), 3.5)));
+                }
+                if now.luna
+                    && !was.luna
+                    && !now.travel
+                    && self.purred.is_none_or(|t| tick > t + 900)
+                {
+                    self.purred = Some(tick);
+                    self.play(Cue::new(Clip::Purr));
+                }
+            }
+            _ => {}
+        }
+        // Ina sniffs at the world now and then, but never into a sentence.
+        let free = now.awake && !now.travel && !now.hug && !speaking;
+        if tick >= self.sniff {
+            if free {
+                self.play(Cue::new(Clip::InaSniff));
+                self.sniff = tick + 1900 + (noise(tick as u32) * 2400.) as u64;
+            } else {
+                self.sniff = tick + 150;
+            }
+        }
+    }
+}
+
+/// How loud a loop should be here and now
+fn air(clip: Clip, game: &Journey) -> f32 {
+    let place = Place::of(game);
+    let calm = if game.scene().is_some_and(|t| HUSH.contains(&t)) {
+        0.
+    } else {
+        1.
+    };
+    calm * match (clip, place) {
+        (Clip::RoomAir, Place::Room) | (Clip::HomeAir, Place::Home) => 1.,
+        (Clip::GardenAir, Place::Garden) => 1.,
+        // The birds come in through the open glass front.
+        (Clip::GardenAir, Place::Home) => {
+            let door = near(game, Door::Glass.center(), 4.5);
+            door * (0.12 + 0.6 * game.home.amount(Door::Glass))
+        }
+        (Clip::PondAir, Place::Garden) => near(game, garden::POND.xz(), 2.8).powi(2),
+        (Clip::IslandAir, Place::Island) => 1.,
+        (Clip::IslandAir, Place::Tunnel) => 0.6,
+        (Clip::GlideAir, _) if floating(game) => 1.,
+        _ => 0.,
+    }
+}
+
+/// The tune that belongs here. None is an intended silence.
+fn tune(menu: &Menu, game: &Journey) -> Option<Tune> {
+    if menu.at_title() {
+        return Some(Tune::Title);
+    }
+    if let Some(t) = game.scene() {
+        return if t < HUSH.start {
+            Some(Tune::Garden)
+        } else if t < HUSH.end {
+            None
+        } else {
+            Some(Tune::Title)
+        };
+    }
+    Some(match Place::of(game) {
+        Place::Room => Tune::Room,
+        Place::Home => Tune::Home,
+        Place::Garden => {
+            let glows = |start: u64| game.tick < start + AFTERGLOW;
+            if game.heart.release.is_some_and(glows) {
+                Tune::Title
+            } else {
+                Tune::Garden
+            }
+        }
+        Place::Tunnel | Place::Island => Tune::Island,
+    })
+}
+
+/// The music files are as loud as the voices. This makes them a background.
+const MUSIC: f32 = 0.30;
+
+/// Moves `x` towards `goal`, `seconds` for the whole way from silence
+fn fade(x: f32, goal: f32, seconds: f32, dt: f32) -> f32 {
+    x + (goal - x).clamp(-dt / seconds, dt / seconds)
+}
+
+/// The decoded recordings share their bytes. A handle can be played many times.
+#[derive(Resource)]
+struct Bank {
+    clips: Vec<Vec<Handle<AudioSource>>>,
+    tunes: Vec<[Handle<AudioSource>; 2]>,
+    turn: usize,
+}
+
+impl FromWorld for Bank {
+    fn from_world(world: &mut World) -> Self {
+        let mut sources = world.resource_mut::<Assets<AudioSource>>();
+        let mut add = |bytes: &[u8]| {
+            sources.add(AudioSource {
+                bytes: bytes.into(),
+            })
+        };
+        Self {
+            clips: Clip::ALL
+                .iter()
+                .map(|c| c.files().iter().map(|b| add(b)).collect())
+                .collect(),
+            tunes: Tune::ALL.map(|t| t.takes().map(&mut add)).into(),
+            turn: 0,
+        }
+    }
+}
+
+impl Bank {
+    /// Takes turns, so the same recording never sounds twice in a row
+    fn next(&mut self, clip: Clip) -> Handle<AudioSource> {
+        self.turn += 1;
+        let takes = &self.clips[clip as usize];
+        takes[self.turn % takes.len()].clone()
+    }
+}
+
+/// 1, or less while somebody speaks
+#[derive(Resource)]
+struct Duck {
+    music: f32,
+    sounds: f32,
+    /// Bevy only applies the global volume when a sound starts.
+    master: f32,
+}
+impl Default for Duck {
+    fn default() -> Self {
+        Self {
+            music: 1.,
+            sounds: 1.,
+            master: 1.,
+        }
+    }
+}
+impl Duck {
+    fn set(&self, sink: &mut AudioSink, volume: f32) {
+        sink.set_volume(Volume::Linear(volume * self.master));
+    }
+}
+
+#[derive(Component)]
+struct Effect(Cue);
+/// Clicks of the menu can also be heard in the pause.
+#[derive(Component)]
+struct Click;
+#[derive(Component)]
+struct Air(Clip, f32);
+/// Current fade of a tune
+#[derive(Component)]
+struct Fade(f32);
+
+pub struct Sounds;
+impl Plugin for Sounds {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Ear>()
+            .init_resource::<Duck>()
+            .init_resource::<Bank>()
+            .add_systems(FixedPostUpdate, hear)
+            .add_systems(Update, (duck, effects, clicks, airs, music).chain());
+    }
+}
+
+fn paused(menu: &Menu) -> bool {
+    menu.page == Page::Pause || menu.page == Page::Options && menu.from_pause
+}
+
+fn hear(game: Res<Journey>, menu: Res<Menu>, mut ear: ResMut<Ear>, lines: Query<&Line>) {
+    if menu.page == Page::Playing {
+        ear.listen(&game, !lines.is_empty());
+    }
+}
+
+fn duck(
+    mut duck: ResMut<Duck>,
+    lines: Query<&Line>,
+    time: Res<Time<Real>>,
+    global: Res<GlobalVolume>,
+) {
+    duck.master = global.volume.to_linear();
+    let dt = time.delta_secs();
+    let (music, sounds, seconds) = if lines.is_empty() {
+        (1., 1., 1.4)
+    } else {
+        (0.40, 0.60, 0.25)
+    };
+    duck.music = fade(duck.music, music, seconds, dt);
+    duck.sounds = fade(duck.sounds, sounds, seconds, dt);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn effects(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    game: Res<Journey>,
+    profiles: Res<Profiles>,
+    duck: Res<Duck>,
+    time: Res<Time<Real>>,
+    mut bank: ResMut<Bank>,
+    mut ear: ResMut<Ear>,
+    mut playing: Query<(Entity, &mut Effect, Option<&mut AudioSink>)>,
+) {
+    let level = profiles.prefs().sounds.gain() * duck.sounds;
+    let paused = paused(&menu);
+    for (entity, mut effect, sink) in &mut playing {
+        if !paused && menu.page != Page::Playing || level == 0. {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        // Letting go of the button ends the charge.
+        if effect.0.clip == Clip::Charge && game.magic.press.is_none() && !paused {
+            effect.0.gain = fade(effect.0.gain, 0., 0.15, time.delta_secs());
+        }
+        if let Some(mut sink) = sink {
+            if paused {
+                sink.pause();
+            } else {
+                sink.play();
+                duck.set(&mut sink, level * effect.0.gain);
+            }
+        }
+    }
+    for cue in std::mem::take(&mut ear.heard) {
+        #[cfg(feature = "playtest")]
+        println!(
+            "Sound {}: {:?} {:.2} {:.2}",
+            game.tick, cue.clip, cue.gain, cue.speed
+        );
+        if level * cue.gain < 0.02 {
+            continue;
+        }
+        commands.spawn((
+            Effect(cue),
+            AudioPlayer::new(bank.next(cue.clip)),
+            PlaybackSettings::DESPAWN
+                .with_volume(Volume::Linear(level * cue.gain))
+                .with_speed(cue.speed),
+        ));
+    }
+}
+
+fn clicks(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    profiles: Res<Profiles>,
+    time: Res<Time<Real>>,
+    mut bank: ResMut<Bank>,
+    mut last: Local<Option<(Page, usize, String)>>,
+    mut quiet: Local<f32>,
+) {
+    *quiet -= time.delta_secs();
+    let rows = menu.entries(&profiles).concat();
+    let now = (menu.page, menu.cursor, rows);
+    let Some(was) = last.replace(now) else {
+        return;
+    };
+    let now = last.as_ref().unwrap();
+    let depth = |page: Page| match page {
+        Page::Playing => 0,
+        Page::Title | Page::Pause => 1,
+        Page::Options => 2,
+    };
+    let clip = if now.0 != was.0 {
+        if depth(now.0) > depth(was.0) || was.0 == Page::Title {
+            Clip::MenuOk
+        } else {
+            Clip::MenuBack
+        }
+    } else if now.0 == Page::Playing {
+        return;
+    } else if now.2 != was.2 {
+        // Turning a row answers with the loudness that was just chosen.
+        Clip::MenuOk
+    } else if now.1 != was.1 && *quiet <= 0. {
+        Clip::MenuMove
+    } else {
+        return;
+    };
+    *quiet = 0.07;
+    let level = profiles.prefs().sounds.gain();
+    if level > 0. {
+        commands.spawn((
+            Click,
+            AudioPlayer::new(bank.next(clip)),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(level)),
+        ));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn airs(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    game: Res<Journey>,
+    profiles: Res<Profiles>,
+    duck: Res<Duck>,
+    time: Res<Time<Real>>,
+    mut bank: ResMut<Bank>,
+    mut playing: Query<(Entity, &mut Air, Option<&mut AudioSink>)>,
+) {
+    let level = profiles.prefs().sounds.gain();
+    let goal = |clip: Clip| match menu.page {
+        Page::Playing if level > 0. => air(clip, &game),
+        _ => 0.,
+    };
+    let mut present = [false; AIRS.len()];
+    for (entity, mut air, sink) in &mut playing {
+        if let Some(i) = AIRS.iter().position(|c| *c == air.0) {
+            present[i] = true;
+        }
+        let goal = goal(air.0);
+        let seconds = if air.0 == Clip::GlideAir { 0.35 } else { 1. };
+        air.1 = fade(air.1, goal, seconds, time.delta_secs());
+        if goal == 0. && air.1 == 0. {
+            commands.entity(entity).despawn();
+        } else if let Some(mut sink) = sink {
+            duck.set(&mut sink, air.1 * level * duck.sounds);
+        }
+    }
+    for (clip, _) in AIRS.into_iter().zip(present).filter(|(_, p)| !p) {
+        if goal(clip) > 0.01 {
+            commands.spawn((
+                Air(clip, 0.),
+                AudioPlayer::new(bank.next(clip)),
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
+            ));
+        }
+    }
+}
+
+/// Which tune is due, how long the pause after a piece still lasts and whose turn it is
+#[derive(Default)]
+struct Band {
+    now: Option<Tune>,
+    next: Option<Tune>,
+    since: f32,
+    rest: [f32; Tune::ALL.len()],
+    take: [usize; Tune::ALL.len()],
+    started: [bool; Tune::ALL.len()],
+}
+
+impl Band {
+    /// A step over the threshold and back again does not change the music.
+    fn follow(&mut self, wish: Option<Tune>, dt: f32) {
+        if wish == self.now {
+            self.since = 0.;
+        } else {
+            if wish != self.next {
+                self.since = 0.;
+            }
+            self.since += dt;
+            let settle = match (self.now, wish) {
+                (Some(Tune::Room | Tune::Home | Tune::Garden), Some(w)) if w != Tune::Title => 1.5,
+                _ => 0.,
+            };
+            if self.since >= settle {
+                self.now = wish;
+                self.since = 0.;
+            }
+        }
+        self.next = wish;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn music(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    game: Res<Journey>,
+    profiles: Res<Profiles>,
+    duck: Res<Duck>,
+    time: Res<Time<Real>>,
+    bank: Res<Bank>,
+    mut band: Local<Band>,
+    mut playing: Query<(Entity, &Tune, &mut Fade, Option<&mut AudioSink>)>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    let level = profiles.prefs().music.gain();
+    // In the pause it can only be heard while its loudness is being chosen.
+    let trying = menu.page == Page::Options && menu.cursor == OPTION_MUSIC;
+    let on = level > 0. && (!paused(&menu) || trying);
+    if !paused(&menu) {
+        band.follow(tune(&menu, &game), dt);
+    }
+    if band.now.is_none() {
+        // The theme starts afresh after the silence of the scene.
+        band.started = default();
+        band.rest = default();
+    }
+    let mut alone = true;
+    let mut present = [false; Tune::ALL.len()];
+    for (entity, tune, mut gain, sink) in &mut playing {
+        let mine = band.now == Some(*tune);
+        present[*tune as usize] = true;
+        let goal = if mine && on { 1. } else { 0. };
+        let seconds = if paused(&menu) { 0.25 } else { 1.6 };
+        gain.0 = fade(gain.0, goal, seconds, dt);
+        alone &= mine || gain.0 < 0.1;
+        if band.now.is_none() && gain.0 == 0. {
+            commands.entity(entity).despawn();
+        } else if let Some(mut sink) = sink {
+            duck.set(&mut sink, MUSIC * level * duck.music * gain.0);
+            // A tune of another place waits where it was left.
+            if goal == 0. && gain.0 == 0. {
+                sink.pause();
+            } else {
+                sink.play();
+            }
+        }
+    }
+    let Some(tune) = band.now.filter(|_| on && alone) else {
+        return;
+    };
+    let i = tune as usize;
+    if present[i] {
+        return;
+    }
+    if band.started[i] {
+        // The piece is over. Let the place speak for a while.
+        band.started[i] = false;
+        band.rest[i] = 20. + 20. * noise(band.take[i] as u32 + i as u32 * 31);
+    }
+    band.rest[i] -= dt;
+    if band.rest[i] <= 0. || trying {
+        band.started[i] = true;
+        let take = band.take[i] % 2;
+        band.take[i] += 1;
+        #[cfg(feature = "playtest")]
+        println!("Music {}: {tune:?} {}", game.tick, take + 1);
+        commands.spawn((
+            tune,
+            Fade(0.),
+            AudioPlayer::new(bank.tunes[i][take].clone()),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.)),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::audio::Decodable;
+
+    fn names(ear: &mut Ear) -> Vec<Clip> {
+        std::mem::take(&mut ear.heard)
+            .iter()
+            .map(|c| c.clip)
+            .collect()
+    }
+
+    /// One tick later
+    fn pass(ear: &mut Ear, game: &mut Journey) -> Vec<Clip> {
+        game.tick += 1;
+        ear.listen(game, true);
+        names(ear)
+    }
+
+    fn attentive(game: &Journey) -> Ear {
+        let mut ear = Ear::default();
+        ear.listen(game, true);
+        assert!(names(&mut ear).is_empty());
+        ear
+    }
+
+    #[test]
+    fn all_sounds_and_tunes_are_decodable_and_never_overdriven() {
+        let check = |what: String, bytes: &'static [u8], seconds: std::ops::Range<f32>| {
+            let source = AudioSource {
+                bytes: bytes.into(),
+            };
+            let samples: Vec<f32> = source.decoder().collect();
+            let peak = samples.iter().fold(0_f32, |p, x| p.max(x.abs()));
+            let length = samples.len() as f32 / 96_000.;
+            assert!(seconds.contains(&length), "{what}: {length} s");
+            assert!((0.01..0.98).contains(&peak), "{what}: {peak}");
+        };
+        for clip in Clip::ALL {
+            for (i, bytes) in clip.files().iter().enumerate() {
+                let range = if AIRS.contains(clip) {
+                    7. ..40.
+                } else {
+                    0.1..7.
+                };
+                check(format!("{clip:?} {i}"), bytes, range);
+            }
+        }
+        for tune in Tune::ALL {
+            for (i, bytes) in tune.takes().into_iter().enumerate() {
+                check(format!("{tune:?} {i}"), bytes, 25. ..90.);
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_or_loaded_game_starts_without_a_burst() {
+        let mut game = Journey::default();
+        let mut ear = attentive(&game);
+        assert!(pass(&mut ear, &mut game).is_empty());
+        // Everything that was already found stays quiet.
+        game = Journey::checkpoint(true);
+        game.lumies.saved = 7;
+        game.magic.hearts = 0x7f;
+        game.passage.dust = 0xff;
+        game.passage.bloomed = true;
+        for _ in 0..600 {
+            assert_eq!(pass(&mut ear, &mut game), []);
+        }
+        game = Journey::default();
+        assert!(pass(&mut ear, &mut game).is_empty());
+    }
+
+    #[test]
+    fn a_paused_clock_neither_repeats_nor_loses_a_sound() {
+        let mut game = Journey::default();
+        let mut ear = attentive(&game);
+        game.props.lift(2);
+        assert_eq!(pass(&mut ear, &mut game), [Clip::BlockUp]);
+        for _ in 0..50 {
+            ear.listen(&game, true);
+        }
+        assert!(names(&mut ear).is_empty());
+    }
+
+    #[test]
+    fn every_floor_has_its_own_steps() {
+        let mut game = Journey::default();
+        for (feet, clip) in [
+            (vec3(-3.85, 1.86, -2.8), Clip::StepSoft),
+            (vec3(1., 0.01, 1.2), Clip::StepRug),
+            (vec3(5.6, 0.01, 1.2), Clip::StepWood),
+            (vec3(-11., 0.01, 0.4), Clip::StepRug),
+            (vec3(-14.5, 0.01, 0.4), Clip::StepWood),
+            (vec3(-9.5, 0.01, 9.), Clip::StepTile),
+            (vec3(-3., 0.01, 6.), Clip::StepWood),
+            (garden::at(3., 0.01, 3.5), Clip::StepGrass),
+            (garden::at(0., 0.01, 2.88), Clip::StepStone),
+            (garden::at(6.95, 0.01, 6.4), Clip::StepWood),
+            (garden::CAPS[1], Clip::StepSoft),
+        ] {
+            game.feet = feet;
+            assert_eq!(ground(&game), clip, "{feet}");
+        }
+        game.feet = garden::at(3., 0.01, 3.5);
+        game.speed = 5.;
+        let mut ear = attentive(&game);
+        let mut steps = 0;
+        for _ in 0..200 {
+            game.step += game.speed * 0.01 * 3.2;
+            steps += pass(&mut ear, &mut game).len();
+        }
+        assert_eq!(steps, (game.step / std::f32::consts::PI) as usize);
+        // In the air her feet touch nothing.
+        game.grounded = false;
+        for _ in 0..100 {
+            game.step += 0.16;
+            assert!(pass(&mut ear, &mut game).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_tower_sounds_higher_with_every_storey() {
+        let mut game = Journey::default();
+        let mut ear = attentive(&game);
+        let mut last = 0.;
+        for (block, base) in [(2, 1), (3, 2), (4, 3)] {
+            game.props.lift(block);
+            assert_eq!(pass(&mut ear, &mut game), [Clip::BlockUp]);
+            game.props.stack(base);
+            game.tick += 1;
+            ear.listen(&game, true);
+            let cue = ear.heard.pop().unwrap();
+            assert_eq!(cue.clip, Clip::Stack);
+            assert!(cue.speed > last);
+            last = cue.speed;
+        }
+        assert_eq!(game.props.levels[4], 3);
+    }
+
+    #[test]
+    fn doors_and_ladder_are_heard_where_they_are() {
+        let mut game = Journey::default();
+        game.feet = vec3(-14.6, 0.01, -3.);
+        let mut ear = attentive(&game);
+        game.home.toggle(Door::Glass);
+        game.tick += 1;
+        ear.listen(&game, true);
+        let close = ear.heard.pop().unwrap();
+        assert_eq!(close.clip, Clip::GlassDoor);
+        game.home.toggle(Door::Entry);
+        game.tick += 1;
+        ear.listen(&game, true);
+        let far = ear.heard.pop().unwrap();
+        assert_eq!(far.clip, Clip::DoorOpen);
+        assert!(far.gain < 0.3 * close.gain);
+    }
+
+    #[test]
+    fn nothing_disturbs_the_silence_before_the_sneeze() {
+        let mut game = Journey::checkpoint(false);
+        let mut ear = attentive(&game);
+        game.tick += 200;
+        game.start_scene();
+        ear.listen(&game, true);
+        let mut menu = Menu::default();
+        menu.open(Page::Playing);
+        let mut heard = vec![];
+        while let Some(t) = game.scene() {
+            if t >= crate::heart::LENGTH {
+                break;
+            }
+            let now = pass(&mut ear, &mut game);
+            if !now.is_empty() {
+                heard.push(t + 1);
+            }
+            if (1500..2300).contains(&t) {
+                assert_eq!(tune(&menu, &game), None);
+                assert!(AIRS.iter().all(|a| air(*a, &game) == 0.));
+            }
+        }
+        assert!(heard.iter().all(|t| !(1400..2400).contains(t)), "{heard:?}");
+        assert_eq!(tune(&menu, &game), Some(Tune::Title));
+        game.wake();
+        assert_eq!(tune(&menu, &game), Some(Tune::Title));
+        game.tick += AFTERGLOW + 1;
+        assert_eq!(tune(&menu, &game), Some(Tune::Garden));
+    }
+
+    #[test]
+    fn every_place_has_its_tune_but_a_threshold_does_not_flicker() {
+        let mut menu = Menu::default();
+        let mut game = Journey::default();
+        assert_eq!(tune(&menu, &game), Some(Tune::Title));
+        menu.open(Page::Playing);
+        assert_eq!(tune(&menu, &game), Some(Tune::Room));
+        game.feet = vec3(-11., 0.01, 0.4);
+        assert_eq!(tune(&menu, &game), Some(Tune::Home));
+        game.feet = garden::GATE;
+        assert_eq!(tune(&menu, &game), Some(Tune::Garden));
+        game.passage.island = true;
+        assert_eq!(tune(&menu, &game), Some(Tune::Island));
+
+        let mut band = Band::default();
+        band.follow(Some(Tune::Home), 0.01);
+        assert_eq!(band.now, Some(Tune::Home));
+        for _ in 0..20 {
+            for wish in [Tune::Garden, Tune::Home] {
+                for _ in 0..80 {
+                    band.follow(Some(wish), 0.01);
+                    assert_eq!(band.now, Some(Tune::Home));
+                }
+            }
+        }
+        for _ in 0..160 {
+            band.follow(Some(Tune::Garden), 0.01);
+        }
+        assert_eq!(band.now, Some(Tune::Garden));
+        // The scene and the title change at once.
+        band.follow(None, 0.01);
+        assert_eq!(band.now, None);
+    }
+
+    #[test]
+    fn ina_only_sniffs_when_awake_and_never_into_a_sentence() {
+        let sniffs = |awake: bool, speaking: bool| {
+            let mut game = Journey::checkpoint(awake);
+            let mut ear = attentive(&game);
+            let mut count = 0;
+            for _ in 0..12_000 {
+                game.tick += 1;
+                ear.listen(&game, speaking);
+                count += names(&mut ear)
+                    .iter()
+                    .filter(|c| **c == Clip::InaSniff)
+                    .count();
+            }
+            count
+        };
+        assert!((3..=6).contains(&sniffs(true, false)));
+        assert_eq!(sniffs(true, true), 0);
+        assert_eq!(sniffs(false, false), 0);
+    }
+}

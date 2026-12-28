@@ -386,16 +386,12 @@ fn bedroom(k: &mut Kit) {
         ));
     }
     // A real cavity, with a gap between the ladder and the slide.
-    k.solid(Vec3::new(DEN, BED - 0.15, -3.), Vec3::new(4.6, 0.30, 2.4));
-    for side in [-1., 1.] {
-        k.solid(
-            Vec3::new(DEN + side * 2.22, 0.76, -3.),
-            Vec3::new(0.16, 1.52, 2.4),
-        );
-        k.solid(
-            Vec3::new(DEN + side * 1.52, 0.76, -1.89),
-            Vec3::new(1.56, 1.52, 0.18),
-        );
+    for (at, size, turn) in loft() {
+        k.commands.spawn((
+            RigidBody::Static,
+            Collider::cuboid(size.x, size.y, size.z),
+            Transform::from_translation(at).with_rotation(turn),
+        ));
     }
     let lights = k.group("bedroom.fairy_lights", Vec3::ZERO);
     k.commands.entity(lights).insert(passage::PartFx::Bedroom);
@@ -429,15 +425,6 @@ fn bedroom(k: &mut Kit) {
         );
     }
     k.parent = None;
-    let slope = Quat::from_rotation_x(BED.atan2(3.44));
-    let size = Vec3::new(1.16, 0.1, BED.hypot(3.44));
-    let mid = Vec3::new(SLIDE, BED * 0.5 - 0.04, EDGE + 1.72);
-    k.commands.spawn((
-        RigidBody::Static,
-        Collider::cuboid(size.x, size.y, size.z),
-        Transform::from_translation(mid).with_rotation(slope),
-    ));
-
     for n in (4..=16).step_by(2) {
         let a = n as f32 * TAU / 20.;
         let p = Vec3::new(a.sin(), 0., a.cos()) * 1.67;
@@ -445,6 +432,34 @@ fn bedroom(k: &mut Kit) {
     }
     toys::arrange(k);
     k.parent = None;
+}
+
+/// Solid boxes of the loft bed with its den, and the slide
+pub(crate) fn loft() -> [(Vec3, Vec3, Quat); 6] {
+    let flat = Quat::IDENTITY;
+    let side = |s: f32| {
+        [
+            (vec3(DEN + s * 2.22, 0.76, -3.), vec3(0.16, 1.52, 2.4), flat),
+            (
+                vec3(DEN + s * 1.52, 0.76, -1.89),
+                vec3(1.56, 1.52, 0.18),
+                flat,
+            ),
+        ]
+    };
+    let ([a, b], [c, d]) = (side(-1.), side(1.));
+    [
+        (vec3(DEN, BED - 0.15, -3.), vec3(4.6, 0.30, 2.4), flat),
+        a,
+        b,
+        c,
+        d,
+        (
+            vec3(SLIDE, BED * 0.5 - 0.04, EDGE + RUN * 0.5),
+            vec3(1.16, 0.1, BED.hypot(RUN)),
+            Quat::from_rotation_x(BED.atan2(RUN)),
+        ),
+    ]
 }
 
 fn characters(k: &mut Kit) {

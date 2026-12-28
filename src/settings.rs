@@ -45,6 +45,39 @@ impl Device {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Loudness {
+    Off,
+    Quiet,
+    #[default]
+    Normal,
+    Loud,
+}
+
+impl Loudness {
+    pub fn change(&mut self, quieter: bool) {
+        let all = [Self::Off, Self::Quiet, Self::Normal, Self::Loud];
+        *self = all[(*self as usize + if quieter { all.len() - 1 } else { 1 }) % all.len()];
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Aus",
+            Self::Quiet => "Leise",
+            Self::Normal => "Normal",
+            Self::Loud => "Laut",
+        }
+    }
+    /// Factor for the amplitude. Each step is clearly audible, but never a shock.
+    pub fn gain(self) -> f32 {
+        match self {
+            Self::Off => 0.,
+            Self::Quiet => 0.45,
+            Self::Normal => 1.,
+            Self::Loud => 1.8,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -54,6 +87,8 @@ pub struct Preferences {
     pub invert_y: bool,
     pub speech: bool,
     pub text: bool,
+    pub music: Loudness,
+    pub sounds: Loudness,
 }
 impl Preferences {
     const SPEEDS: [u16; 5] = [50, 75, 100, 125, 150];
@@ -88,6 +123,8 @@ impl Default for Preferences {
             invert_y: false,
             speech: true,
             text: true,
+            music: default(),
+            sounds: default(),
         }
     }
 }
@@ -408,5 +445,30 @@ mod tests {
         fs::write(&path, "{").unwrap();
         assert_eq!(Profiles::read(path).active, 1);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn music_and_sounds_are_adjusted_apart_and_per_profile() {
+        // Profiles written before there was any music start with the normal loudness.
+        let mut p: Profiles =
+            serde_json::from_str(r#"{"version":1,"preferences":[{"speech":false},{}]}"#).unwrap();
+        assert!(!p.prefs().speech);
+        assert_eq!(p.prefs().music, Loudness::Normal);
+        assert_eq!(p.prefs().sounds, Loudness::Normal);
+        p.preferences[0].music.change(true);
+        p.preferences[0].sounds.change(false);
+        let p: Profiles = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(p.preferences[0].music, Loudness::Quiet);
+        assert_eq!(p.preferences[0].sounds, Loudness::Loud);
+        assert_eq!(p.preferences[1].music, Loudness::Normal);
+        let mut level = Loudness::Off;
+        for next in [Loudness::Quiet, Loudness::Normal, Loudness::Loud] {
+            let quieter = level.gain();
+            level.change(false);
+            assert_eq!(level, next);
+            assert!(level.gain() > quieter);
+        }
+        level.change(false);
+        assert_eq!(level.gain(), 0.);
     }
 }

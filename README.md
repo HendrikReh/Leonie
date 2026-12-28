@@ -2,7 +2,7 @@
 
 ## Mein Kinderzimmer und der verzauberte Garten
 
-Doppelklicke im Finder auf **Mein Kinderzimmer.command**. Wähle **Los geht’s!** und gehe auf dem Hochbett nach links zur Leiter oder nach rechts zur Rutsche. Drücke <img src="assets/controls/triangle.png" width="28" alt="dreieck">, sobald der Hinweis erscheint. Im rosa Zelt warten deine Kuscheltiere. Wer versteckt sich dort?
+Doppelklicke im Finder auf **Mein Kinderzimmer.command**. Auf dem Startbildschirm blüht der Herzbaum vor einem riesigen Mond, und Leonie und Ina fliegen ihre Runden. Wähle **Los geht’s!** und gehe auf dem Hochbett nach links zur Leiter oder nach rechts zur Rutsche. Bleibt Leonie auf der Rutsche stehen, setzt sie sich und rutscht. Hinauflaufen kann sie auch. Drücke <img src="assets/controls/triangle.png" width="28" alt="dreieck">, sobald der Hinweis erscheint. Im rosa Zelt warten deine Kuscheltiere. Wer versteckt sich dort?
 
 Die fünf Sterne kannst du unterwegs sammeln. Auch ohne Sterne lässt sich die Gartentür öffnen. Die Kamera folgt Leonie automatisch. Mit dem rechten Stick kannst du dich umsehen. Beim Loslassen bleibt die Blickrichtung erhalten. Drücke den rechten Stick (R3) für die gewohnte Ansicht. Der linke Stick bewegt Leonie immer in Blickrichtung, wenn du ihn nach vorne schiebst. Die deutschen Stimmen sind im Spiel enthalten und funktionieren auch ohne Internet.
 
@@ -123,9 +123,10 @@ Nach der Landung steht im Startmenü **Weiter am Herzbaum**. Wenn ihr mit dem Ap
 - **Text** zeigt die Sätze und Ziele zum Mitlesen. Du kannst Sprache und Text einzeln oder zusammen einschalten und auch beides ausschalten.
 - **Rechter Stick** stellt die Empfindlichkeit in fünf Stufen von 50 % bis 150 % ein. Wähle mit links oder rechts oder bestätige mehrmals. 100 % ist die bisherige Geschwindigkeit.
 - **Y-Achse umkehren** lässt dich nach unten schauen, wenn du den rechten Stick nach oben bewegst. Standardmäßig ist die Umkehr aus. Laufen, Klettern und Fliegen bleiben gleich.
+- **Musik** und **Geräusche** stellst du getrennt auf Aus, Leise, Normal oder Laut. Wähle mit links oder rechts oder bestätige mehrmals.
 - **Spieltipps** ergänzt die Ziele um Hinweise zur Umgebung und zur Steuerung. Schalte die Tipps aus, wenn du lieber alles selbst entdeckst.
 
-Am Anfang sind alle drei Optionen aktiv. Die Menüs, die Sterne, der Herzpfeil und die anklickbaren Maustasten bleiben immer verfügbar.
+Am Anfang sind Sprache, Text und Spieltipps an, Musik und Geräusche stehen auf Normal. Die Menüs, die Sterne, der Herzpfeil und die anklickbaren Maustasten bleiben immer verfügbar.
 
 **Mit der Maus spielen**
 
@@ -166,6 +167,7 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel und Herzbaum-Insel teilen sich eine
 | `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py` und `kueche.py` |
 | `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
 | `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken | `art/insel/build.py` |
+| `assets/titel/Titel.glb` | Buchstaben des Startbildschirms | `art/titel/build.py` |
 | `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
 | `assets/freunde/Freunde.glb` | Kuscheltiere, Lumies und Gartentiere | `art/freunde/build.py` mit `garten.py` |
 
@@ -251,6 +253,8 @@ LEONIE_MOUSE_TEST=1 LEONIE_DATA_DIR="$PWD/target/mouse-check" cargo run --releas
 cargo build --release --locked
 ```
 
+Mit `LEONIE_SLIDE_TEST=1` und `LEONIE_PAD_TEST=1` läuft Leonie auf die Rutsche, bleibt stehen, rutscht, läuft wieder hinauf und rutscht noch einmal. Der Test bricht ab, sobald sie dabei den Boden verliert.
+
 Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
@@ -260,6 +264,8 @@ Mit `LEONIE_MAGIC_TEST=1` startet der Test nach Inas Erwachen und setzt Leonie n
 Mit `LEONIE_GLIDE_TEST=1` schwebt Leonie einmal auf der Stelle und einmal in einer Kurve durch den Garten. Zusammen mit `LEONIE_SCREENSHOTS=1` entsteht jedes vierte Bild als Aufnahme.
 
 Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
+
+Mit `LEONIE_TITLE_TEST="1,8,20" LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1` entstehen Bilder des Startbildschirms nach diesen Sekunden, dazu das volle Menü, die Einstellungen und der Übergang ins Zimmer.
 
 Mit `LEONIE_LUMIES_TEST=1` prüft der Test die drei Rettungen, den Hinweis am Baum nach Fips allein, das Laden und einen Abstecher ins Zimmer. Für diese Route wird Leonie jeweils an den Spielort gesetzt. Die Aktionen laufen über die gewählte Eingabesteuerung.
 
@@ -287,3 +293,22 @@ target/voice-lab/env/bin/python tools/make_voices.py
 ```
 
 Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
+
+### Musik und Geräusche erzeugen
+
+Das gemeinsame Thema von Leonie und Ina steht als Noten in `tools/thema.py`. `tools/make_music.py` spielt es mit [ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5) (MIT-Lizenz) lokal in verschiedenen Klangfarben ein und misst, wie treu jede Aufnahme der Melodie folgt. `tools/make_sounds.py` berechnet alle Geräusche ohne Aufnahmen und ohne Modell. Das Spiel lädt die fertigen Dateien aus `assets/music/` und `assets/sounds/`. `src/sound.rs` entscheidet, wann etwas zu hören ist: Titel, Zimmer, Wohnung, Garten und Herzinsel haben je zwei Aufnahmen, zwischen den Stücken ist 20 bis 40 Sekunden Pause, und beim Sprechen wird alles andere leiser.
+
+Nur für neue Aufnahmen auf Apple Silicon wird diese Umgebung gebraucht (rund 14 GB in `target/musik-labor`):
+
+```sh
+git clone --depth 1 --branch v0.1.8 https://github.com/ACE-Step/ACE-Step-1.5.git target/musik-labor/ace
+cd target/musik-labor/ace
+uv sync --python 3.12
+.venv/bin/hf download ACE-Step/Ace-Step1.5 --local-dir checkpoints
+cd ../../..
+target/musik-labor/ace/.venv/bin/python tools/make_music.py target/musik-labor/orte
+target/musik-labor/ace/.venv/bin/python tools/make_music.py fertig target/musik-labor/orte
+target/musik-labor/ace/.venv/bin/python tools/make_sounds.py
+```
+
+Der erste Aufruf spielt für jeden Ort acht Fassungen ein. Mit Namen dahinter (`titel zimmer wohnung garten insel`) entstehen nur diese. Hör sie an und trag je zwei in `PICKS` ein. Der zweite Aufruf schneidet sie zu und schreibt sie ins Spiel. Auch `make_sounds.py` nimmt einzelne Namen an. `cargo test --release --locked sound::` prüft Länge und Pegel aller Dateien und die Auslöser.

@@ -8,6 +8,7 @@ use crate::{
     movement::*,
     portal::{self, ARCH, DUST, FLY, star},
     sky::Place,
+    title::Letter,
     view::Presenting,
 };
 use bevy::{
@@ -152,6 +153,7 @@ fn drift(
     mut sheet: Single<(&Mesh3d, &mut Transform, &mut Visibility), With<Air>>,
     halos: Query<(&Halo, &GlobalTransform, &InheritedVisibility)>,
     soap: Query<(&Soap, &GlobalTransform, &InheritedVisibility)>,
+    letters: Query<(&Letter, &GlobalTransform, &InheritedVisibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let place = Place::of(&game);
@@ -182,6 +184,12 @@ fn drift(
             let (right, up) = (p.right * r * (1. + wave), p.up * r * (1. - wave));
             p.sheet
                 .quad(Shape::Soap, p0 - p.origin, right, up, color.extend(1.));
+        }
+    }
+    for (letter, at, visible) in &letters {
+        if visible.get() {
+            let (at, size, angle) = crate::title::glint(&game, letter, at);
+            p.spot(Shape::Star, at, size, angle, PEARL, 1.);
         }
     }
     match place {

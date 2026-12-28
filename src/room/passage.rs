@@ -135,6 +135,7 @@ fn flower(k: &mut Kit, i: usize, at: Vec3, size: f32) {
 
 pub(crate) fn animate(
     game: Res<Journey>,
+    menu: Res<crate::Menu>,
     mut bg: ResMut<ClearColor>,
     mut items: Query<(&PartFx, &mut Transform, &mut Visibility)>,
 ) {
@@ -152,7 +153,9 @@ pub(crate) fn animate(
     let island = game.at_tree() && !tunnel;
     for (fx, mut t, mut vis) in &mut items {
         let shown = match *fx {
-            IslandSet | Drift(..) | Core | Apple | Flower(..) => island,
+            // The way back has no meaning on the start screen.
+            Apple => island && !menu.at_title(),
+            IslandSet | Drift(..) | Core | Flower(..) => island,
             GardenScenery => (game.outside() || game.in_home()) && !tunnel && !island,
             Bedroom => !game.outside(),
             Gate => gate > 0. && !tunnel && !island,

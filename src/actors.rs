@@ -239,7 +239,7 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     if g.friends.held.is_some() || g.props.carried.is_some() {
         return ("Carry", t % 2.4);
     }
-    if !g.grounded {
+    if g.airborne() {
         return (
             "Jump",
             (0.64 - 0.055 * g.vertical_speed()).clamp(0.24, 0.96),

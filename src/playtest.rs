@@ -5,7 +5,7 @@ use crate::{
     controls::{Click, MouseInput, Page},
     movement::{Goal, Interaction},
     play::{CAT, HOMES, Toy},
-    settings::{Device, Profiles},
+    settings::{Device, Loudness, Profiles},
 };
 use bevy::{
     prelude::*,
@@ -215,6 +215,7 @@ pub(crate) fn drive(
         let glide = std::env::var_os("LEONIE_GLIDE_TEST").is_some();
         if std::env::var_os("LEONIE_HOME_TEST").is_some() {
             menu.open(Page::Playing);
+            *game = Journey::default();
             game.feet = vec3(-1.9, 0.01, 2.4);
             game.previous = game.feet;
             r.step = 300;
@@ -248,6 +249,7 @@ pub(crate) fn drive(
                     120
                 }
             } else {
+                *game = Journey::default();
                 100
             };
         } else if std::env::var_os("LEONIE_SCENE_TEST").is_some() {
@@ -314,12 +316,66 @@ pub(crate) fn drive(
             target.clone(),
         );
     };
+    // Pictures of the start screen after these seconds: LEONIE_TITLE_TEST="1,3,20"
+    if let Ok(times) = std::env::var("LEONIE_TITLE_TEST") {
+        let now = game.tick.saturating_sub(1000) as f32 * 0.01;
+        let times: Vec<&str> = times.split(',').collect();
+        match r.step.checked_sub(times.len()) {
+            None => {
+                if now < times[r.step].parse().unwrap() {
+                    return;
+                }
+                shoot(&format!("title-{}", times[r.step]));
+            }
+            Some(0) => {
+                // All five rows, the last one selected
+                let slot = pointer.profiles.active;
+                pointer.profiles.progress[slot] = crate::settings::Progress::Awake;
+                menu.cursor = 4;
+                r.wait = 30;
+            }
+            Some(1) => {
+                shoot("title-rows");
+                r.wait = 10;
+            }
+            Some(2) => {
+                menu.open(Page::Options);
+                r.wait = 40;
+            }
+            Some(3) => {
+                shoot("title-settings");
+                r.wait = 10;
+            }
+            Some(4) => {
+                menu.open(Page::Playing);
+                *game = Journey::default();
+                r.wait = 12;
+            }
+            Some(5) => {
+                shoot("title-start");
+                r.wait = 60;
+            }
+            _ => {
+                assert!(!game.awake() && !game.at_tree());
+                shoot("title-room");
+                r.finished = true;
+                println!("Title passed");
+            }
+        }
+        r.step += 1;
+        return;
+    }
+    if std::env::var_os("LEONIE_SLIDE_TEST").is_some() {
+        slide_route(r, &mut game, &mut menu, &mut pad, &mut shoot);
+        return;
+    }
     if std::env::var_os("LEONIE_LOOK_TEST").is_some() {
         let (_, camera) = pointer.cameras.single().unwrap();
         let forward = camera.forward();
         let mut stick = Vec2::ZERO;
         match r.frame {
             60 => {
+                *game = Journey::default();
                 menu.open(Page::Playing);
                 let slot = pointer.profiles.active;
                 pointer.profiles.preferences[slot] = crate::settings::Preferences {
@@ -449,6 +505,10 @@ pub(crate) fn drive(
                     Some(6)
                 } else if !prefs.invert_y {
                     Some(7)
+                } else if prefs.music != Loudness::Loud {
+                    Some(8)
+                } else if prefs.sounds != Loudness::Quiet {
+                    Some(9)
                 } else {
                     None
                 };
@@ -459,7 +519,7 @@ pub(crate) fn drive(
                 }
             }
             2 => shoot("settings"),
-            3 => pointer.click(Click::Row(8)),
+            3 => pointer.click(Click::Row(10)),
             4 => {
                 pointer.click(Click::Row(0));
                 r.wait = 42;
@@ -469,6 +529,7 @@ pub(crate) fn drive(
                 let prefs = pointer.profiles.prefs();
                 assert!(!prefs.tips && prefs.speech && !prefs.text);
                 assert!(prefs.invert_y && prefs.speed_percent() == 125);
+                assert!(prefs.music == Loudness::Loud && prefs.sounds == Loudness::Quiet);
                 shoot("no-tips");
             }
             6 => pointer.click(Click::Pause),
@@ -485,7 +546,7 @@ pub(crate) fn drive(
                 }
                 pointer.click(Click::Row(5));
             }
-            9 => pointer.click(Click::Row(8)),
+            9 => pointer.click(Click::Row(10)),
             10 => pointer.click(Click::Row(0)),
             _ => {
                 let prefs = pointer.profiles.prefs();
@@ -1785,6 +1846,65 @@ pub(crate) fn drive(
         r.step += 1;
         r.wait = r.wait.max(5);
     }
+}
+
+/// Stand still on the slide, ride it, run up again and ride once more.
+fn slide_route(
+    r: &mut Run,
+    game: &mut Journey,
+    menu: &mut Menu,
+    pad: &mut Gamepad,
+    shoot: &mut impl FnMut(&str),
+) {
+    use crate::movement::{EDGE, SLIDE};
+    let down = game.feet.z - EDGE;
+    let stick = match r.step {
+        0 => {
+            menu.open(Page::Playing);
+            *game = Journey::default();
+            game.feet = vec3(SLIDE + 0.45, crate::movement::BED + 0.01, EDGE - 0.5);
+            game.previous = game.feet;
+            r.wait = 40;
+            r.step = 1;
+            0.
+        }
+        // Off the bed, stop near the outer edge of the slope
+        1 if down < 0.7 => -0.6,
+        // Up from the rug
+        5 if down > 0.9 => 1.,
+        1 | 5 => {
+            shoot(if r.step == 1 { "stand" } else { "up" });
+            r.step += 1;
+            0.
+        }
+        2 | 6 if game.slide_progress().is_some() => {
+            r.step += 1;
+            r.wait = 14;
+            0.
+        }
+        3 | 7 => {
+            shoot(if r.step == 3 { "ride" } else { "again" });
+            r.step += 1;
+            0.
+        }
+        4 | 8 if game.riding().is_none() => {
+            assert!(game.feet.y < 0.03 && down > 3.5, "{:?}", game.feet);
+            shoot("landed");
+            r.wait = 30;
+            r.step += 1;
+            0.
+        }
+        9 => {
+            println!("Slide passed: stand, sit, ride, run up, ride again");
+            r.finished = true;
+            0.
+        }
+        _ => 0.,
+    };
+    if r.step > 1 {
+        assert!(!game.airborne(), "Lost the ground at {:?}", game.feet);
+    }
+    pad.analog_mut().set(GamepadAxis::LeftStickY, stick);
 }
 
 // Verify the actual skinned skeletons after TransformSystems::Propagate.

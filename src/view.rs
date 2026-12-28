@@ -1,7 +1,6 @@
 use crate::play::{CAT, Toy};
 use crate::{
     Menu,
-    controls::Page,
     movement::{BED, EXIT, Goal, Interaction, Journey, SPARKS, TENT},
 };
 use crate::{
@@ -129,7 +128,7 @@ fn present(
     let walk = game.speed.min(2.) * 0.5;
     let climbing = matches!(game.riding(), Some(Interaction::Up | Interaction::Down));
     let swing = game.step.sin() * if climbing { 1. } else { walk };
-    let bob = if game.grounded && !climbing {
+    let bob = if !game.airborne() && !climbing {
         swing.abs() * 0.055
     } else {
         0.
@@ -170,10 +169,9 @@ fn present(
     for (part, mut t, mut visible) in &mut parts {
         match *part {
             Part::Camera => {
-                let overview =
-                    menu.page == Page::Title || (menu.page == Page::Options && !menu.from_pause);
+                let overview = menu.at_title();
                 let (focus, offset) = if overview {
-                    (Vec3::new(-2.87, 0.96, -0.6), Vec3::new(0., 6.5, 12.0))
+                    crate::title::camera(now)
                 } else if let Some(t) = game.travel_time() {
                     game.flight_camera(t)
                 } else if game.passage.island && !hug {
@@ -238,7 +236,7 @@ fn present(
                 };
                 let change_room = (t.translation.x - focus.x).abs() > 20.
                     || (t.translation.z - focus.z - offset.z).abs() > 9.;
-                let k = if change_room || scene.is_some() && s > 0.9 {
+                let k = if overview || change_room || scene.is_some() && s > 0.9 {
                     1.
                 } else {
                     1. - (-7.8 * time.delta_secs()).exp()

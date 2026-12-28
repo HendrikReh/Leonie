@@ -1,6 +1,6 @@
 //! Light, haze and sky of every place. The sky is painted by
 //! assets/shaders/himmel.wesl on a sphere that travels with the camera.
-use crate::{movement::Journey, view::Presenting};
+use crate::{Menu, movement::Journey, view::Presenting};
 use bevy::{
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver},
@@ -269,6 +269,7 @@ fn light(
 
 fn follow(
     game: Res<Journey>,
+    menu: Res<Menu>,
     fixed: Res<Time<Fixed>>,
     camera: Single<&Transform, (With<Camera3d>, Without<Dome>)>,
     mut dome: Single<(&mut Transform, &mut Visibility, &MeshMaterial3d<Sky>), With<Dome>>,
@@ -282,6 +283,7 @@ fn follow(
         }
         Place::Garden | Place::Home => (0., SUN),
         Place::Tunnel => (1., SUN),
+        Place::Island if menu.at_title() => (2., crate::title::MOON),
         Place::Island => (2., MOON),
     };
     visible.set_if_neq(Visibility::Inherited);
@@ -299,7 +301,8 @@ fn follow(
     if let Some(mut sky) = skies.get_mut(&paint.0) {
         sky.paint = Paint {
             scene: Vec4::new(scene, now, flight, bloom),
-            lamp: lamp.extend(0.),
+            // The start screen shows the island in front of a huge moon.
+            lamp: lamp.extend(if menu.at_title() { 1.15 } else { 0. }),
         };
     }
 }

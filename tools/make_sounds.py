@@ -1,0 +1,723 @@
+"""Berechnet alle Geräusche des Spiels, nichts ist aufgenommen oder geladen.
+
+Aufruf: python tools/make_sounds.py [name ...]
+Die Namen entsprechen den Einträgen in src/sound.rs. Jede Funktion bekommt die
+Nummer der Variante, damit sich häufige Geräusche nicht wiederholen."""
+
+import pathlib
+import sys
+
+import numpy as np
+import soundfile as sf
+
+import klang as k
+
+OUT = pathlib.Path(__file__).resolve().parent.parent / "assets" / "sounds"
+SOUNDS = {}
+
+
+def sound(loudness, takes=1, loop=False):
+    """Loudness of the loudest 400 ms in LUFS. The voices sit at -18."""
+
+    def keep(make):
+        SOUNDS[make.__name__] = (loudness, takes, loop, make)
+        return make
+
+    return keep
+
+
+# Schritte ------------------------------------------------------------------
+
+
+def step(low, high, thump, seed, body=0.9, grit=0.5, length=0.16):
+    """One soft shoe: heel, then the ball of the foot"""
+    s = k.Score(length + 0.08)
+    r = k.rng(seed)
+    for at, gain in ((0, 1), (0.034 + r.uniform(0, 0.012), 0.55)):
+        t = k.time(length)
+        f = thump * r.uniform(0.92, 1.08) * (1 + 0.6 * np.exp(-t / 0.012))
+        heel = np.sin(2 * np.pi * np.cumsum(f) / k.RATE) * np.exp(-t / 0.028)
+        rub = k.noise(length, low, high, seed + int(at * 1000)) * np.exp(-t / 0.02)
+        rub *= np.clip(t / 0.003, 0, 1)
+        s.add(body * heel * np.clip(t / 0.002, 0, 1) + grit * rub, at, gain)
+    return s.x[0]
+
+
+@sound(-31, 5)
+def StepWood(i):
+    x = step(300, 1900, 128, i + 3, 0.8, 0.35)
+    plank = k.modes(208 + 13 * i, [1, 2.3, 3.9], [0.35, 0.14, 0.06], [0.03, 0.018, 0.01], 0.2)
+    x[: len(plank)] += plank
+    return k.room(x, 0.4, 0.08, 3500)
+
+
+@sound(-34, 5)
+def StepRug(i):
+    return step(160, 800, 84, i + 21, 0.9, 0.5)
+
+
+@sound(-33, 5)
+def StepGrass(i):
+    x = step(500, 2400, 78, i + 41, 0.45, 0.25, 0.2)
+    r = k.rng(i + 77)
+    blades = np.zeros(int(0.2 * k.RATE))
+    for _ in range(26):
+        at = int(r.beta(1.6, 3) * 0.17 * k.RATE)
+        n = min(int(r.uniform(0.004, 0.014) * k.RATE), len(blades) - at)
+        weight = r.uniform(0.2, 1) * np.exp(-at / k.RATE / 0.055)
+        blades[at : at + n] += weight * np.hanning(n) * r.standard_normal(n)
+    blades = k.band(blades, 1400, 5200) * k.swell(0.2, 0.012, 0.12)
+    x[: len(blades)] += blades * 0.55
+    return x
+
+
+@sound(-32, 4)
+def StepTile(i):
+    x = step(700, 3200, 150, i + 61, 0.6, 0.4, 0.13)
+    tile = k.modes(640 + 40 * i, [1, 2.76], [0.12, 0.06], [0.014, 0.008], 0.1)
+    x[: len(tile)] += tile
+    return k.room(x, 0.6, 0.13, 4200)
+
+
+@sound(-32, 4)
+def StepStone(i):
+    return step(420, 2600, 105, i + 81, 0.8, 0.6, 0.15)
+
+
+@sound(-33, 3)
+def StepSoft(i):
+    """Bed and sofa"""
+    n = 0.22
+    x = step(120, 600, 70, i + 101, 0.9, 0.4, 0.2)
+    cloth = k.noise(n, 600, 2600, i + 111) * k.swell(n, 0.05, 0.15) * 0.12
+    x[: len(cloth)] += cloth
+    return x
+
+
+@sound(-29, 4)
+def Rung(i):
+    """Hand and foot on the painted ladder"""
+    s = k.Score(0.35)
+    s.add(k.wood(270 + 22 * i, 0.25, i + 7, 0.25), 0.0, 0.7)
+    s.add(step(200, 1200, 110, i + 121, 0.6, 0.35), 0.03, 0.6)
+    return k.room(s.x, 0.4, 0.08, 3500)
+
+
+# Bewegung ------------------------------------------------------------------
+
+
+@sound(-29, 3)
+def Jump(i):
+    n = 0.26
+    s = k.Score(0.8)
+    s.add(k.noise(n, 500, 3200, i + 5) * k.swell(n, 0.05, 0.2) * 0.35)
+    s.add(k.kalimba((65, 67, 69)[i], 0.6, 0.20), 0.0)
+    s.add(k.kalimba((72, 74, 76)[i], 0.7, 0.26), 0.06)
+    return k.room(s.x, 0.4, 0.08)
+
+
+@sound(-26)
+def AirJump(_):
+    """Second jump with the witch hat"""
+    s = k.Score(1.5)
+    n = 0.34
+    s.add(k.noise(n, 900, 5200, 6) * k.swell(n, 0.06, 0.26) * 0.30)
+    for i, note in enumerate((77, 81, 84, 89)):
+        s.add(k.bell(note, 1.0, 0.16), 0.02 + i * 0.045, side=-0.4 + 0.27 * i)
+    return k.room(s.x, 0.9, 0.2, 7000)
+
+
+@sound(-27, 3)
+def Land(i):
+    return step(130, 900, 76, i + 141, 1.1, 0.4, 0.22)
+
+
+@sound(-24)
+def Bounce(_):
+    """Mattress and sofa: springs give in, then push back"""
+    t = k.time(0.75)
+    glide = 118 * (1 + 0.9 * (1 - np.exp(-t / 0.10))) * (1 + 0.05 * np.exp(-t / 0.2) * np.sin(2 * np.pi * 13 * t))
+    phase = 2 * np.pi * np.cumsum(glide) / k.RATE
+    x = (np.sin(phase) + 0.30 * np.sin(2 * phase) + 0.10 * np.sin(3.02 * phase)) * np.exp(-t / 0.17)
+    x *= np.clip(t / 0.006, 0, 1)
+    puff = k.noise(0.12, 150, 900, 60) * k.swell(0.12, 0.01, 0.1)
+    x[: len(puff)] += 0.6 * puff
+    s = k.Score(1.1).add(x, 0, 0.9).add(k.kalimba(65, 0.9, 0.24), 0.05)
+    return k.room(s.x, 0.4, 0.08)
+
+
+@sound(-24)
+def Cap(_):
+    """Big soft mushroom"""
+    t = k.time(0.6)
+    f = 150 * (1 + 1.5 * (1 - np.exp(-t / 0.13)))
+    x = np.sin(2 * np.pi * np.cumsum(f) / k.RATE) * np.exp(-t / 0.15) * np.clip(t / 0.008, 0, 1)
+    s = k.Score(1.3).add(x, 0, 0.9)
+    s.add(k.noise(0.16, 200, 1200, 3) * k.swell(0.16, 0.01, 0.14), 0, 0.35)
+    for i, note in enumerate((72, 77, 81)):
+        s.add(k.musicbox(note, 1.0, 0.14), 0.08 + i * 0.06)
+    return k.room(s.x, 0.6, 0.12)
+
+
+@sound(-23)
+def Slide(_):
+    n = 1.0
+    t = k.time(n)
+    p = t / n
+    rush = k.noise(n, 350, 1500, 11) * (1 - p) + k.noise(n, 900, 3600, 12) * p
+    rush *= k.swell(n, 0.2, 0.22) * (0.35 + 0.65 * p) * (1 + 0.12 * np.sin(2 * np.pi * 21 * t))
+    s = k.Score(1.9).add(rush * 0.5)
+    for i, note in enumerate([84, 81, 79, 77, 74, 72, 69, 67, 65]):
+        s.add(k.kalimba(note, 0.8, 0.24), 0.05 + 0.88 * (i / 9) ** 0.72)
+    return k.room(s.x, 0.6, 0.12)
+
+
+# Bausteine und Kuscheltiere --------------------------------------------------
+
+
+@sound(-26, 2)
+def BlockUp(i):
+    s = k.Score(0.5)
+    s.add(k.wood(600 + 30 * i, seed=2 + i, hard=0.35), 0.0, 0.5)
+    s.add(k.wood(800 + 40 * i, seed=3 + i, hard=0.3), 0.075, 0.42)
+    return k.room(s.x, 0.4, 0.10)
+
+
+@sound(-25, 2)
+def BlockDown(i):
+    s = k.Score(0.5)
+    s.add(k.wood(360 + 30 * i, seed=8 + i, hard=0.35), 0.0, 0.8)
+    s.add(step(150, 700, 90, i + 151, 0.8, 0.3), 0.0, 0.6)
+    return k.room(s.x, 0.4, 0.10)
+
+
+@sound(-23)
+def Stack(_):
+    """Wood on wood with a note. The game raises it with every storey."""
+    s = k.Score(1.4)
+    s.add(k.wood(430, seed=4, hard=0.7), 0, 0.8)
+    s.add(k.wood(300, seed=14, hard=0.3), 0.018, 0.4)
+    s.add(k.kalimba(65, 1.2, 0.42), 0.01)
+    return k.room(s.x, 0.6, 0.12)
+
+
+@sound(-31, 4)
+def Push(i):
+    """A block slides a hand's breadth"""
+    n = 0.22
+    t = k.time(n)
+    x = k.noise(n, 260, 1300, i + 161) * k.swell(n, 0.04, 0.13) * (1 + 0.3 * np.sin(2 * np.pi * (31 + 3 * i) * t))
+    x += 0.5 * k.noise(n, 90, 260, i + 171) * k.swell(n, 0.05, 0.14)
+    return x
+
+
+@sound(-29, 3)
+def ToyUp(i):
+    """Plush in both arms"""
+    n = 0.3
+    x = k.noise(n, 300, 1900, i + 181) * k.swell(n, 0.09, 0.2)
+    s = k.Score(0.7).add(x, 0, 0.6).add(k.kalimba((69, 72, 74)[i], 0.6, 0.12), 0.08)
+    return s.x
+
+
+@sound(-31, 2)
+def ToyDown(i):
+    x = step(140, 700, 86, i + 191, 1.0, 0.5, 0.2)
+    return x
+
+
+@sound(-25)
+def Hug(_):
+    s = k.Score(3.2)
+    cloth = k.noise(0.5, 250, 1400, 201) * k.swell(0.5, 0.2, 0.3)
+    s.add(cloth, 0, 0.14)
+    for i, note in enumerate((53, 60, 65, 69, 72, 77)):
+        s.add(k.string(note, 2.2, 0.26, 0.6), i * 0.085, side=-0.4 + 0.16 * i)
+    s.add(k.musicbox(81, 2.0, 0.16), 0.62).add(k.musicbox(84, 2.0, 0.14), 0.86)
+    return k.room(s.x, 1.3, 0.22)
+
+
+# Dinge ---------------------------------------------------------------------
+
+
+def latch(seed, seconds=0.12):
+    x = k.modes(1450, [1, 1.72, 2.9], [0.5, 0.35, 0.2], [0.018, 0.012, 0.008], seconds)
+    return x + 0.8 * k.wood(260, seconds, seed, 0.6)
+
+
+def creak(seconds, seed):
+    """Stick and slip of a hinge through the wood of the door"""
+    t = k.time(seconds)
+    rate = 34 + 30 * np.sin(np.pi * t / seconds) + 5 * np.sin(2 * np.pi * 2.3 * t)
+    ticks = np.diff(np.floor(np.cumsum(rate) / k.RATE), prepend=0)
+    ticks *= k.rng(seed).uniform(0.6, 1.0, len(ticks))
+    x = sum(k.band(ticks, f * 0.93, f * 1.07) * g for f, g in ((410, 1), (730, 0.7), (1180, 0.35)))
+    return x / np.abs(x).max() * k.swell(seconds, 0.2, 0.3)
+
+
+@sound(-26)
+def DoorOpen(_):
+    s = k.Score(1.0).add(latch(1), 0, 0.5).add(creak(0.7, 2), 0.08, 0.18)
+    s.add(k.noise(0.6, 150, 600, 3) * k.swell(0.6, 0.2, 0.35), 0.1, 0.08)
+    return k.room(s.x, 0.6, 0.14, 3800)
+
+
+@sound(-26)
+def DoorClose(_):
+    s = k.Score(1.0).add(creak(0.4, 5)[::-1], 0, 0.14)
+    s.add(k.wood(150, 0.4, 7, 0.35), 0.38, 0.8).add(step(120, 500, 74, 3, 1.0, 0.3, 0.25), 0.38, 0.7)
+    s.add(latch(9), 0.41, 0.4)
+    return k.room(s.x, 0.7, 0.16, 3800)
+
+
+@sound(-28)
+def GlassDoor(_):
+    n = 0.85
+    t = k.time(n)
+    roll = k.noise(n, 180, 900, 211) * k.swell(n, 0.15, 0.2) * (1 + 0.25 * np.sin(2 * np.pi * 17 * t))
+    s = k.Score(1.2).add(roll, 0, 0.5).add(k.wood(210, 0.3, 4, 0.3), 0.82, 0.6)
+    s.add(k.modes(2300, [1, 1.51, 2.2], [0.1, 0.06, 0.03], [0.08, 0.05, 0.03], 0.3), 0.82, 0.5)
+    return k.room(s.x, 0.6, 0.12)
+
+
+@sound(-24)
+def Star(_):
+    """One of five stars. The game plays them as the first notes of the theme."""
+    s = k.Score(2.6)
+    s.add(k.bell(84, 1.9, 0.42)).add(k.musicbox(72, 1.8, 0.26)).add(k.bell(96, 1.2, 0.10), 0.05)
+    r = k.rng(3)
+    for _ in range(8):
+        s.add(k.bell(int(r.choice([91, 96, 100, 103])), 0.7, 0.045), 0.12 + r.uniform(0, 0.6), side=r.uniform(-0.8, 0.8))
+    return k.room(s.x, 1.3, 0.24, 7000)
+
+
+@sound(-24)
+def Bud(_):
+    """A flower opens under the apple tree"""
+    s = k.Score(3.0)
+    for i, note in enumerate((65, 69, 72, 77, 81)):
+        s.add(k.string(note, 1.8, 0.30, 0.45), i * 0.07, side=-0.5 + 0.25 * i)
+    s.add(k.bell(89, 1.8, 0.16), 0.40).add(k.bell(93, 1.8, 0.12), 0.52)
+    return k.room(s.x, 1.5, 0.26, 7000)
+
+
+# Zauber --------------------------------------------------------------------
+
+
+@sound(-24, 2)
+def Wave(i):
+    """Short heart wave"""
+    s = k.Score(1.8)
+    for j, note in enumerate(((72, 77, 81, 84), (72, 76, 79, 84))[i]):
+        s.add(k.string(note, 1.2, 0.26, 0.4), j * 0.04, side=-0.3 + 0.2 * j)
+    n = 0.5
+    s.add(k.noise(n, 1800, 7000, i + 221) * k.swell(n, 0.05, 0.42), 0.0, 0.10)
+    s.add(k.bell(96, 1.0, 0.08), 0.16)
+    return k.room(s.x, 1.1, 0.24, 7000)
+
+
+@sound(-22)
+def BigWave(_):
+    s = k.Score(3.2)
+    notes = [65, 67, 69, 72, 74, 77, 79, 81, 84, 86, 89, 91, 93, 96]
+    for i, note in enumerate(notes):
+        s.add(k.string(note, 1.8, 0.26, 0.35), 0.45 * (i / 14) ** 0.8, side=-0.7 + 0.1 * i)
+    n = 2.0
+    air = k.noise(n, 3000, 9000, 31) * k.swell(n, 0.35, 1.5) * (0.6 + 0.4 * np.sin(2 * np.pi * 7 * k.time(n)))
+    s.add(air, 0.1, 0.07)
+    r = k.rng(12)
+    for _ in range(18):
+        s.add(k.bell(int(r.choice([89, 91, 93, 96, 98, 101])), 1.2, 0.07), 0.35 + r.beta(1.3, 2.4) * 1.4, side=r.uniform(-0.9, 0.9))
+    for note in (65, 72, 81):
+        s.add(k.musicbox(note, 2.4, 0.20), 0.45)
+    return k.room(s.x, 1.8, 0.28, 7500)
+
+
+@sound(-31)
+def Charge(_):
+    """0.65 s of gathering light, the game releases it with BigWave"""
+    n = 0.72
+    t = k.time(n)
+    f = 392 * 2 ** (t / n * 7 / 12)
+    x = np.sin(2 * np.pi * np.cumsum(f) / k.RATE) * (0.6 + 0.4 * np.sin(2 * np.pi * 11 * t))
+    x += 0.5 * np.sin(4 * np.pi * np.cumsum(f) / k.RATE) + 1.2 * k.noise(n, 2500, 7000, 241) * t / n
+    return k.room(x * (t / n) ** 1.2 * np.clip((n - t) / 0.06, 0, 1), 0.6, 0.2)
+
+
+@sound(-24)
+def Slam(_):
+    s = k.Score(1.4)
+    t = k.time(0.4)
+    s.add(np.sin(2 * np.pi * np.cumsum(62 * (1 + 1.4 * np.exp(-t / 0.03))) / k.RATE) * np.exp(-t / 0.09) * np.clip(t / 0.002, 0, 1), 0, 1.0)
+    s.add(k.noise(0.3, 200, 1500, 251) * k.swell(0.3, 0.004, 0.28), 0, 0.45)
+    for i, note in enumerate((60, 65, 69)):
+        s.add(k.kalimba(note, 0.9, 0.16), 0.05 + i * 0.04)
+    return k.room(s.x, 0.6, 0.14)
+
+
+@sound(-23)
+def Flowers(_):
+    s = k.Score(3.6)
+    for i, note in enumerate((67, 71, 74, 79, 83, 86, 91, 95)):
+        s.add(k.string(note, 1.8, 0.26, 0.4), i * 0.09, side=-0.7 + 0.2 * i)
+        s.add(k.bell(note + 12, 1.2, 0.05), i * 0.09 + 0.3, side=0.7 - 0.2 * i)
+    s.add(k.noise(1.6, 1500, 5000, 261) * k.swell(1.6, 0.5, 1.0), 0.1, 0.05)
+    return k.room(s.x, 1.6, 0.28, 7000)
+
+
+def drop(f, d):
+    t = k.time(d * 5)
+    return np.sin(2 * np.pi * f * (t + 0.16 * t**2 / d)) * np.exp(-t / d) * np.clip(t / 0.002, 0, 1)
+
+
+@sound(-24)
+def Bubbles(_):
+    s = k.Score(2.2)
+    r = k.rng(271)
+    for i in range(16):
+        s.add(drop(r.uniform(420, 1300) * (1 + i * 0.03), r.uniform(0.02, 0.045)), i * 0.075 + r.uniform(0, 0.05), r.uniform(0.2, 0.5), r.uniform(-0.7, 0.7))
+    s.add(k.musicbox(79, 1.6, 0.2), 0.3).add(k.musicbox(86, 1.6, 0.2), 0.55).add(k.musicbox(91, 1.5, 0.14), 0.8)
+    return k.room(s.x, 1.0, 0.2)
+
+
+@sound(-23)
+def Roots(_):
+    """The big carrot pops out"""
+    s = k.Score(2.0)
+    s.add(k.noise(0.35, 160, 900, 281) * k.swell(0.35, 0.25, 0.08), 0, 0.5)
+    t = k.time(0.16)
+    s.add(np.sin(2 * np.pi * np.cumsum(260 + 1500 * t / 0.16) / k.RATE) * k.swell(0.16, 0.01, 0.1), 0.34, 0.7)
+    for i, note in enumerate((67, 74, 79, 83)):
+        s.add(k.kalimba(note, 0.9, 0.3), 0.50 + i * 0.09)
+    return k.room(s.x, 0.8, 0.16)
+
+
+@sound(-24)
+def Hats(_):
+    s = k.Score(2.0)
+    for i, note in enumerate((74, 79, 83, 86)):
+        t = k.time(0.09)
+        s.add(np.sin(2 * np.pi * np.cumsum(400 + 700 * t / 0.09) / k.RATE) * k.swell(0.09, 0.008, 0.07), i * 0.16, 0.30)
+        s.add(k.musicbox(note, 1.2, 0.26), i * 0.16 + 0.05, side=-0.5 + 0.33 * i)
+    return k.room(s.x, 0.9, 0.18)
+
+
+@sound(-25)
+def Cups(_):
+    """China clinks at the picnic"""
+    s = k.Score(1.8)
+    for at, f, gain in ((0, 1650, 0.5), (0.09, 2080, 0.45), (0.42, 1840, 0.35), (0.50, 2350, 0.3)):
+        s.add(k.modes(f, [1, 1.58, 2.41, 3.3], [1, 0.5, 0.25, 0.1], [0.22, 0.14, 0.08, 0.05], 0.8), at, gain, (at - 0.25) * 1.5)
+    s.add(k.kalimba(74, 1.0, 0.3), 0.62).add(k.kalimba(79, 1.0, 0.3), 0.74)
+    return k.room(s.x, 0.8, 0.14)
+
+
+@sound(-22)
+def Lumie(_):
+    """A little light is free"""
+    s = k.Score(3.4)
+    for i, note in enumerate((79, 83, 86, 91, 95, 98)):
+        s.add(k.bell(note, 1.8, 0.24), i * 0.075, side=-0.6 + 0.24 * i)
+        s.add(k.musicbox(note - 12, 1.6, 0.18), i * 0.075)
+    r = k.rng(291)
+    for _ in range(14):
+        s.add(k.bell(int(r.choice([98, 103, 107, 110])), 0.8, 0.04), 0.5 + r.uniform(0, 1.2), side=r.uniform(-0.9, 0.9))
+    return k.room(s.x, 1.7, 0.28, 8000)
+
+
+@sound(-20)
+def Finale(_):
+    """All seven garden hearts: the first bars of the theme as a small fanfare"""
+    s = k.Score(6.5)
+    b = 0.30
+    for at, note, long in ((0, 74, 1), (1, 79, 1), (2, 81, 1), (3, 83, 3), (6, 79, 1), (7, 81, 1), (8, 83, 1), (9, 86, 1), (10, 91, 5)):
+        s.add(k.flute(note, long * b + 0.12, 0.30), at * b)
+        s.add(k.bell(note, 1.5, 0.12), at * b, side=0.3)
+        s.add(k.string(note - 12, 1.4, 0.22, 0.5), at * b, side=-0.3)
+    for at, chord in ((0, (43, 55, 62, 67)), (3, (55, 59, 62, 67)), (6, (48, 55, 60, 64)), (9, (50, 57, 62, 66)), (10, (43, 55, 62, 71))):
+        for note in chord:
+            s.add(k.bows(note, 3 * b + (1.6 if at == 10 else 0.2), 0.16), at * b)
+            s.add(k.string(note, 1.6, 0.14, 0.7), at * b)
+    r = k.rng(301)
+    for _ in range(20):
+        s.add(k.bell(int(r.choice([91, 95, 98, 103])), 1.0, 0.04), 10 * b + r.uniform(0, 1.6), side=r.uniform(-0.9, 0.9))
+    return k.room(s.x, 1.8, 0.26, 7500)
+
+
+@sound(-23)
+def Portal(_):
+    n = 3.2
+    s = k.Score(5.0)
+    for i, note in enumerate((50, 57, 62, 66, 69, 74)):
+        s.add(k.bows(note, n, 0.22), i * 0.12, side=(i - 2.5) * 0.3)
+    for i in range(16):
+        note = (62, 66, 69, 74, 78, 81, 86, 90)[i % 8] + 12 * (i // 8)
+        s.add(k.string(note, 1.6, 0.18, 0.35), 0.3 + 2.0 * (i / 16) ** 0.85, side=np.sin(i) * 0.8)
+    s.add(k.noise(n, 1500, 7000, 311) * k.swell(n, 1.8, 1.2), 0.2, 0.07)
+    return k.room(s.x, 2.0, 0.32, 7500)
+
+
+@sound(-24)
+def Dust(_):
+    """A star in the tunnel. The game raises it from star to star."""
+    s = k.Score(1.8)
+    for i, note in enumerate((86, 90, 93)):
+        s.add(k.bell(note, 1.4, 0.26), i * 0.05, side=-0.3 + 0.3 * i)
+    s.add(k.noise(0.4, 4000, 10000, 321) * k.swell(0.4, 0.02, 0.36), 0, 0.08)
+    return k.room(s.x, 1.5, 0.3, 8000)
+
+
+@sound(-22)
+def Bloom(_):
+    """The heart tree wakes"""
+    s = k.Score(6.0)
+    for i, note in enumerate((38, 50, 57, 62, 66, 69)):
+        s.add(k.bows(note, 4.2, 0.24), 0.08 * i, side=(i - 2.5) * 0.3)
+    for i, note in enumerate((62, 66, 69, 74, 78, 81, 86, 90, 93, 98)):
+        s.add(k.string(note, 2.0, 0.22, 0.4), 0.3 + i * 0.13, side=-0.8 + 0.17 * i)
+        s.add(k.bell(note + 12 if note < 90 else note, 1.6, 0.05), 0.5 + i * 0.13, side=0.8 - 0.17 * i)
+    return k.room(s.x, 2.2, 0.32, 7500)
+
+
+# Tiere und Ina --------------------------------------------------------------
+
+
+@sound(-29, 2)
+def Frog(i):
+    s = k.Score(0.9)
+    for j, at in enumerate((0, 0.22)):
+        n = 0.15
+        t = k.time(n)
+        f = (300 + 40 * i) * (1 + 0.25 * t / n)
+        pulses = np.clip(np.sin(2 * np.pi * (48 + 6 * i) * t), 0, 1) ** 2
+        x = (np.sin(2 * np.pi * np.cumsum(f) / k.RATE) + 0.6 * np.sin(6 * np.pi * np.cumsum(f) / k.RATE)) * pulses
+        s.add(x * k.swell(n, 0.02, 0.06), at, 0.9 - 0.2 * j)
+    return k.room(s.x, 0.6, 0.16, 3500)
+
+
+@sound(-31)
+def Purr(_):
+    """Luna is happy about a visit"""
+    n = 2.8
+    t = k.time(n)
+    breath = 0.55 + 0.45 * np.sin(2 * np.pi * 0.72 * t - 1.2)
+    pulse = np.clip(np.sin(2 * np.pi * 25 * t), 0, 1) ** 1.5
+    x = (k.noise(n, 90, 420, 331) + 0.4 * k.noise(n, 400, 1100, 332)) * pulse * breath
+    return x * k.swell(n, 0.4, 0.7)
+
+
+def voice(notes, seconds, vowel, seed, breath=0.05):
+    """Tiny soft voice through three formants. `notes` are (time 0-1, MIDI)."""
+    t = k.time(seconds)
+    line = np.interp(t / seconds, [a for a, _ in notes], [b for _, b in notes])
+    f = k.pitch(line) * (1 + 0.012 * np.sin(2 * np.pi * 6.2 * t))
+    phase = np.cumsum(f) / k.RATE
+    source = sum(np.sin(2 * np.pi * h * phase) / h**1.25 for h in range(1, 13))
+    source += breath * k.noise(seconds, 800, 6000, seed) * 4
+    x = sum(g * k.band(source, c * 0.88, c * 1.12) for c, g in vowel)
+    x += 0.25 * np.sin(2 * np.pi * phase)
+    return x / np.abs(x).max() * k.swell(seconds, 0.05, seconds * 0.45)
+
+
+UH = ((620, 1.0), (1250, 0.5), (3300, 0.10))
+AH = ((980, 1.0), (1750, 0.55), (3700, 0.14))
+MM = ((420, 1.0), (1300, 0.12))
+
+
+@sound(-29, 3)
+def InaSniff(i):
+    s = k.Score(1.2)
+    for j, at in enumerate(((0, 0.17, 0.34), (0, 0.19), (0, 0.15, 0.30, 0.45))[i]):
+        n = 0.11 + 0.02 * (j % 2)
+        x = k.noise(n, 1300, 3400, i * 10 + j + 80) + 0.5 * k.noise(n, 500, 900, i * 10 + j + 90)
+        s.add(x * k.swell(n, 0.035, 0.06), at, 0.6 - 0.05 * j)
+    if i != 1:
+        s.add(voice([(0, 74), (0.4, 78 + i), (1, 76)], 0.26, MM, 5 + i), 0.72, 0.55)
+    return k.room(s.x, 0.4, 0.08)
+
+
+@sound(-25, 3)
+def InaHappy(i):
+    up = (0, 2, -2)[i]
+    s = k.Score(1.5)
+    s.add(voice([(0, 74 + up), (1, 77 + up)], 0.17, UH, 1 + i), 0.0, 0.7)
+    s.add(voice([(0, 77 + up), (0.4, 82 + up), (1, 81 + up)], 0.36, AH, 2 + i), 0.20, 0.9)
+    if i != 2:
+        s.add(voice([(0, 81 + up), (0.5, 84 + up), (1, 79 + up)], 0.22, AH, 3 + i), 0.66, 0.6)
+    if i == 0:
+        s.add(voice([(0, 80), (0.5, 83), (1, 77)], 0.26, UH, 4), 0.90, 0.5)
+    return k.room(s.x, 0.4, 0.09)
+
+
+# Uhr, Topf und Menü -----------------------------------------------------------
+
+
+@sound(-38, 2)
+def Tick(i):
+    return k.room(k.wood((1150, 960)[i], 0.12, i + 341, 0.5), 0.4, 0.12)
+
+
+@sound(-29)
+def Cuckoo(_):
+    s = k.Score(1.1)
+    for at, note, long in ((0, 79, 0.28), (0.36, 75, 0.42)):
+        s.add(k.flute(note, long, 0.6) + 0.4 * k.flute(note - 12, long, 0.6), at)
+    return k.room(s.x, 0.8, 0.2, 3500)
+
+
+@sound(-36, 2)
+def Lid(i):
+    s = k.Score(0.9)
+    r = k.rng(i + 351)
+    at = 0.0
+    for j in range(5):
+        s.add(k.modes(1900 + 160 * i, [1, 1.47, 2.09], [1, 0.6, 0.3], [0.05, 0.03, 0.02], 0.25), at, 0.5 * 0.7**j)
+        at += r.uniform(0.09, 0.14)
+    return k.room(s.x, 0.5, 0.12, 4500)
+
+
+@sound(-31)
+def MenuMove(_):
+    return k.room(k.kalimba(72, 0.3, 0.5), 0.3, 0.08)
+
+
+@sound(-28)
+def MenuOk(_):
+    s = k.Score(0.9).add(k.kalimba(72, 0.7, 0.5)).add(k.kalimba(77, 0.8, 0.5), 0.07)
+    return k.room(s.x, 0.5, 0.12)
+
+
+@sound(-30)
+def MenuBack(_):
+    s = k.Score(0.8).add(k.kalimba(72, 0.6, 0.5)).add(k.kalimba(67, 0.7, 0.5), 0.07)
+    return k.room(s.x, 0.5, 0.12)
+
+
+# Umgebung, nahtlos -------------------------------------------------------------
+
+
+def bird(kind, seed):
+    r = k.rng(seed)
+    parts = []
+    if kind == 0:  # two falling notes, like a tit
+        for f0, f1, n in ((4300, 4150, 0.13), (3350, 3300, 0.17)) * 3:
+            parts += [(f0, f1, n, 0.0, 0), (0, 0, 0.045, 0, 0)]
+    elif kind == 1:  # soft trill
+        for i in range(9):
+            parts += [(3100 + 60 * i, 3900 + 40 * i, 0.05, 0.0, 0), (0, 0, 0.025, 0, 0)]
+    else:  # small melody of a blackbird
+        for _ in range(int(r.integers(4, 7))):
+            a = r.uniform(1900, 2900)
+            parts += [(a, a * r.uniform(0.82, 1.25), r.uniform(0.09, 0.2), 0.02, 24), (0, 0, r.uniform(0.03, 0.08), 0, 0)]
+    out = []
+    for f0, f1, n, vib, rate in parts:
+        t = k.time(n)
+        if not f0:
+            out.append(np.zeros(len(t)))
+            continue
+        f = (f0 + (f1 - f0) * (t / n) ** 1.3) * (1 + vib * np.sin(2 * np.pi * rate * t))
+        out.append(np.sin(2 * np.pi * np.cumsum(f) / k.RATE) * k.swell(n, n * 0.3, n * 0.5))
+    return np.concatenate(out)
+
+
+@sound(-44, loop=True)
+def RoomAir(_):
+    """Children's room: air and, far away behind the window, a bird"""
+    s = k.Ring(24)
+    s.air(90, 420, 401, 1.0).air(400, 1400, 403, 0.25)
+    for at, kind, side in ((4.0, 2, 0.6), (15.5, 0, 0.7)):
+        s.add(k.band(bird(kind, int(at * 10)), None, 3400), at, 0.35, side)
+    return s.room(1.2, 0.4, 3000)
+
+
+@sound(-43, loop=True)
+def HomeAir(_):
+    s = k.Ring(20)
+    s.air(80, 380, 411, 1.0).air(400, 1600, 413, 0.2)
+    s.add(k.band(bird(2, 9), None, 3000), 11.0, 0.28, -0.7)
+    return s.room(1.4, 0.4, 3000)
+
+
+@sound(-33, loop=True)
+def GardenAir(_):
+    n = 36
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(180, 900, 421, 0.10 * (1 + 0.4 * np.sin(2 * np.pi * 3 * t / n)))
+    s.air(2500, 6500, 423, 0.035 * (1 + 0.6 * np.sin(2 * np.pi * 5 * t / n + 1)))
+    for at, kind, side, gain in (
+        (1.0, 2, -0.6, 0.45), (4.2, 0, 0.7, 0.22), (7.9, 1, 0.1, 0.20), (10.5, 2, -0.4, 0.40),
+        (14.6, 2, 0.6, 0.22), (17.8, 0, -0.8, 0.18), (21.3, 2, 0.3, 0.36), (25.0, 1, 0.8, 0.15),
+        (27.4, 0, 0.5, 0.20), (31.0, 2, -0.7, 0.42), (33.6, 2, 0.4, 0.18),
+    ):
+        s.add(bird(kind, int(at * 10)), at, gain, side)
+    return s.room(1.5, 0.35, 5000)
+
+
+@sound(-33, loop=True)
+def PondAir(_):
+    n = 14
+    s = k.Ring(n)
+    r = k.rng(17)
+    for _ in range(230):
+        f = float(np.exp(r.uniform(np.log(420), np.log(1500))))
+        d = r.uniform(0.02, 0.06) * (700 / f) ** 0.4
+        s.add(drop(f, d), r.uniform(0, n), 0.05 + 0.20 * r.random() ** 4, r.uniform(-0.7, 0.7))
+    s.air(350, 1100, 431, 0.045)
+    return s.room(0.8, 0.18, 4500)
+
+
+@sound(-36, loop=True)
+def IslandAir(_):
+    """High above the clouds: wide wind, crickets and now and then a star"""
+    n = 32
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(140, 520, 441, 0.30 * (1 + 0.5 * np.sin(2 * np.pi * 3 * t / n)))
+    s.air(900, 2600, 443, 0.05 * (1 + 0.6 * np.sin(2 * np.pi * 4 * t / n + 2)))
+    r = k.rng(451)
+    for i in range(14):
+        chirp = np.concatenate([np.concatenate([np.sin(2 * np.pi * 4100 * k.time(0.018)) * np.hanning(int(0.018 * k.RATE)), np.zeros(int(0.016 * k.RATE))]) for _ in range(4)])
+        s.add(chirp, i * n / 14 + r.uniform(0, 0.8), 0.06, r.uniform(-0.9, 0.9))
+    for i in range(9):
+        s.add(k.bell(int(r.choice([86, 90, 93, 98])), 2.0, 0.05), i * n / 9 + r.uniform(0, 1.5), side=r.uniform(-0.9, 0.9))
+    return s.room(2.2, 0.45, 6000)
+
+
+@sound(-32, loop=True)
+def GlideAir(_):
+    """Wind under the wings while she floats"""
+    n = 8
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(220, 620, 461, 0.6 * (1 - 0.35 * np.sin(2 * np.pi * 2 * t / n)))
+    s.air(700, 1700, 463, 0.27 * (1 + 0.6 * np.sin(2 * np.pi * 2 * t / n)))
+    for i, note in enumerate((65, 72, 77, 81)):
+        # Whole periods per loop keep the chord seamless
+        f = round(k.pitch(note) * n) / n
+        wave = sum(np.sin(2 * np.pi * (f + d / n) * t + i) for d in (-1, 0, 1))
+        s.x += k.pan(wave * (0.6 + 0.4 * np.sin(2 * np.pi * (i % 2 + 1) * t / n + i * 1.7)) * 0.03, np.sin(i * 1.7) * 0.6)
+    return s.room(1.2, 0.2, 6000)
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    total = 0
+    for name in sys.argv[1:] or SOUNDS:
+        loudness, takes, loop, make = SOUNDS[name]
+        for i in range(takes):
+            x = np.atleast_2d(make(i))
+            x = k.even(x, loudness) if loop else k.finish(x, loudness)
+            if not loop:
+                x = k.trimmed(x)
+            file = OUT / f"{name}{i + 1 if takes > 1 else ''}.ogg"
+            sf.write(file, x.T, k.RATE, format="OGG", subtype="VORBIS")
+            back, _ = sf.read(file, always_2d=True)
+            assert len(back) == x.shape[1], f"{file.name}: {len(back)} statt {x.shape[1]}"
+            total += file.stat().st_size
+            print(f"{file.name:16} {x.shape[1] / k.RATE:5.2f} s {k.level(x):6.1f} LUFS  Spitze {20 * np.log10(np.abs(back).max()):5.1f} dB  {file.stat().st_size // 1000:4} kB")
+    print(f"zusammen {total / 1e6:.2f} MB")
+
+
+if __name__ == "__main__":
+    main()

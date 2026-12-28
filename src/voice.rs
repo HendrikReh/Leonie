@@ -390,7 +390,11 @@ fn speak(
     if let Some(line) = next {
         let personal = personal_take(line, &profiles.voice_dir());
         #[cfg(feature = "playtest")]
-        println!("Speech: {line:?} personal={}", personal.is_some());
+        println!(
+            "Speech: {line:?} personal={} {}",
+            personal.is_some(),
+            game.tick
+        );
         let clip = personal.unwrap_or_else(|| line.clip());
         commands.spawn((
             line,

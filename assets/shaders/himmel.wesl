@@ -9,7 +9,7 @@ import bevy_pbr::render::{
 struct Sky {
     // place (0 garden, 1 tunnel, 2 island), time, flight 0..1, bloom of the tree
     scene: vec4<f32>,
-    // direction of the sun or the moon
+    // direction of the sun or the moon, w: how much larger the moon is than usual
     lamp: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -185,7 +185,9 @@ fn aurora(dir: vec3<f32>, t: f32, high: f32) -> vec3<f32> {
 fn island(dir: vec3<f32>) -> vec3<f32> {
     let t = sky.scene.y;
     let moon = normalize(sky.lamp.xyz);
-    let y = dir.y + 0.17;
+    // Behind the letters of the start screen the night begins further down.
+    let title = saturate(sky.lamp.w);
+    let y = (dir.y + 0.17) * (1.0 + 0.75 * title);
     let a = atan2(dir.x, -dir.z);
     var c = mix(vec3(0.98, 0.42, 0.62), vec3(0.42, 0.20, 0.66), smoothstep(-0.03, 0.17, y));
     c = mix(c, vec3(0.085, 0.060, 0.290), smoothstep(0.10, 0.52, y));
@@ -197,15 +199,16 @@ fn island(dir: vec3<f32>) -> vec3<f32> {
     c += (vec3(0.34, 0.24, 0.62) + vec3(0.42, 0.12, 0.30) * smoothstep(0.5, 0.8, dust)) * milk * smoothstep(0.05, 0.35, y);
     let night = smoothstep(0.02, 0.26, y);
     c += (stars(dir, 46.0, 0.955, t) + 0.7 * stars(dir.zxy, 88.0, 0.955, t) + 0.55 * stars(dir.yzx, 150.0, 0.95, t)) * night;
-    c += aurora(dir, t, 0.06) * (0.42 + 0.75 * sky.scene.w);
+    c += aurora(dir, t, 0.06) * (0.42 + 0.75 * sky.scene.w) * (1.0 - 0.35 * title);
     // Moon with seas, a soft rim and a wide halo
     let m = dot(dir, moon);
-    let r = acos(clamp(m, -1.0, 1.0)) / 0.105;
+    let size = 0.105 * (1.0 + sky.lamp.w);
+    let r = acos(clamp(m, -1.0, 1.0)) / size;
     let halo = exp(-max(r - 1.0, 0.0) * 1.6);
     c += vec3(0.95, 0.72, 0.62) * (0.42 * halo + 0.10 * exp(-r * 0.24));
     if r < 1.02 {
         let side = normalize(cross(vec3(0.0, 1.0, 0.0), moon));
-        let q = vec2(dot(dir, side), dot(dir, cross(moon, side))) / 0.105;
+        let q = vec2(dot(dir, side), dot(dir, cross(moon, side))) / size;
         let round_ = sqrt(max(1.0 - r * r, 0.0));
         let seas = smoothstep(0.42, 0.62, cloud2(q * 1.9 + 4.0, 5));
         var pits = 0.0;
@@ -215,7 +218,7 @@ fn island(dir: vec3<f32>) -> vec3<f32> {
             let d = length(q - h) / s;
             pits += smoothstep(1.5, 1.0, d) * smoothstep(0.6, 1.05, d) * 0.07 - smoothstep(1.05, 0.55, d) * 0.10;
         }
-        let face = mix(vec3(2.05, 1.62, 1.28), vec3(1.55, 1.05, 1.12), 0.75 * seas) * (0.92 + pits) * (0.66 + 0.34 * round_);
+        let face = mix(vec3(2.05, 1.62, 1.28), vec3(1.55, 1.05, 1.12), 0.75 * seas) * (0.92 + pits) * (0.66 + 0.34 * round_) * (1.0 + 0.30 * title);
         c = mix(c, face, smoothstep(1.02, 0.985, r));
     }
     // A shooting star every few seconds

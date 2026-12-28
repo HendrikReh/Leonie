@@ -30,6 +30,10 @@ pub struct Actions {
     pub cycle: i32,
     pub place: bool,
 }
+/// Rows of the settings that can be heard while they are changed
+pub const OPTION_MUSIC: usize = 8;
+pub const OPTION_SOUNDS: usize = 9;
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Page {
     #[default]
@@ -60,6 +64,10 @@ impl Menu {
     }
     pub fn missing_pad(&self, profiles: &Profiles) -> bool {
         profiles.prefs().device == Device::Controller && !self.connected
+    }
+    /// The start screen, or the settings opened from there
+    pub fn at_title(&self) -> bool {
+        self.page == Page::Title || self.page == Page::Options && !self.from_pause
     }
     pub fn open(&mut self, page: Page) {
         self.page = page;
@@ -106,6 +114,8 @@ impl Menu {
                 format!("Text     {}", switch(profiles.prefs().text)),
                 format!("Rechter Stick     {} %", profiles.prefs().speed_percent()),
                 format!("Y-Achse umkehren     {}", switch(profiles.prefs().invert_y)),
+                format!("Musik     {}", profiles.prefs().music.label()),
+                format!("Geräusche     {}", profiles.prefs().sounds.label()),
                 "Zurück".into(),
             ],
 
@@ -405,7 +415,7 @@ pub(crate) fn read_input(
         && !menu.horizontal_held
         && !stick
         && previous == Page::Options
-        && matches!(menu.cursor, 6 | 7);
+        && (6..=OPTION_SOUNDS).contains(&menu.cursor);
     menu.horizontal_held = horizontal;
     let back_page = if menu.from_pause {
         Page::Pause
@@ -455,7 +465,7 @@ pub(crate) fn read_input(
                 }
                 profiles.save();
             }
-            (Page::Options, i @ 2..=7) => {
+            (Page::Options, i @ 2..=OPTION_SOUNDS) => {
                 let slot = profiles.active;
                 let prefs = &mut profiles.preferences[slot];
                 match i {
@@ -464,7 +474,9 @@ pub(crate) fn read_input(
                     4 => prefs.speech = !prefs.speech,
                     5 => prefs.text = !prefs.text,
                     6 => prefs.change_speed(adjust && b.axis.x < 0.),
-                    _ => prefs.invert_y = !prefs.invert_y,
+                    7 => prefs.invert_y = !prefs.invert_y,
+                    OPTION_MUSIC => prefs.music.change(adjust && b.axis.x < 0.),
+                    _ => prefs.sounds.change(adjust && b.axis.x < 0.),
                 }
                 profiles.save();
             }

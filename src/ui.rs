@@ -319,6 +319,113 @@ fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, 
     });
 }
 
+/// The menu of the start screen, below the letters of the module title. All
+/// sizes follow the height of the window like the letters do.
+fn cover(ui: &mut ChildSpawnerCommands, face: &Typeface, pictures: &Pictures, layout: &Layout) {
+    let night = Color::srgba(0.16, 0.07, 0.36, 0.74);
+    let shadow = Color::srgba(0.07, 0.02, 0.18, 0.55);
+    let text = |s: &str, size: f32, color: Color| {
+        (
+            Text::new(s),
+            TextFont::from_font_size(FontSize::Vh(size)).with_font(face.0.clone()),
+            TextColor(color),
+        )
+    };
+    ui.spawn(Node {
+        position_type: PositionType::Absolute,
+        left: vw(crate::title::LEFT * 100.),
+        top: vh((crate::title::TOP + crate::title::TALL) * 100. + 2.2),
+        width: vh(63.8),
+        max_width: vw(92),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: vh(1.25),
+        ..default()
+    })
+    .with_children(|list| {
+        list.spawn((
+            text(&layout.hint, 3.1, CREAM),
+            TextShadow {
+                offset: Vec2::new(0., 2.),
+                color: shadow,
+            },
+            Node {
+                margin: UiRect::bottom(vh(0.9)),
+                ..default()
+            },
+        ));
+        for (i, s) in layout.rows.iter().enumerate() {
+            let selected = i == layout.cursor;
+            let first = i == 0;
+            let mut row = list.spawn((
+                Click::Row(i),
+                Node {
+                    width: vh(if selected { 48. } else { 44. }),
+                    height: vh(if first { 8.2 } else { 6.2 }),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(vh(0.35)),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BackgroundColor(night),
+                BorderColor::all(CREAM.with_alpha(if selected { 0.95 } else { 0.20 })),
+                BoxShadow::new(
+                    if selected {
+                        Color::srgba(1., 0.45, 0.72, 0.60)
+                    } else {
+                        shadow
+                    },
+                    px(0),
+                    vh(if selected { 0. } else { 0.5 }),
+                    px(0),
+                    vh(if selected { 3.2 } else { 1.6 }),
+                ),
+                children![(
+                    text(s, if first { 3.5 } else { 2.7 }, CREAM),
+                    TextShadow {
+                        offset: Vec2::new(0., 1.5),
+                        color: shadow,
+                    },
+                )],
+            ));
+            if selected {
+                row.insert(BackgroundGradient::from(LinearGradient::new(
+                    LinearGradient::TO_BOTTOM,
+                    vec![
+                        ColorStop::new(Color::srgb(0.98, 0.45, 0.66), percent(0)),
+                        ColorStop::new(Color::srgb(0.80, 0.13, 0.42), percent(100)),
+                    ],
+                )));
+            }
+        }
+        list.spawn((
+            Node {
+                margin: UiRect::top(vh(0.6)),
+                padding: UiRect::axes(px(16), px(6)),
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+            BackgroundColor(night.with_alpha(0.45)),
+        ))
+        .with_children(|help| {
+            if layout.pad {
+                pictures.row(help, face, &[(Dpad, "Wählen"), (Cross, "OK")], CREAM);
+            } else {
+                help.spawn(face.label(
+                    if layout.mouse {
+                        "Zum Auswählen klicken"
+                    } else {
+                        "Pfeiltasten   /   Enter"
+                    },
+                    15.,
+                    CREAM,
+                ));
+            }
+        });
+    });
+}
+
 fn display(
     mut commands: Commands,
     old: Query<Entity, With<Overlay>>,
@@ -461,6 +568,8 @@ fn display(
                 6 => "Wie schnell drehst du die Kamera?",
                 7 if profiles.prefs().invert_y => "Stick nach oben bewegt den Blick nach unten.",
                 7 => "Stick nach oben bewegt den Blick nach oben.",
+                crate::controls::OPTION_MUSIC => "Wie laut spielt die Musik?",
+                crate::controls::OPTION_SOUNDS => "Schritte, Vögel, Zauber und mehr",
                 _ => "Deine Auswahl wird automatisch gespeichert.",
             },
             _ => "",
@@ -610,7 +719,9 @@ fn display(
         },
     ));
     root.with_children(|ui| {
-        if play {
+        if menu.page == Page::Title {
+            cover(ui, &face, &pictures, &layout);
+        } else if play {
             if game.scene().is_some() {
                 if text && !layout.title.is_empty() {
                     ui.spawn((
@@ -746,6 +857,8 @@ fn display(
                         } else {
                             "IM GARTEN"
                         }
+                    } else if menu.at_title() {
+                        "LEONIE & INA"
                     } else {
                         "MEIN KINDERZIMMER"
                     },

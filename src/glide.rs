@@ -74,7 +74,7 @@ pub struct Flight {
     velocity: Vec3,
 }
 
-fn floating(g: &Journey) -> bool {
+pub fn floating(g: &Journey) -> bool {
     if let Some(t) = g.travel_time() {
         // From the moment the arch lifts her until she lands on the island
         return t >= 285;
@@ -738,7 +738,9 @@ fn scatter(
         up * 1.15 * pulse,
         ROSE.lerp(GOLD, 0.35).extend(0.20 * on),
     );
-    if !tunnel && game.travel_time().is_none() {
+    // Beside the island there is no ground for the ring.
+    let abyss = game.at_tree() && feet.xz().distance(crate::portal::CENTER.xz()) > 6.6;
+    if !tunnel && !abyss && game.travel_time().is_none() {
         let ground = if game.outside() {
             garden::floor(feet)
         } else {
