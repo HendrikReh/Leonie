@@ -392,6 +392,30 @@ fn building(p: &mut Painter, game: &Journey) {
             }
         }
     }
+    // A little dust behind a part that Leonie pushes over the floor
+    if let Some(shove) = bricks.shoved
+        && let Some(body) = bricks.rest(shove.part)
+    {
+        let age = (ticks - shove.tick as f32) * 0.01;
+        let on = (1. - age / 0.35).clamp(0., 1.);
+        let floor = bricks.foot(shove.part);
+        for k in 0..6u32 {
+            let u = (p.now * 1.9 + k as f32 * 0.37).fract();
+            let h = |n: u32| noise(4500 + k * 7 + n);
+            let across = shove.way.perp() * (h(0) - 0.5) * 0.44;
+            let flat = across - shove.way * (0.18 + 0.24 * u);
+            let at = body.translation.with_y(floor + 0.05 + 0.10 * u) + vec3(flat.x, 0., flat.y);
+            let size = 0.07 + 0.12 * u;
+            p.spot(
+                Shape::Aura,
+                at,
+                size,
+                0.,
+                vec3(1.0, 0.94, 0.86),
+                0.22 * on * (1. - u),
+            );
+        }
+    }
     if bricks.tidying > 0 {
         let full = f32::from(bricks.tidying) / f32::from(TIDY);
         for k in 0..12 {
@@ -933,6 +957,31 @@ fn garden(p: &mut Painter, game: &Journey) {
             vec3(2., 1., 1.6),
             [GOLD, GOLD, ROSE],
         );
+    }
+    // Knöpfchen leaves a trail of stars on each of his darts, Blubbi a few bubbles.
+    if game.lumies.has(Lumie::Knoepfchen) {
+        let v = game.flock.speed(Lumie::Knoepfchen);
+        let fast = ((v.length() - 1.6) / 3.).clamp(0., 1.);
+        let from = game.lumie_position(Lumie::Knoepfchen, 1.);
+        for i in 1..9u32 {
+            let h = |k: u32| noise(6100 + i * 7 + k);
+            let back = i as f32 / 9.;
+            let at = from - v * 0.22 * back
+                + vec3(h(0) - 0.5, h(1) - 0.5 - 0.3 * back, h(2) - 0.5) * 0.20;
+            let size = 0.085 * (1. - back) + 0.02;
+            let hue = [GOLD, PEARL, ROSE][(i % 3) as usize];
+            p.spot(Shape::Star, at, size, h(3) * TAU, hue, fast * (1. - back));
+        }
+    }
+    if game.lumies.has(Lumie::Blubbi) {
+        let from = game.lumie_position(Lumie::Blubbi, 1.);
+        for i in 0..4u32 {
+            let u = (p.now * 0.37 + i as f32 * 0.27).fract();
+            let sway = 0.07 * (p.now * 2.1 + i as f32 * 2.).sin();
+            let at = from + vec3(0.13 + sway, 0.10 + 0.62 * u, 0.12);
+            let size = 0.035 + 0.02 * noise(6200 + i);
+            p.spot(Shape::Ring, at, size, 0., MINT, 0.75 * (u * PI).sin());
+        }
     }
 }
 

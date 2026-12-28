@@ -267,7 +267,7 @@ fn present(
     let seconds = now * 0.01;
     let step = game.previous.lerp(game.feet, ahead) - game.feet;
     let chosen = match game.interaction() {
-        Some(Interaction::Lift(i)) if menu.page == Page::Playing => Some(i),
+        Some(Interaction::Lift(i)) if menu.page == Page::Playing && !bricks.slides(i) => Some(i),
         _ => None,
     };
     let offered = bricks.carried.is_none() && bricks.lid > 0.;

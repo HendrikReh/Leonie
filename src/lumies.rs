@@ -2,6 +2,9 @@
 use crate::{Journey, enchantment::clear, garden::at, voice::Line};
 use bevy::prelude::*;
 
+mod flight;
+pub use flight::Flock;
+
 pub const BUBBLE: Vec3 = at(-3.78, 1.53, -3.84);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

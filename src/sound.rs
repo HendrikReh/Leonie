@@ -3,7 +3,7 @@
 //! while somebody speaks, everything here steps back.
 use crate::{
     Journey, Menu, Profiles,
-    bricks::{COUNT, Choice, Landing},
+    bricks::{COUNT, Choice, Kind, Landing, SET},
     controls::{OPTION_MUSIC, Page},
     enchantment::{self, Wonder},
     garden,
@@ -225,6 +225,8 @@ struct Seen {
     chest: bool,
     party: Option<u64>,
     push: Option<u64>,
+    shove: Option<(u64, usize)>,
+    snap: Option<(u64, usize)>,
     held: Option<Toy>,
     awake: bool,
     hug: bool,
@@ -269,6 +271,8 @@ impl Seen {
             chest: game.bricks.lid > 0.,
             party: game.bricks.party.as_ref().map(|p| p.tick),
             push: game.cat.last_push.map(|p| p.0),
+            shove: game.bricks.shoved.map(|s| (s.tick, s.part)),
+            snap: game.bricks.snapped,
             held: game.friends.held,
             awake: game.awake(),
             hug: game.goal == Goal::Hug,
@@ -449,6 +453,18 @@ impl Ear {
         if now.push != was.push && now.push.is_some() && now.tick >= self.pushed + 19 {
             self.pushed = now.tick;
             self.play(Cue::new(Clip::Push));
+        }
+        // Long parts scrape deeper than a cube.
+        if now.shove != was.shove
+            && let Some((_, i)) = now.shove
+            && now.tick >= self.pushed + 17
+        {
+            self.pushed = now.tick;
+            let heavy = SET[i].wide() + i32::from(SET[i] == Kind::Pillar);
+            self.play(Cue::new(Clip::Push).tone(1 - 2 * heavy).gain(1.25));
+        }
+        if now.snap != was.snap && now.snap.is_some() {
+            self.play(Cue::new(Clip::BlockDown).gain(0.55));
         }
         if now.held != was.held && now.awake == was.awake {
             self.play(Cue::new(if now.held.is_some() {

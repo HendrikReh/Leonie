@@ -44,6 +44,8 @@ Wo du hinläufst, leuchtet der Platz, an dem das Teil stehen wird. <img src="ass
 
 Leonie kann auf alles klettern und durch große Bögen hindurchlaufen. Setz ruhig ein Kuscheltier in dein Haus oder obendrauf. Ein Teil lässt sich wieder nehmen, solange nichts darauf steht. An der Truhe legt <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> es zurück.
 
+Einzelne Teile auf dem Boden kann Leonie auch schieben: Lauf einfach dagegen. Beim Loslassen rutscht das Teil an den nächsten Platz im Raster. Ein Kuscheltier obendrauf fährt mit. Was etwas trägt oder an etwas Gebautes grenzt, bleibt stehen. Auch mit einem Baustein in der Hand schiebt Leonie nichts weg.
+
 Von selbst fällt nichts um. Wer es krachen lassen will, springt und drückt in der Luft <img src="assets/controls/circle.png" width="28" alt="Kreis"> oder **C**. Sobald Ina wach ist, wirft auch eine große Zauberwelle Türme um. Zum Aufräumen hältst du an der Truhe <img src="assets/controls/square.png" width="28" alt="Viereck"> oder **F** gedrückt, bis alle Teile hineinfliegen.
 
 An der Wand hängen **sechs Bildkarten**: Turm, Haus, Brücke, Treppe, Tor und Schloss. Du findest sie an der Truhe hinter den Bausteinen. Die gewählte Karte bleibt beim Bauen oben rechts im Bild. Steht das Bauwerk, gibt es ein kleines Fest, und die Karte bekommt einen goldenen Stern. Es zählt aus jeder Richtung und auch spiegelverkehrt, und du musst dafür keine Karte ausgewählt haben.
@@ -130,7 +132,7 @@ Sobald Ina wach ist, könnt ihr im Garten drei kleine Freunde retten. Wer schlä
 | Blubbi | Am Teich mit <img src="assets/controls/cross.png" width="28" alt="Kreuz">, der **Leertaste** oder der **rechten Maustaste** springen und beim Fallen weiter gedrückt halten. |
 | Knöpfchen | Vor der kleinen Tür am Schuppen mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder **Ina schicken** die Igelin auf Entdeckungsreise schicken. |
 
-Die Reihenfolge ist frei. Bereits gefundene Gartenherzen stehen den Rettungen nicht im Weg. Jede Rettung zählt pro Profil einmal. Wiederholt die Herzwelle, um die kleinen Begleiter hüpfen zu sehen. Nach Fips’ Rettung funkelt ein Bogen am Apfelbaum. Ihr könnt den Bogen jederzeit betreten oder erst die anderen Lumies suchen.
+Die Reihenfolge ist frei. Bereits gefundene Gartenherzen stehen den Rettungen nicht im Weg. Jede Rettung zählt pro Profil einmal. Wiederholt die Herzwelle, um die kleinen Begleiter hüpfen zu sehen. Jeder fliegt auf seine Art mit: Blubbi schwimmt gemütlich hinterher und trödelt, Knöpfchen flitzt voraus, wartet und saust zurück. Fips sitzt auf Inas Kopf und dreht ab und zu eine Runde. Vor eurer ersten Reise zeigt er den Weg zum Tor. Nach Fips’ Rettung funkelt ein Bogen am Apfelbaum. Ihr könnt den Bogen jederzeit betreten oder erst die anderen Lumies suchen.
 
 </details>
 
@@ -294,7 +296,7 @@ cargo build --release --locked
 
 Mit `LEONIE_SLIDE_TEST=1` und `LEONIE_PAD_TEST=1` läuft Leonie auf die Rutsche, bleibt stehen, rutscht, läuft wieder hinauf und rutscht noch einmal. Der Test bricht ab, sobald sie dabei den Boden verliert.
 
-Mit `LEONIE_BAU_TEST=1` holt Leonie Teile aus der Truhe, baut das Tor der Bildkarte, läuft hindurch, stampft es um, klettert auf eine Treppe, räumt auf und wählt eine Karte. Der Test prüft dabei Vorschau, Feier und Speichern. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
+Mit `LEONIE_BAU_TEST=1` holt Leonie Teile aus der Truhe, baut das Tor der Bildkarte, läuft hindurch, stampft es um, klettert auf eine Treppe, räumt auf, wählt eine Karte und schiebt einen Würfel mit einem Kuscheltier und einen Balken. Der Test prüft dabei Vorschau, Feier und Speichern. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
 
 Mit `LEONIE_SPIEL_TEST=1` geht Leonie durch den Rosenbogen und benutzt jedes Spielgerät: Sie schaukelt und springt ab, klettert, hangelt in beide Richtungen, rutscht, läuft die Rutsche hinauf, backt, schmückt und gräbt. Der Test prüft, dass sie überall wieder auf eigenen Füßen steht und dass Ina mitspielt. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
 

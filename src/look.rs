@@ -42,7 +42,8 @@ impl Look {
         }
     }
 
-    fn direction(&self, axis: Vec2) -> Vec2 {
+    /// Steps on the ground to the side and towards the viewer
+    pub fn on_screen(&self, axis: Vec2) -> Vec2 {
         // Screen up is -Z in the original view. Pitch must never slow a walk.
         (Quat::from_rotation_y(self.yaw) * vec3(axis.x, 0., axis.y)).xz()
     }
@@ -66,7 +67,7 @@ impl Journey {
             self.look
                 .step(stick, center, dt, self.crawling() || self.inside());
         }
-        self.look.direction(axis)
+        self.look.on_screen(axis)
     }
 
     fn guided_view(&self) -> bool {
@@ -162,11 +163,11 @@ mod tests {
         let mut look = Look::default();
         look.step(Vec2::X, false, (TAU + PI * 0.5) / 2.4, false);
         look.step(Vec2::ZERO, false, 1., false);
-        assert!(look.direction(Vec2::NEG_Y).distance(Vec2::X) < 0.001);
+        assert!(look.on_screen(Vec2::NEG_Y).distance(Vec2::X) < 0.001);
         look.step(Vec2::ZERO, true, 0.15, false);
         assert!(look.yaw < 0. && look.yaw > -1.);
         look.step(Vec2::ZERO, false, 0.2, false);
-        assert_eq!(look.direction(Vec2::NEG_Y), Vec2::NEG_Y);
+        assert_eq!(look.on_screen(Vec2::NEG_Y), Vec2::NEG_Y);
     }
 
     #[test]

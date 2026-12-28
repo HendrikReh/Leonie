@@ -373,3 +373,217 @@ fn the_chest_offers_every_kind_and_every_card_once_per_round() {
     assert_eq!(b.carried, Some(COUNT - 1));
     assert_eq!(b.choice, Choice::Part(Cube));
 }
+
+/// Leonie as a point with arms: she walks, and a part that gives way slides ahead.
+fn stroll(b: &mut Bricks, toys: &mut Friends, feet: &mut Vec3, way: Vec2, tick: &mut u64) {
+    *tick += 1;
+    // Whatever was set down has long come to rest.
+    b.motions = [None; COUNT];
+    let pushed = b.shove(*feet, way, CAT_HOME, toys, *tick).is_some();
+    let step = way * if pushed { 0.5 } else { 1. };
+    let next = *feet + vec3(step.x, 0., step.y);
+    // The solid parts stop her as in the real room.
+    let wall = (0..COUNT).filter_map(|i| Some((SET[i], b.places[i]?, b.rest(i)?)));
+    let hits = |(kind, p, at): (Kind, Place, Transform)| {
+        let d = (at.translation.xz() - next.xz()).abs() - p.half(kind);
+        kind != Flag && p.y < next.y + 0.3 && d.max(Vec2::ZERO).length() < 0.26
+    };
+    if !wall.into_iter().any(hits) {
+        *feet = next;
+    }
+    b.glide(toys, *tick);
+}
+fn rest(b: &mut Bricks, toys: &mut Friends, tick: &mut u64) {
+    for _ in 0..200 {
+        *tick += 1;
+        b.glide(toys, *tick);
+    }
+    assert!(b.slides.iter().all(Option::is_none));
+}
+
+#[test]
+fn a_single_part_slides_ahead_and_ends_in_a_cell() {
+    for (kind, turn) in [
+        (Cube, 0),
+        (Beam, 0),
+        (Beam, 1),
+        (Pillar, 0),
+        (Arch, 0),
+        (Roof, 1),
+    ] {
+        let mut toys = Friends::default();
+        let mut b = empty();
+        let i = put(&mut b, kind, 1, 2, turn).unwrap();
+        let from = b.places[i].unwrap();
+        b.dirty = false;
+        let mut feet = from.centre(kind) + vec3(0., 0.01, 1.4);
+        let mut tick = 10;
+        for _ in 0..200 {
+            let was = b.rest(i).unwrap().translation;
+            stroll(&mut b, &mut toys, &mut feet, vec2(0., -0.05), &mut tick);
+            let now = b.rest(i).unwrap().translation;
+            assert!(now.distance(was) < 0.055 && now.z <= was.z, "{kind:?}");
+            let half = from.half(kind).y;
+            assert!(feet.z - now.z - half > 0.27, "{kind:?} touches her");
+        }
+        rest(&mut b, &mut toys, &mut tick);
+        let to = b.places[i].unwrap();
+        assert!(to.x == from.x && to.z < from.z - 3, "{kind:?} {to:?}");
+        assert_eq!((to.turn, to.y, to.loose), (from.turn, 0., false));
+        assert!(b.dirty, "nobody would save it");
+        let end = b.rest(i).unwrap();
+        assert!(end.translation.distance(to.centre(kind)) < 1e-4);
+        // She has to be able to pick it up again.
+        assert_eq!(b.within_reach(&standing(feet, PI, &toys)), Some(i));
+    }
+}
+
+#[test]
+fn a_nudge_is_forgiven() {
+    let mut toys = Friends::default();
+    let mut b = empty();
+    let i = put(&mut b, Cube, 2, 2, 0).unwrap();
+    b.dirty = false;
+    let from = b.places[i];
+    let mut feet = from.unwrap().centre(Cube) + vec3(-0.58, 0.01, 0.05);
+    let mut tick = 10;
+    for _ in 0..7 {
+        stroll(&mut b, &mut toys, &mut feet, vec2(0.05, 0.), &mut tick);
+    }
+    assert!(b.rest(i).unwrap().translation.x > from.unwrap().centre(Cube).x + 0.05);
+    rest(&mut b, &mut toys, &mut tick);
+    assert_eq!(b.places[i], from);
+    assert!(!b.dirty && b.snapped.is_none());
+}
+
+#[test]
+fn buildings_stand_firm_and_let_only_loose_parts_go() {
+    let mut toys = Friends::default();
+    let mut b = empty();
+    // A wall of two, a small tower, and a cube that merely lies beside them
+    let wall = [2, 3].map(|x| put(&mut b, Cube, x, 1, 0).unwrap());
+    let foot = put(&mut b, Cube, -2, 1, 0).unwrap();
+    put(&mut b, Cube, -2, 1, 0).unwrap();
+    let before = b.places;
+    let mut tick = 10;
+    for (part, side) in [(wall[0], Vec2::NEG_X), (wall[1], Vec2::Y), (foot, Vec2::Y)] {
+        let mut feet = before[part].unwrap().centre(Cube) + vec3(side.x, 0.01, side.y);
+        for _ in 0..80 {
+            stroll(&mut b, &mut toys, &mut feet, -side * 0.05, &mut tick);
+        }
+        assert_eq!(b.places, before);
+        assert!(b.slides.iter().all(Option::is_none));
+    }
+    // With a part in her hands she wants to build, not to push.
+    let alone = put(&mut b, Cube, 0, 4, 0).unwrap();
+    b.fetch();
+    assert!(b.carried.is_some());
+    let mut feet = b.places[alone].unwrap().centre(Cube) + vec3(0., 0.01, 0.6);
+    for _ in 0..40 {
+        stroll(&mut b, &mut toys, &mut feet, vec2(0., -0.05), &mut tick);
+    }
+    assert_eq!(b.places[alone].unwrap().z, 4);
+}
+
+#[test]
+fn a_friend_rides_on_top_and_stays_in_the_middle() {
+    let mut toys = Friends::default();
+    let mut b = empty();
+    let i = put(&mut b, Cube, 0, 3, 0).unwrap();
+    let foot = b.places[i].unwrap().centre(Cube);
+    toys.placed[Toy::Bear as usize] = Some(foot + Vec3::Y * (U + 0.04));
+    toys.placed[Toy::Panda as usize] = Some(foot + vec3(1.0, 0.04, -0.6));
+    let panda = toys.placed[Toy::Panda as usize];
+    let mut feet = foot + vec3(-0.8, 0.01, 0.);
+    let mut tick = 10;
+    for _ in 0..150 {
+        stroll(&mut b, &mut toys, &mut feet, vec2(0.05, 0.), &mut tick);
+        let bear = toys.placed[Toy::Bear as usize].unwrap();
+        let seat = b.rest(i).unwrap().translation;
+        assert!(bear.xz().distance(seat.xz()) < 0.01, "{bear} {seat}");
+    }
+    rest(&mut b, &mut toys, &mut tick);
+    let bear = toys.placed[Toy::Bear as usize].unwrap();
+    let to = b.places[i].unwrap();
+    assert!(to.x > 2 && bear.xz().distance(to.centre(Cube).xz()) < 0.01);
+    assert!(b.seats(i, bear));
+    assert_eq!(toys.placed[Toy::Panda as usize], panda);
+}
+
+#[test]
+fn pushing_around_for_a_while_never_breaks_anything() {
+    let mut moved = 0;
+    for seed in 0..40u32 {
+        let luck = |n: u32| noise(seed * 7919 + n);
+        let mut toys = Friends::default();
+        toys.placed[Toy::Bunny as usize] = Some(vec3(1.8, 0.04, 1.4));
+        toys.placed[Toy::Bear as usize] = Some(vec3(-0.6, 0.04, 3.3));
+        let mut b = Bricks::default();
+        put(&mut b, Beam, 3, 5, 0).unwrap();
+        put(&mut b, Pillar, -4, 6, 0).unwrap();
+        put(&mut b, Roof, 6, 1, 1).unwrap();
+        let start = b.places;
+        let friends = toys.placed;
+        let mut feet = vec3(0.6, 0.01, 1.);
+        let mut tick = 10;
+        for leg in 0..60 {
+            // Towards one of the parts and on
+            let goals: Vec<_> = b.standing().map(|(_, k, p)| p.centre(k).xz()).collect();
+            let goal = goals[(luck(leg * 3) * 0.999 * goals.len() as f32) as usize];
+            let way = (goal - feet.xz()).normalize_or_zero() * 0.05;
+            for _ in 0..90 {
+                let before = feet;
+                stroll(&mut b, &mut toys, &mut feet, way, &mut tick);
+                if !open_floor(feet.xz()) {
+                    feet = before;
+                }
+            }
+        }
+        rest(&mut b, &mut toys, &mut tick);
+        moved += (0..COUNT).filter(|&i| b.places[i] != start[i]).count();
+        assert_eq!(toys.placed, friends);
+        for (i, kind, p) in b.standing() {
+            assert_eq!(p.y, 0.);
+            assert!(p.cells(kind).all(|c| ground(c.0) == Some(0.)), "{p:?}");
+            for (_, toy) in toys.placed.iter().flatten().enumerate() {
+                assert!(!p.meets(kind, plush(*toy)));
+            }
+            for (j, other, q) in b.standing().filter(|o| o.0 > i) {
+                let shared = p.cells(kind).any(|c| q.cells(other).any(|d| d.0 == c.0));
+                assert!(!shared, "{i} {j}");
+            }
+        }
+        // It all comes back like this on the next visit.
+        let again = Bricks::restore(&b.save(&toys), &mut Friends::default());
+        assert_eq!(again.places, b.places);
+    }
+    assert!(moved > 120, "{moved}");
+}
+
+#[test]
+fn the_last_step_of_the_stairs_may_be_pushed_into_place() {
+    let mut toys = Friends::default();
+    let mut b = empty();
+    for x in [2, 2, 3, 3, 3] {
+        put(&mut b, Cube, x, 3, 0).unwrap();
+    }
+    let step = put(&mut b, Cube, -2, 3, 0).unwrap();
+    b.places[step].as_mut().unwrap().loose = true;
+    assert!(b.party.is_none());
+    let mut feet = b.places[step].unwrap().centre(Cube) + vec3(-0.7, 0.01, 0.);
+    let mut tick = 10;
+    for _ in 0..160 {
+        stroll(&mut b, &mut toys, &mut feet, vec2(0.05, 0.), &mut tick);
+    }
+    rest(&mut b, &mut toys, &mut tick);
+    let p = b.places[step].unwrap();
+    assert_eq!((p.x, p.z, p.loose), (1, 3, false));
+    let party = b.party.as_ref().expect("the stairs are a picture");
+    assert_eq!(cards::CARDS[party.card].name, "Treppe");
+    // Now it belongs to the stairs.
+    let mut feet = p.centre(Cube) + vec3(0., 0.01, 0.6);
+    for _ in 0..60 {
+        stroll(&mut b, &mut toys, &mut feet, vec2(0., -0.05), &mut tick);
+    }
+    assert_eq!(b.places[step], Some(p));
+}

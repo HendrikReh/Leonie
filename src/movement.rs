@@ -177,6 +177,7 @@ pub struct Journey {
     pub magic: Magic,
     pub passage: crate::portal::Passage,
     pub lumies: crate::lumies::Rescues,
+    pub flock: crate::lumies::Flock,
     pub playground: Playground,
     pub cuddles: crate::voice::Cuddles,
     pub guide: Option<(u64, Vec3)>,
@@ -212,6 +213,7 @@ impl Default for Journey {
             magic: default(),
             passage: default(),
             lumies: default(),
+            flock: default(),
             playground: default(),
             cuddles: default(),
             guide: None,
@@ -842,6 +844,7 @@ fn companion(
     }
     game.play_along();
     game.follow();
+    game.flutter();
     game.build(input.charge);
     if std::mem::take(&mut game.bricks.dirty) {
         profiles.remember_bricks(&game);
@@ -984,6 +987,11 @@ fn simulate(
             return;
         }
     }
+    let direction = if jump.is_none() {
+        game.lean_on_bricks(direction, time.delta_secs())
+    } else {
+        direction
+    };
     let island = game.passage.island;
     let was_outside = game.outside();
     let stood = game.grounded;

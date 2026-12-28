@@ -361,6 +361,24 @@ fn adjust(
         };
         bone.rotation = Quat::from_rotation_x(angle);
     }
+    // Both hands on the wood, the back leans into it
+    let push = g.bricks.lean;
+    if push > 0.01 && matches!(track, "Run" | "Idle") {
+        let effort = 0.05 * (g.step * 2.).sin();
+        for (name, by, mut bone) in &mut joints {
+            let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
+            let inwards = if side == "L" { -0.16 } else { 0.16 };
+            let pose = match joint {
+                "Spine" => Quat::from_rotation_x(0.42 + effort),
+                "Head" => Quat::from_rotation_x(-0.26 - effort),
+                "Arm" => Quat::from_rotation_y(inwards) * Quat::from_rotation_x(-1.22 - effort),
+                _ => continue,
+            };
+            if rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie) {
+                bone.rotation = bone.rotation.slerp(pose, push);
+            }
+        }
+    }
     if flight.on > 0. {
         for (name, by, mut bone) in &mut joints {
             let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));

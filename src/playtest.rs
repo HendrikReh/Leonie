@@ -870,9 +870,71 @@ pub(crate) fn drive(
                     shoot("bau-karte-gewaehlt");
                     r.wait = 10;
                 }
+                // A cube with a friend on top slides ahead until another one stops it.
                 73 => {
+                    game.bricks
+                        .town(&[(Kind::Cube, 0, 3, 0), (Kind::Cube, 7, 3, 0)]);
+                    game.friends.placed[Toy::Panda as usize] =
+                        Some(vec3(0.5 * U, U + 0.04, gate.z));
+                    place(
+                        &mut game,
+                        vec3(-0.9, 0., gate.z),
+                        std::f32::consts::FRAC_PI_2,
+                    );
+                    r.wait = 30;
+                    r.browsed = 0;
+                }
+                74 if r.browsed < 150 => {
+                    press(KeyD, DPadRight);
+                    r.browsed += 1;
+                    if r.browsed == 55 {
+                        assert!(game.bricks.slides(0) && game.bricks.lean > 0.8);
+                        shoot("bau-schieben");
+                    }
+                    next = false;
+                }
+                75 => r.wait = 60,
+                76 => {
+                    let cube = game.bricks.place(0).expect("the cube");
+                    assert_eq!((cube.x, cube.z, cube.y), (6, 3, 0.), "{cube:?}");
+                    let panda = game.friends.placed[Toy::Panda as usize].expect("still on top");
+                    assert!(
+                        panda.distance(vec3(6.5 * U, U + 0.04, gate.z)) < 0.02,
+                        "{panda}"
+                    );
+                    let next_visit = Profiles::load().start_over();
+                    assert_eq!(next_visit.bricks.place(0), Some(cube));
+                    shoot("bau-geschoben");
+                    r.wait = 12;
+                }
+                // She pushes a flat beam instead of stumbling over it.
+                77 => {
+                    game.bricks.town(&[(Kind::Beam, 1, 2, 1)]);
+                    game.friends.placed[Toy::Panda as usize] = None;
+                    place(
+                        &mut game,
+                        vec3(-0.6, 0., gate.z),
+                        std::f32::consts::FRAC_PI_2,
+                    );
+                    r.wait = 30;
+                    r.browsed = 0;
+                }
+                78 if r.browsed < 70 => {
+                    press(KeyD, DPadRight);
+                    r.browsed += 1;
+                    assert!(feet.y < 0.05, "climbed the beam: {feet}");
+                    if r.browsed == 50 {
+                        shoot("bau-balken");
+                    }
+                    next = false;
+                }
+                79 => r.wait = 60,
+                80 => {
+                    let beam = (0..SET.len()).find_map(|i| game.bricks.place(i));
+                    let beam = beam.expect("the beam");
+                    assert!(beam.x >= 4 && beam.y == 0., "{beam:?}");
                     println!(
-                        "Bau passed: chest, gate, party, walk through, topple, stairs, tidy, card ({device})"
+                        "Bau passed: chest, gate, party, walk through, topple, stairs, tidy, card, push ({device})"
                     );
                     r.finished = true;
                 }
@@ -1268,7 +1330,27 @@ pub(crate) fn drive(
             shoot("return");
             r.wait = 20;
         }
+        // They fly along in their own ways while she runs across the lawn.
         170 => {
+            travel(&mut game, crate::garden::at(-3.6, 0., 4.9));
+            r.wait = 60;
+            r.browsed = 0;
+        }
+        171 if r.browsed < 96 => {
+            use crate::lumies::Lumie::{Blubbi, Knoepfchen};
+            press(KeyD, DPadRight);
+            r.browsed += 1;
+            for who in [Blubbi, Knoepfchen] {
+                let off = game.lumie_position(who, 1.).distance(feet);
+                assert!(off < 4.6, "{who:?} lost her: {off}");
+            }
+            if r.browsed % 24 == 0 {
+                shoot(&format!("lauf-{}", r.browsed / 24));
+            }
+            next = false;
+        }
+        171 => r.wait = 20,
+        172 => {
             println!(
                 "Lumies 3/3, portal after Fips, both optional rescues and resume passed ({device})"
             );

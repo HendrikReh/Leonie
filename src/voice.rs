@@ -191,7 +191,7 @@ impl Line {
                 if game.outside() {
                     if game.passage.island {
                         Self::AtTree
-                    } else if game.arch_open() > 0.98 && !game.passage.returned {
+                    } else if game.arch_open() > 0.98 && !game.knows_tree() {
                         Self::FollowFips
                     } else if !game.lumies.portal_ready() && game.tick >= game.heart.woke_at + 500 {
                         Self::Birdhouse

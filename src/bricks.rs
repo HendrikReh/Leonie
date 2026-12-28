@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 pub mod cards;
+pub mod push;
 pub mod show;
 
 /// Width of a cell of the grid. Leonie jumps onto two cubes at once.
@@ -153,15 +154,21 @@ impl Place {
                 && body.foot.y < self.y + self.tall(kind) - 0.01
         })
     }
-    /// Turn of the model. Tumbled parts lie askew, a pillar on its side.
-    fn rotation(&self, kind: Kind) -> Quat {
-        let turn = f32::from(self.turn) * FRAC_PI_2;
+    /// Tumbled parts lie a little askew.
+    fn askew(&self, kind: Kind) -> f32 {
         if !self.loose {
-            return Quat::from_rotation_y(turn);
+            return 0.;
         }
-        let askew = noise((self.x * 31 + self.z * 17 + 4096) as u32) * 2. - 1.;
-        let yaw = Quat::from_rotation_y(turn + askew * if kind.wide() > 1 { 0.10 } else { 0.32 });
-        if kind == Pillar {
+        let luck = noise((self.x * 31 + self.z * 17 + 4096) as u32) * 2. - 1.;
+        luck * if kind.wide() > 1 { 0.10 } else { 0.32 }
+    }
+    fn rotation(&self, kind: Kind) -> Quat {
+        self.turned(kind, self.askew(kind))
+    }
+    /// Turn of the model. A tumbled pillar lies on its side.
+    fn turned(&self, kind: Kind, askew: f32) -> Quat {
+        let yaw = Quat::from_rotation_y(f32::from(self.turn) * FRAC_PI_2 + askew);
+        if self.lies(kind) {
             yaw * Quat::from_rotation_z(FRAC_PI_2)
         } else {
             yaw
@@ -329,6 +336,12 @@ pub struct Save {
 pub struct Bricks {
     places: [Option<Place>; COUNT],
     motions: [Option<Motion>; COUNT],
+    slides: [Option<push::Slide>; COUNT],
+    pub shoved: Option<push::Shove>,
+    /// The part that has just come to rest in another cell
+    pub snapped: Option<(u64, usize)>,
+    /// How far Leonie leans into a push
+    pub lean: f32,
     pub carried: Option<usize>,
     pub turn: u8,
     /// Where the carried part would go right now
@@ -365,6 +378,10 @@ impl Default for Bricks {
         Self {
             places,
             motions: [None; COUNT],
+            slides: [None; COUNT],
+            shoved: None,
+            snapped: None,
+            lean: 0.,
             carried: None,
             turn: 0,
             preview: None,
@@ -574,6 +591,7 @@ impl Bricks {
         if let Some(p) = self.places[i].take() {
             self.turn = p.turn;
             self.motions[i] = None;
+            self.slides[i] = None;
             self.carried = Some(i);
             self.changed();
         }
@@ -693,6 +711,7 @@ impl Bricks {
             let (Some(place), Some(from)) = (self.places[i].take(), from) else {
                 continue;
             };
+            self.slides[i] = None;
             // Parts in the other rooms are simply gone.
             let near = !home::apartment(place.centre(SET[i]).xz());
             self.motions[i] = near.then_some(Motion {
@@ -746,6 +765,7 @@ impl Bricks {
         let poses: Vec<_> = falls.iter().map(|f| self.pose(f.0, tick as f32)).collect();
         for (i, _) in &falls {
             self.places[*i] = None;
+            self.slides[*i] = None;
         }
         for ((i, old), from) in falls.into_iter().zip(poses) {
             let kind = SET[i];
@@ -905,7 +925,13 @@ impl Bricks {
     /// The pose of a model at rest. Its origin is the middle of its foot.
     pub fn rest(&self, i: usize) -> Option<Transform> {
         let kind = SET[i];
-        self.places[i].map(|p| lay(kind, p.centre(kind), p.rotation(kind)))
+        self.places[i].map(|p| match self.slides[i] {
+            Some(s) => {
+                let shift = vec3(s.shift.x, 0., s.shift.y);
+                lay(kind, p.centre(kind) + shift, p.turned(kind, s.askew))
+            }
+            None => lay(kind, p.centre(kind), p.rotation(kind)),
+        })
     }
     /// The solid body of a part, as soon as it has landed
     pub fn solid(&self, i: usize) -> Option<Transform> {
@@ -1117,6 +1143,7 @@ impl Journey {
     pub fn build(&mut self, holding: bool) {
         let near = self.at_chest();
         let free = self.grounded && self.riding().is_none() && !self.crawling() && !self.outside();
+        self.bricks.glide(&mut self.friends, self.tick);
         let around = Around {
             feet: self.feet,
             yaw: self.yaw,
@@ -1136,6 +1163,25 @@ impl Journey {
             self.bricks.tidying += 1;
             self.bricks.tidy(&mut self.friends, self.tick);
         }
+    }
+    /// Walking against a single part pushes it along. The push slows her down and
+    /// keeps her behind the part.
+    pub fn lean_on_bricks(&mut self, direction: Vec2, seconds: f32) -> Vec2 {
+        if !self.grounded || self.crawling() || self.outside() {
+            return direction;
+        }
+        let way = self.bricks.shove(
+            self.feet,
+            direction * 5. * seconds,
+            self.cat.position,
+            &mut self.friends,
+            self.tick,
+        );
+        let (Some(way), Some(shove)) = (way, self.bricks.shoved) else {
+            return direction;
+        };
+        let along = direction.dot(way);
+        way * along * push::weight(SET[shove.part]) + (direction - way * along) * 0.3
     }
     pub fn knock_down(&mut self, radius: f32) {
         if !self.outside() {

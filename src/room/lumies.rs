@@ -115,6 +115,7 @@ fn source(who: Lumie) -> Vec3 {
 // small bob of her steps and shrinks with her in the shed doorway.
 pub(crate) fn animate(
     game: Res<Journey>,
+    fixed: Res<Time<Fixed>>,
     actors: Query<(&Part, &Transform), Without<Effect>>,
     mut items: Query<(&Effect, &mut Transform, &mut Visibility)>,
 ) {
@@ -124,7 +125,8 @@ pub(crate) fn animate(
     else {
         return;
     };
-    let now = game.tick as f32 * 0.01;
+    let ahead = fixed.overstep_fraction();
+    let now = (game.tick as f32 + ahead) * 0.01;
     let rescued = &game.lumies;
     let age = |who| {
         rescued
@@ -230,27 +232,35 @@ pub(crate) fn animate(
                             size = 1. - u + u * 0.64 * ina.scale.y;
                             let perch = ina.transform_point(Vec3::Y * 0.496);
                             size += 0.18 * game.arch_open();
-                            game.fips_position(perch)
+                            game.fips_position(perch, ahead)
                         }
                         Blubbi | Knoepfchen => {
-                            let side = if who == Blubbi { -1. } else { 1. };
-                            let phase = now * 2.7 + side * 1.48;
+                            // The wave lifts Knöpfchen at once and Blubbi a moment later.
+                            let (late, long, high) = if who == Blubbi {
+                                (38., 120., 0.42)
+                            } else {
+                                (0., 62., 0.62)
+                            };
                             let hop = game.heart.pulse.map_or(0., |(start, _)| {
-                                (PI * ((game.tick - start) as f32 / 85.).min(1.)).sin()
+                                let t = (game.tick - start) as f32 + ahead - late;
+                                (PI * (t / long).clamp(0., 1.)).sin()
                             });
                             size = ease(age(who), delay, delay + 0.33) * (0.81 + 0.33 * arc);
-                            game.feet
-                                + vec3(
-                                    side * (1.33 + 0.14 * phase.cos()),
-                                    1.31 + 0.13 * phase.sin() + 0.54 * hop,
-                                    -0.14,
-                                )
+                            game.lumie_position(who, ahead) + Vec3::Y * high * hop
                         }
                     };
                     t.translation = (source(who) + bob).lerp(dest, u) + Vec3::Y * arc * 1.23;
-                    t.rotation *= Quat::from_rotation_z(
-                        0.14 * (now * 3.6 + who as usize as f32).sin() + u * TAU,
-                    );
+                    // Blubbi rolls like a boat, Knöpfchen leans into his darts and
+                    // trembles, Fips only rocks a little.
+                    let v = game.flock.speed(who);
+                    let lean = match who {
+                        Blubbi => 0.13 * (now * 1.7).sin() - 0.10 * v.x.clamp(-2., 2.),
+                        Knoepfchen => 0.05 * (now * 11.).sin() - 0.12 * v.x.clamp(-4., 4.),
+                        Fips => 0.09 * (now * 2.3).sin(),
+                    };
+                    t.rotation = Quat::from_rotation_y(game.lumie_gaze(who, ahead) * u)
+                        * t.rotation
+                        * Quat::from_rotation_z(lean + u * TAU);
                 }
             }
         }

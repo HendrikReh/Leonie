@@ -82,6 +82,10 @@ impl Journey {
     pub fn at_tree(&self) -> bool {
         self.passage.island || self.travel_time().is_some_and(|t| t >= DESCEND)
     }
+    /// They have been to the Heart Tree, so nobody has to show them the way.
+    pub fn knows_tree(&self) -> bool {
+        self.passage.returned || self.passage.bloomed || self.passage.dust != 0
+    }
     pub fn arch_open(&self) -> f32 {
         if !self.enchanted() || !self.lumies.portal_ready() {
             return 0.;
@@ -222,12 +226,14 @@ impl Journey {
             )
         }
     }
-    pub fn fips_position(&self, perch: Vec3) -> Vec3 {
+    pub fn fips_position(&self, perch: Vec3, ahead: f32) -> Vec3 {
         let bob = Vec3::Y * (0.14 * (self.tick as f32 * 0.052).sin());
         if let Some(t) = self.travel_time() {
             if t < FLY {
-                return ARCH + vec3(-0.67, 1.6, 0.54) + bob
+                let goal = ARCH + vec3(-0.67, 1.6, 0.54) + bob
                     - Vec3::Z * ease(t as f32, 235., 320.) * 1.52;
+                let from = self.fips_flight(perch, ahead);
+                return from.lerp(goal, ease(t as f32, 0., 70.));
             }
             if t < DESCEND {
                 return SKY + vec3(-0.88, 1.8, -1.31) + bob;
@@ -240,18 +246,10 @@ impl Journey {
                 .passage
                 .landed
                 .map_or(1., |tick| ease((self.tick - tick) as f32, 0., 138.));
-            return (LAND + vec3(-1.08, 0.57, -0.5) + bob).lerp(perch, u)
+            return (LAND + vec3(-1.08, 0.57, -0.5) + bob).lerp(self.fips_flight(perch, ahead), u)
                 + Vec3::Y * 4. * u * (1. - u);
         }
-        let target = ARCH + vec3(-0.67, 1.6, 0.54);
-        let d = target - self.feet;
-        let guide = self.feet + Vec3::Y * 1.53 + vec3(d.x, 0., d.z).clamp_length_max(3.2);
-        let blend = if self.goal == Goal::Hug || self.magic.acting(self.tick) {
-            0.
-        } else {
-            self.arch_open()
-        };
-        perch.lerp(guide + bob, blend)
+        self.fips_flight(perch, ahead)
     }
 }
 
@@ -304,7 +302,7 @@ mod tests {
                     assert_eq!(j.travel_line(), Some(Line::Tunnel));
                 }
                 if t == DESCEND + 157 {
-                    assert!(j.fips_position(Vec3::ZERO).y < j.feet.y);
+                    assert!(j.fips_position(Vec3::ZERO, 0.).y < j.feet.y);
                     assert_eq!(j.travel_line(), Some(Line::Island));
                 }
             }
