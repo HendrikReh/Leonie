@@ -107,12 +107,8 @@ impl Journey {
 
     pub fn orbit(&self, pos: Vec3, focus: Vec3, offset: Vec3) -> (Vec3, Vec3) {
         if self.guided_view() || (self.look.yaw == 0. && self.look.tilt == 0.) {
-            // The scene at the trunk has its own pictures.
-            let base = if self.meeting().is_some() {
-                0.
-            } else {
-                self.look.base
-            };
+            // The scenes at the tree have their own pictures.
+            let base = if self.acting() { 0. } else { self.look.base };
             return (focus, Quat::from_rotation_y(base) * offset);
         }
         let tight = self.crawling() || self.inside();

@@ -198,6 +198,9 @@ impl Journey {
         if self.passage.start.is_some() || self.in_round() {
             return None;
         }
+        if self.carried() {
+            return None;
+        }
         if self.passage.island
             && self.nearby(crate::portal::TREE, 3.)
             // Whoever has not met Luna wakes the tree once more.

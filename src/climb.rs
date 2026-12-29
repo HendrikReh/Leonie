@@ -43,7 +43,7 @@ pub const STEPS: [Step; 10] = [
     step(382.5, 6.45, 1.00, 1.),
     step(360., 6.70, 1.45, 0.15),
 ];
-/// Where Fips is going to live
+/// Where Fips lives, see homes.rs
 pub const REST: usize = 5;
 pub const TOP: usize = STEPS.len() - 1;
 const GAPS: usize = STEPS.len() - 1;
@@ -285,11 +285,18 @@ impl Journey {
         self.heart.glide |= self.climb.soft;
         let flown = self.airborne();
         let luna = self.passage.luna;
+        let (places, gate) = (self.places() > 0.5, self.passage.gate);
         let mut stood = None;
         self.advance(dir, jump, aids, dt, |feet, v| {
             let mut next = feet + v * dt;
             if luna {
                 next = crate::luna::around(next);
+            }
+            if places {
+                next = crate::homes::around(next);
+            }
+            if gate {
+                next = crate::gate::around(next);
             }
             let (next, land) = settle(&perches, feet, next, v.y);
             stood = land.then_some(next);
@@ -373,6 +380,10 @@ impl Journey {
         }
     }
 
+    /// The warm wind carries her, there is nothing to press.
+    pub fn carried(&self) -> bool {
+        self.climb.lifted() || self.rising()
+    }
     /// A tick in the warm wind back to the resting place
     pub(crate) fn drift_back(&mut self) {
         let Some(lift) = self.climb.lift else {
@@ -387,14 +398,25 @@ impl Journey {
         let height = lift.from.y + (home.y - lift.from.y) * ease(u, 0., 0.8);
         self.feet = on_ring(turn, height + 0.75 * (PI * u).sin(), out);
         self.heart.glide = true;
-        self.grounded = u >= 1.;
+        self.grounded = false;
         if u >= 1. {
-            self.heart.glide = false;
             self.climb.lift = None;
-            self.climb.on = Some(REST);
-            self.climb.last = Some(REST);
-            self.climb.touched = Some((self.tick, REST));
+            self.arrive(REST);
         }
+    }
+    /// A wind has set her down on a blossom.
+    pub(crate) fn arrive(&mut self, i: usize) {
+        self.heart.glide = false;
+        self.grounded = true;
+        let c = &mut self.climb;
+        (c.on, c.last) = (Some(i), Some(i));
+        // Being carried back does not make her forget how often she fell.
+        if i >= c.best {
+            c.best = i + 1;
+            c.falls = 0;
+        }
+        c.touched = Some((self.tick, i));
+        (c.soft, c.leaving) = (false, false);
     }
 
     /// Ina's place in front of the blossom she shows

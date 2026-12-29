@@ -158,7 +158,20 @@ Kurz nach der Blüte bekommt ihr am Stamm Besuch. Die Szene läuft von selbst, d
 
 Wenn Luna euch hinaufschickt, öffnen sich rund um den Herzbaum große Blüten. Hüpft von einer zur nächsten einmal um den Baum bis in das Nest über der Krone. Die nächste Blüte leuchtet golden, und die Kamera wandert mit, sodass es meistens nach rechts weitergeht. Die Blüten federn, ein einfacher Sprung reicht fast immer. Nur zweimal braucht ihr den Zauberhut: noch einmal springen und zum Schweben gedrückt halten.
 
-Hinunterfallen macht nichts, Leonie schwebt weich ins Gras. Ab der großen türkisen Blüte auf halber Höhe trägt der Wind sie dorthin zurück. Nach drei Stürzen fliegt Ina voraus und zeigt die nächste Blüte, nach fünf wächst in der Lücke eine zusätzliche. Vom Nest und vom Rastplatz könnt ihr jederzeit wieder hinunterspringen. Die Blüten, das Nest und die grauen Äste sind noch einfache Formen zum Ausprobieren.
+Hinunterfallen macht nichts, Leonie schwebt weich ins Gras. Ab der großen türkisen Blüte auf halber Höhe trägt der Wind sie dorthin zurück. Nach drei Stürzen fliegt Ina voraus und zeigt die nächste Blüte, nach fünf wächst in der Lücke eine zusätzliche. Vom Nest und vom Rastplatz könnt ihr jederzeit wieder hinunterspringen. Die Blüten und das Nest sind noch einfache Formen zum Ausprobieren.
+
+An der türkisen Blüte wartet ein Haus auf Fips. Er sieht es sich an und zieht ein. Blubbi bekommt eine Blase aus Tau an den Wurzeln, Knöpfchen eine winzige Tür im Stamm. Ist einer von ihnen noch nicht gefunden, bleibt sein Platz leer und füllt sich nach der Rettung bei eurem nächsten Besuch. Auf der Insel sind die drei zu Hause, im Garten fliegen sie weiter mit.
+
+Über der Krone ragen graue Äste ohne Blüten in den Himmel. An einem davon hängt über dem Nest eine grüne Knospe.
+
+<details>
+<summary>Für Eltern – Wie geht die Knospe auf?</summary>
+
+Eine Herzwelle lässt sie nur kurz glimmen. Danach hat Ina eine Idee: Umarmt euch oben im Nest mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder **Kuscheln**. Dann wird aus der Knospe das Tor zum Flüsterwald. Es bleibt in eurem Profil offen. Hinter dem Tor geht es noch nicht weiter, der Wald folgt in einem späteren Bauschritt.
+
+Ab dann steigt rechts vorn auf der Wiese zwischen gelben und weißen Blumen ein warmer Wind auf. Stellt euch hinein und drückt dieselbe Taste, mit der Maus **Hinauf**. Er trägt euch direkt ins Nest. Hinaufklettern könnt ihr weiterhin auch.
+
+</details>
 
 Nach der Landung steht im Startmenü **Weiter am Herzbaum**. Wenn ihr mit dem Apfel zurückreist, heißt der Eintrag wieder **Weiter im Garten**. Der Sternenstaub und die Blüten bleiben pro Profil gespeichert. Auf späteren Flügen könnt ihr weitere Sterne einsammeln. Jeder Stern zählt nur einmal.
 
@@ -214,7 +227,7 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel und Herzbaum-Insel teilen sich eine
 | `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py` und `kueche.py` |
 | `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
 | `assets/spielplatz/Spielplatz.glb` | Rosenbogen, Schaukel, Spielturm, Sandkasten, Förmchen und Schätze | `art/spielplatz/build.py` |
-| `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken | `art/insel/build.py` |
+| `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken, graue Äste, Wohnungen der Lumies, Tor zum Flüsterwald | `art/insel/build.py` mit `krone.py` |
 | `assets/bausteine/Bausteine.glb`, `Karte1.png` bis `Karte6.png` | Bausteine, Truhe, Kartentafel und die Bilder der Karten | `art/bausteine/build.py` |
 | `assets/titel/Titel.glb` | Buchstaben des Startbildschirms | `art/titel/build.py` |
 | `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
@@ -225,7 +238,7 @@ Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --p
 
 `src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
 
-`src/luna.rs` enthält die Szene am Stamm: Sätze, Wege, Gesten und Kamera stehen dort mit ihren Zeiten in Hundertstelsekunden. `src/room/luna.rs` zeigt sie an.
+`src/luna.rs` enthält die Szene am Stamm: Sätze, Wege, Gesten und Kamera stehen dort mit ihren Zeiten in Hundertstelsekunden. `src/room/luna.rs` zeigt sie an. Genauso beschreiben `src/homes.rs` den Einzug der Lumies und `src/gate.rs` die Knospe, das Tor und den Aufwind. Beide zeigt `src/room/crown.rs` an. Fips’ Haus ist im Modell ein eigenes Teil namens `Blumenhaus` und lässt sich austauschen.
 
 Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
@@ -331,7 +344,7 @@ Mit `LEONIE_GLIDE_TEST=1` schwebt Leonie einmal auf der Stelle und einmal in ein
 
 Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
 
-Mit `LEONIE_KLETTER_TEST=1` weckt Leonie den Herzbaum, erlebt die Szene mit Luna samt einer Pause und klettert bis ins Nest. Unterwegs fällt sie fünfmal, damit beide Hilfen kommen, und lässt sich einmal vom Wind zum Rastplatz tragen. Oben kuschelt sie mit Ina, springt hinunter und reist in den Garten zurück. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Für einzelne Bilder zeigt `LEONIE_VIEWS="rast@-@-@klettern-5"` die Kamera auf der sechsten Blüte, gezählt wird ab 0. Wartet dabei mit `LEONIE_HOLD=200`, bis die Kamera herumgefahren ist. `LEONIE_VIEWS="szene@-@-@luna-1300"` zeigt die Szene am Stamm nach 1300 Hundertstelsekunden, `luna` die Zeit danach und `luna-fort` den Garten ohne Luna.
+Mit `LEONIE_KLETTER_TEST=1` weckt Leonie den Herzbaum, erlebt die Szene mit Luna samt einer Pause und klettert bis ins Nest. Unterwegs fällt sie fünfmal, damit beide Hilfen kommen, und lässt sich einmal vom Wind zum Rastplatz tragen. Am Rastplatz zieht Fips ein. Oben probiert sie erst die Herzwelle, dann öffnet die Umarmung das Tor. Sie springt hinunter, schwebt mit dem Aufwind noch einmal hinauf und reist in den Garten zurück. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Für einzelne Bilder zeigt `LEONIE_VIEWS="rast@-@-@klettern-5"` die Kamera auf der sechsten Blüte, gezählt wird ab 0. Wartet dabei mit `LEONIE_HOLD=200`, bis die Kamera herumgefahren ist. `LEONIE_VIEWS="szene@-@-@luna-1300"` zeigt die Szene am Stamm nach 1300 Hundertstelsekunden, `luna` die Zeit danach und `luna-fort` den Garten ohne Luna. `haus-300` und `tor-600` zeigen ebenso den Einzug und das Tor. `wach-7-5` zeigt die Insel danach: Die erste Zahl zählt die geretteten Lumies zusammen (Fips 1, Blubbi 2, Knöpfchen 4), die zweite ist die Blüte. Statt der Blüte geht auch ein Ort auf der Wiese, zum Beispiel `wach-1-1.8,1.5`. Beginne mit einer Ansicht der Spielkamera (`-@-`), sonst liegt das Startmenü über dem Bild.
 
 Mit `LEONIE_TITLE_TEST="1,8,20" LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1` entstehen Bilder des Startbildschirms nach diesen Sekunden, dazu das volle Menü, die Einstellungen und der Übergang ins Zimmer.
 

@@ -243,6 +243,8 @@ impl Profiles {
                 j.passage.dust = saved.dust;
                 j.passage.bloomed = saved.bloomed;
                 j.passage.luna = saved.luna;
+                j.passage.home = saved.home;
+                j.passage.gate = saved.gate;
                 if saved.here && j.lumies.portal_ready() {
                     j.passage.island = true;
                     j.feet = crate::portal::LAND;
@@ -264,6 +266,8 @@ impl Profiles {
         saved.dust |= passage.dust;
         saved.bloomed |= passage.bloomed;
         saved.luna |= passage.luna;
+        saved.home |= passage.home;
+        saved.gate |= passage.gate;
         let combined = self.hearts[slot] | hearts;
         let rescued = self.lumies[slot] | lumies;
         if self.progress[slot] != Progress::Awake
@@ -407,6 +411,15 @@ mod tests {
         j.passage.bloomed = true;
         j.passage.luna = true;
         p.remember_garden(0, 1, &j.passage);
+        let r = Profiles::read(path.clone()).resume();
+        assert!(!r.passage.home && !r.passage.gate);
+        // Fips has moved in and the gate is open, and both stay that way.
+        j.passage.home = true;
+        p.remember_garden(0, 1, &j.passage);
+        let r = Profiles::read(path.clone()).resume();
+        assert!(r.passage.home && !r.passage.gate);
+        j.passage.gate = true;
+        p.remember_garden(0, 1, &j.passage);
         p.remember_garden(0, 0, &default());
         let mut p = Profiles::read(path.clone());
         let mut j = p.resume();
@@ -414,15 +427,20 @@ mod tests {
         assert!(j.lumies.portal_ready() && j.passage.island && j.passage.bloomed);
         // Luna sits at the tree and has left the garden.
         assert!(j.passage.luna && j.professor(0.).is_some());
+        assert!(j.passage.home && j.passage.gate);
+        assert!(j.moving().is_none() && j.opening().is_none());
+        assert_eq!(j.wood(0.), 1.);
         assert_eq!(j.passage.dust, 6);
         assert_eq!(j.travel_line(), None);
         p.active = 1;
         assert!(!p.resume().passage.island && !p.resume().passage.luna);
+        assert!(!p.resume().passage.home && !p.resume().passage.gate);
         p.active = 0;
         j.return_to_garden();
         p.remember_garden(0, 1, &j.passage);
         let back = Profiles::read(path).resume();
         assert!(back.enchanted() && back.passage.bloomed && back.passage.luna);
+        assert!(back.passage.home && back.passage.gate);
         assert_eq!(back.passage.dust, 6);
         fs::remove_dir_all(dir).unwrap();
     }

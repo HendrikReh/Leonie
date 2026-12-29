@@ -174,6 +174,10 @@ fn present(
                     game.flight_camera(t)
                 } else if let Some(t) = game.meeting() {
                     game.meeting_camera(t as f32)
+                } else if let Some(t) = game.moving() {
+                    game.house_camera(t as f32)
+                } else if let Some(t) = game.opening() {
+                    game.gate_camera(t as f32)
                 } else if game.passage.island && !hug {
                     let center = crate::portal::CENTER;
                     let focus = center

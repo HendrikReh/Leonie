@@ -136,6 +136,8 @@ pub enum Interaction {
     Inspect,
     Investigate,
     BackGarden,
+    /// Up to the gate with the warm wind
+    Wind,
     Door(crate::home::Door),
     /// Anything on the playground
     Play(Play),
@@ -186,6 +188,8 @@ pub struct Journey {
     pub cuddles: crate::voice::Cuddles,
     pub climb: crate::climb::Climb,
     pub luna: crate::luna::Meeting,
+    pub homes: crate::homes::Homes,
+    pub bud: crate::gate::Bud,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -225,6 +229,8 @@ impl Default for Journey {
             cuddles: default(),
             climb: default(),
             luna: default(),
+            homes: default(),
+            bud: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -343,6 +349,9 @@ impl Journey {
         }
         if self.wants_to_play() {
             return Some(self.invitation());
+        }
+        if self.in_the_wind() {
+            return Some(Interaction::Wind);
         }
         if let Some(d) = self.home_door() {
             return Some(Interaction::Door(d));
@@ -503,6 +512,7 @@ impl Journey {
             Interaction::Invite(sport) => self.begin_round(sport),
             Interaction::Door(d) => self.home.toggle(d),
             Interaction::BackGarden => self.return_to_garden(),
+            Interaction::Wind => self.take_the_wind(),
             Interaction::Leave => self.cross_door(true),
             Interaction::Return => self.cross_door(false),
             Interaction::Inspect => self.start_scene(),
@@ -938,9 +948,22 @@ fn simulate(
         game.drift_back();
         return;
     }
+    if game.rising() {
+        game.rise();
+        return;
+    }
     game.try_meeting();
     if let Some(t) = game.meeting() {
         game.meet(t);
+        return;
+    }
+    game.try_moving();
+    if let Some(t) = game.moving() {
+        game.move_in(t);
+        return;
+    }
+    if let Some(t) = game.opening() {
+        game.open_gate(t);
         return;
     }
     game.visit_luna();
@@ -994,6 +1017,7 @@ fn simulate(
         if game.tick - game.hug_start >= 160 {
             game.finish_hug();
         }
+        game.try_gate();
         return;
     }
     if game.grounded {

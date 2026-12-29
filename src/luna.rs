@@ -63,6 +63,7 @@ pub const WORDS: [(u64, u64, Who, &str); 6] = [
         "Sechs Äste schlafen noch. Klettert hinauf!",
     ),
 ];
+const WORDS_HOUSE: u64 = crate::homes::WORDS.0;
 const LATER: &str = "Die Blüte? Ich glaube, jemand braucht sie.";
 /// Short help for those who are still on their way up
 const TIPS: [&str; 2] = [
@@ -134,7 +135,7 @@ impl Pose {
 }
 
 /// A smooth way through all the points, `u` from 0 to 1
-fn curve(points: &[Vec3], u: f32) -> Vec3 {
+pub(crate) fn curve(points: &[Vec3], u: f32) -> Vec3 {
     let last = points.len() - 1;
     let s = u.clamp(0., 1.) * last as f32;
     let i = (s as usize).min(last - 1);
@@ -146,17 +147,17 @@ fn curve(points: &[Vec3], u: f32) -> Vec3 {
         + (2. * a - 5. * b + 4. * c - d) * f * f
         + (3. * b - a - 3. * c + d) * f * f * f)
 }
-fn toward(from: Vec3, to: Vec3) -> f32 {
+pub(crate) fn toward(from: Vec3, to: Vec3) -> f32 {
     (to.x - from.x).atan2(to.z - from.z)
 }
 fn heading(points: &[Vec3], u: f32) -> f32 {
     toward(curve(points, u - 0.02), curve(points, u + 0.02))
 }
-fn turn(from: f32, to: f32, u: f32) -> f32 {
+pub(crate) fn turn(from: f32, to: f32, u: f32) -> f32 {
     from + ((to - from + PI).rem_euclid(TAU) - PI) * u
 }
 /// 0 before a, 1 between b and c, 0 again after d
-fn while_(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+pub(crate) fn while_(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
     ease(t, a, b) - ease(t, c, d)
 }
 
@@ -385,9 +386,13 @@ impl Journey {
     pub fn meeting(&self) -> Option<u64> {
         self.luna.start.map(|start| self.tick - start)
     }
+    /// One of the scenes at the Heart Tree
+    pub fn acting(&self) -> bool {
+        self.meeting().is_some() || self.moving().is_some() || self.opening().is_some()
+    }
     /// A story plays, the controls rest.
     pub fn on_stage(&self) -> bool {
-        self.scene().is_some() || self.meeting().is_some()
+        self.scene().is_some() || self.acting()
     }
     /// After the next heart wave, as soon as Leonie stands on the grass
     pub(crate) fn try_meeting(&mut self) {
@@ -477,8 +482,14 @@ impl Journey {
             TREE
         }
     }
-    /// Ina's place in the scene and where she looks
+    /// Ina's place in a scene and where she looks
     pub fn ina_meets(&self) -> Option<(Vec3, f32)> {
+        if let Some(place) = self
+            .ina_shows_the_house()
+            .or_else(|| self.ina_at_the_gate())
+        {
+            return Some(place);
+        }
         let t = self.meeting()? as f32;
         let gap = TREE + tip(-1., MISSING);
         // She flies up to the empty twig and turns to Leonie.
@@ -506,6 +517,13 @@ impl Journey {
     }
     /// This one is speaking right now.
     pub fn says(&self, who: Who) -> bool {
+        // As long as it takes to say it, although it can be read for longer
+        let house = self
+            .moving()
+            .is_some_and(|t| (WORDS_HOUSE..WORDS_HOUSE + 260).contains(&t));
+        if who == Who::Ina && (house || self.sleepy().is_some()) {
+            return true;
+        }
         self.meeting()
             .is_some_and(|t| WORDS.iter().any(|w| w.2 == who && (w.0..w.1).contains(&t)))
     }
@@ -513,6 +531,11 @@ impl Journey {
     pub fn spoken(&self) -> Option<String> {
         let (who, words) = if self.meeting().is_some() {
             self.meeting_words()?
+        } else if let Some(t) = self.moving() {
+            let (from, to, words) = crate::homes::WORDS;
+            (from..to).contains(&t).then_some((Who::Ina, words))?
+        } else if let Some(words) = self.sleepy() {
+            (Who::Ina, words)
         } else {
             (Who::Luna, self.luna_says()?)
         };

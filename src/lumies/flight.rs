@@ -278,11 +278,19 @@ impl Journey {
             Lumie::Blubbi => (&self.flock.blubbi, self.blubbi_home()),
             _ => (&self.flock.button, self.button_home()),
         };
-        if self.flock.here {
+        let at = if self.flock.here {
             flier.was.lerp(flier.at, ahead)
         } else {
             home
-        }
+        };
+        self.way_home(who, at, ahead)
+    }
+    /// From the others to its own place in the Heart Tree
+    pub(crate) fn way_home(&self, who: Lumie, at: Vec3, ahead: f32) -> Vec3 {
+        self.lodging(who, ahead).map_or(at, |home| {
+            let u = home.share;
+            at.lerp(home.at, u) + Vec3::Y * home.bow * u * (1. - u)
+        })
     }
     /// Fips on his way between Ina's head and the arch
     pub(crate) fn fips_flight(&self, perch: Vec3, ahead: f32) -> Vec3 {

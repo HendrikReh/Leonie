@@ -450,6 +450,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
                 Interaction::Return => "Zimmer",
                 Interaction::Inspect => "Berühren",
                 Interaction::BackGarden => "Garten",
+                Interaction::Wind => "Hinauf",
                 Interaction::Investigate => "Ina schicken",
                 Interaction::Down => "Runter",
                 Interaction::Up => "Hoch",
@@ -761,7 +762,8 @@ fn display(
         Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
         // Only written until Luna gets her voice.
         Page::Playing if let Some(words) = &spoken => words,
-        Page::Playing if game.meeting().is_some() => "",
+        Page::Playing if let Some(words) = game.gate_title() => words,
+        Page::Playing if game.acting() && game.goal != Goal::Hug => "",
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
         Page::Playing if let Some(title) = round_title(&game) => title,
         Page::Playing if game.in_home() && game.goal != Goal::Hug => {
@@ -769,7 +771,13 @@ fn display(
         }
         Page::Playing if game.at_playground() && game.goal != Goal::Hug => "Spielplatz",
         Page::Playing if game.passage.luna && Line::main(&game) == Line::AtTree => {
-            if game.climb.best > crate::climb::TOP {
+            if game.passage.gate {
+                if game.climb.on == Some(crate::climb::TOP) {
+                    "Das Tor zum Flüsterwald ist offen!"
+                } else {
+                    "Der warme Wind trägt euch zum Tor!"
+                }
+            } else if game.climb.best > crate::climb::TOP {
                 "Ganz oben! Da glimmt eine Knospe!"
             } else {
                 "Klettert die Blüten hinauf!"
@@ -836,6 +844,7 @@ fn display(
         } else if let Some(act) = game.interaction() {
             let verb = match act {
                 Interaction::Hug => "Kuscheln",
+                Interaction::Wind => "Mit dem Wind hinaufschweben",
                 Interaction::Invite(sport) => pastime(Some(sport)).1,
                 Interaction::Chest
                 | Interaction::Stow

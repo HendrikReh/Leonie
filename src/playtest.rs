@@ -2618,6 +2618,7 @@ fn climb_route(
             menu.open(Page::Playing);
             *game = Journey::checkpoint(true);
             game.passage.island = true;
+            game.lumies.saved = 1;
             // Close enough to wake the tree
             game.feet = crate::portal::CENTER + vec3(0., 0.01, 0.05);
             game.previous = game.feet;
@@ -2662,10 +2663,20 @@ fn climb_route(
         2 | 3 => {
             assert!(std::mem::take(&mut r.shot) || r.step == 3, "No break");
             shoot(if r.step == 2 { "blueten" } else { "weg" });
+            r.film_frame = 0;
             r.wait = 120;
             next = true;
         }
         // Up, and the browsed counter says how often she has fallen.
+        4 if let Some(t) = game.moving() => {
+            assert_eq!((on, r.browsed), (Some(REST), FALLS));
+            stick = Vec2::X;
+            r.holding = None;
+            if t / 100 >= r.film_frame {
+                shoot(&format!("haus{}", t / 100));
+                r.film_frame = t / 100 + 1;
+            }
+        }
         4 => {
             let goal = match game.climb.next() {
                 Some(i) if r.browsed < FALLS && i > SLIP => None,
@@ -2735,15 +2746,41 @@ fn climb_route(
             assert!(r.story_shot > 0, "The wind never came");
             shoot("nest");
             assert_eq!(game.interaction(), Some(Interaction::Hug));
-            press = Some(North);
-            r.wait = 90;
+            assert!(game.passage.home && r.film_frame > 5, "No house");
+            // The magic wakes the bud for a moment and nothing more.
+            press = Some(West);
+            r.film_frame = 0;
+            r.wait = 70;
             next = true;
+        }
+        6 if game.sleepy().is_none() => {
+            if game.glimmer(0.) > 0.8 && r.film_frame == 0 {
+                shoot("glimmen");
+                r.film_frame = 1;
+            }
         }
         6 => {
-            assert_eq!(game.goal, Goal::Hug);
-            shoot("kuscheln");
-            next = true;
+            assert!(r.film_frame > 0 && !game.passage.gate);
+            assert_eq!(game.interaction(), Some(Interaction::Hug));
+            r.wait = 40;
+            if r.film_frame == 1 {
+                shoot("knospe");
+                r.film_frame = 2;
+            } else if game.glimmer(0.) == 0. {
+                press = Some(North);
+                r.film_frame = 0;
+                r.wait = 60;
+                next = true;
+            }
         }
+        7 if let Some(t) = game.opening() => {
+            stick = Vec2::X;
+            if t / 160 >= r.film_frame {
+                shoot(&format!("tor{}", t / 160));
+                r.film_frame = t / 160 + 1;
+            }
+        }
+        7 if !game.passage.gate => assert_eq!(game.goal, Goal::Hug),
         7 if game.goal == Goal::Hug || game.interaction() != Some(Interaction::Hug) => {}
         // Over the edge in front and softly down to the grass
         7 if on == Some(TOP) => stick = steer(Vec3::Z, false),
@@ -2759,16 +2796,45 @@ fn climb_route(
             assert!(here.y < 0.03 || on.is_some(), "{here:?}");
             next = true;
         }
-        9 if here.xz().distance(crate::portal::BACK.xz()) > 0.35 => {
-            stick = steer(crate::portal::BACK - here, true);
+        // With the warm wind up once more, and down again
+        9 if game.rising() => {
+            r.holding = None;
+            stick = Vec2::X;
+            if here.y > 4. && r.film_frame < 99 {
+                shoot("aufwind");
+                r.film_frame = 99;
+            }
+        }
+        9 if r.film_frame == 99 && on == Some(TOP) => {
+            shoot("oben");
+            r.film_frame = 100;
+            r.wait = 90;
+        }
+        9 if r.film_frame == 100 && on == Some(TOP) => stick = steer(Vec3::Z, false),
+        9 if r.film_frame == 100 && !game.grounded => {
+            stick = steer(crate::portal::LAND - here, true);
+        }
+        9 if r.film_frame == 100 => next = true,
+        9 if here.xz().distance(crate::gate::WIND.xz()) > 0.35 => {
+            stick = steer(crate::gate::WIND - here, true);
         }
         9 => {
+            assert_eq!(game.interaction(), Some(Interaction::Wind));
+            shoot("windkreis");
+            press = Some(North);
+            r.wait = 20;
+        }
+        10 if !game.grounded || here.xz().distance(crate::portal::BACK.xz()) > 0.35 => {
+            stick = steer(crate::portal::BACK - here, true);
+        }
+        10 => {
             assert_eq!(game.interaction(), Some(Interaction::BackGarden));
             press = Some(North);
             r.wait = 60;
             next = true;
         }
-        10 => {
+        11 => {
+            assert!(game.passage.home && game.passage.gate);
             assert!(!game.at_tree() && game.climb.best == 0);
             shoot("garten");
             println!("Climb passed");
@@ -3305,6 +3371,51 @@ pub(crate) fn gallery(
                     game.feet = crate::luna::HOME + vec3(1.1, 0.01, 1.2);
                 }
                 menu.open(Page::Playing);
+            }
+            // "haus-300" is the scene with Fips's house after so many ticks,
+            // "tor-300" the one with the bud. "wach" is the time after both, with
+            // the Lumies as a number behind it and then a place on the grass or a
+            // blossom: "wach-7-5", "wach-1-2,-3".
+            scene if scene.starts_with("haus-") || scene.starts_with("tor-") => {
+                game.passage.island = true;
+                game.passage.bloomed = true;
+                game.passage.luna = true;
+                game.lumies.saved = 7;
+                let (which, ticks) = scene.split_once('-').unwrap();
+                let ticks = ticks.parse().unwrap();
+                if which == "haus" {
+                    game.stage_house(ticks);
+                } else {
+                    game.passage.home = true;
+                    game.stage_gate(ticks);
+                }
+                menu.open(Page::Playing);
+            }
+            place if place.starts_with("wach-") => {
+                let place = &place[5..];
+                let saved = &place[..1];
+                game.passage.island = true;
+                game.passage.bloomed = true;
+                game.passage.luna = true;
+                game.passage.home = true;
+                game.passage.gate = true;
+                game.lumies.saved = saved.parse().unwrap();
+                game.feet = match place[2..].parse::<usize>() {
+                    Ok(i) => crate::climb::perch(i).at + Vec3::Y * 0.02,
+                    Err(_) => {
+                        let (x, z) = place[2..].split_once(',').unwrap();
+                        let flat = vec3(x.parse().unwrap(), 0.01, z.parse().unwrap());
+                        crate::portal::CENTER + flat
+                    }
+                };
+                game.heart.companion = game.feet + vec3(0.9, 0.59, 0.);
+                if view[1] == "-" {
+                    menu.open(Page::Playing);
+                    if view[2] != "-" {
+                        let look = point(view[2]);
+                        game.turn_view(look.x, look.y);
+                    }
+                }
             }
             step if step.starts_with("klettern") => {
                 // "klettern-5" is the resting place, counted from 0 at the bottom,

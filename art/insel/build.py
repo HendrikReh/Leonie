@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "welt"))
+sys.path[:0] = [str(HERE), str(HERE.parent / "welt")]
+import krone
 from werkzeug import (
     F32,
     Ding,
@@ -401,4 +402,6 @@ for i, tones in enumerate([("ffb3cc", "ffd6e2", "ff8fb8"), ("f25f97", "ff93b8", 
     crown(d, mats["blatt"], cs, rs * 1.05, 70, [srgb("8fd6a0"), srgb("6fbf95")], rng, 0.17)
     d.done()
 
+# The trunk stands around its own foot there.
+krone.build(mats, wood)
 export(HERE.parents[1] / "assets/insel/Herzinsel.glb", HERE / "Herzinsel.blend", uv=False)

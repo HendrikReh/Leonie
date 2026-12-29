@@ -6,9 +6,11 @@ mod enchantment;
 mod fabric;
 mod games;
 mod garden;
+mod gate;
 mod glide;
 mod heart;
 mod home;
+mod homes;
 mod jump;
 mod look;
 mod lumies;
@@ -82,6 +84,7 @@ fn main() {
             room::passage::animate,
             room::blossoms::animate,
             room::luna::animate,
+            room::crown::animate,
             room::lumies::doze,
         ),
     );

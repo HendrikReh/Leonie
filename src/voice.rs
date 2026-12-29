@@ -267,6 +267,9 @@ impl Line {
         if game.on_stage() || game.passage.start.is_some() || game.in_round() {
             return None;
         }
+        if game.carried() {
+            return None;
+        }
         if game.crawling() && game.interaction().is_none() {
             return Some(Self::Den);
         }
@@ -298,6 +301,7 @@ impl Line {
                 I::Return => Some(Self::Home),
                 I::Inspect => Some(Self::Touch),
                 I::BackGarden => Some(Self::BackGarden),
+                I::Wind => None, // Only written until the narrator has said it.
                 I::Investigate => Some(Self::Peek),
                 I::Lift(_) => Some(Self::TakeBlock),
                 I::Set if game.bricks.on_top() => Some(Self::Stack),
@@ -411,7 +415,7 @@ impl Narration {
             self.hint = None;
             return cue;
         }
-        if game.meeting().is_some() {
+        if game.acting() {
             return None; // The narrator listens.
         }
         let event = game.travel_line().or_else(|| game.game_line());

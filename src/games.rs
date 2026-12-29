@@ -386,7 +386,7 @@ impl Journey {
 
     /// Whether the player steers. Otherwise this is Leonie's way.
     pub fn led(&self) -> Option<Vec2> {
-        if self.meeting().is_some() {
+        if self.acting() {
             return Some(Vec2::ZERO); // She has her place in the scene.
         }
         let round = self.games.round.as_ref()?;

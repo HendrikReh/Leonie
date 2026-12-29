@@ -227,6 +227,8 @@ pub(crate) fn animate(
                     let delay = if who == Knoepfchen { 1.63 } else { 0.21 };
                     let u = ease(age(who), delay, delay + 1.06);
                     let arc = 4. * u * (1. - u);
+                    let lodging = game.lodging(who, ahead);
+                    let home = lodging.map_or(0., |l| l.share);
                     let dest = match who {
                         Fips => {
                             size = 1. - u + u * 0.64 * ina.scale.y;
@@ -246,19 +248,22 @@ pub(crate) fn animate(
                                 (PI * (t / long).clamp(0., 1.)).sin()
                             });
                             size = ease(age(who), delay, delay + 0.33) * (0.81 + 0.33 * arc);
-                            game.lumie_position(who, ahead) + Vec3::Y * high * hop
+                            game.lumie_position(who, ahead) + Vec3::Y * high * hop * (1. - home)
                         }
                     };
                     t.translation = (source(who) + bob).lerp(dest, u) + Vec3::Y * arc * 1.23;
+                    size += (lodging.map_or(size, |l| l.size) - size) * home;
                     // Blubbi rolls like a boat, Knöpfchen leans into his darts and
                     // trembles, Fips only rocks a little.
-                    let v = game.flock.speed(who);
+                    let v = game.flock.speed(who) * (1. - home);
                     let lean = match who {
                         Blubbi => 0.13 * (now * 1.7).sin() - 0.10 * v.x.clamp(-2., 2.),
                         Knoepfchen => 0.05 * (now * 11.).sin() - 0.12 * v.x.clamp(-4., 4.),
                         Fips => 0.09 * (now * 2.3).sin(),
                     };
-                    t.rotation = Quat::from_rotation_y(game.lumie_gaze(who, ahead) * u)
+                    let gaze = game.lumie_gaze(who, ahead) * u;
+                    let gaze = lodging.map_or(gaze, |l| crate::luna::turn(gaze, l.yaw, l.share));
+                    t.rotation = Quat::from_rotation_y(gaze)
                         * t.rotation
                         * Quat::from_rotation_z(lean + u * TAU);
                 }

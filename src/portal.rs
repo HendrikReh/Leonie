@@ -38,6 +38,8 @@ pub struct IslandSave {
     pub dust: u8,
     pub bloomed: bool,
     pub luna: bool,
+    pub home: bool,
+    pub gate: bool,
 }
 
 #[derive(Default)]
@@ -50,6 +52,10 @@ pub struct Passage {
     pub first_bloom: Option<u64>,
     /// They know Professor Luna. Since then she lives at the Heart Tree.
     pub luna: bool,
+    /// Fips has moved into his house on the tree, see homes.rs
+    pub home: bool,
+    /// The gate to the Whispering Woods is open, see gate.rs
+    pub gate: bool,
     pub landed: Option<u64>,
     pub pickup: Option<u64>,
     pub returned: bool,
@@ -159,6 +165,7 @@ impl Journey {
             self.passage.returned = false;
             self.passage.landed = Some(self.tick);
             self.climb = default();
+            (self.homes, self.bud) = default();
             self.heart.glide = false;
             self.grounded = true;
             LAND
@@ -170,6 +177,7 @@ impl Journey {
     pub fn return_to_garden(&mut self) {
         self.passage.island = false;
         self.climb = default();
+        (self.homes, self.bud) = default();
         self.passage.returned = true;
         self.passage.landed = None;
         self.passage.bloom_tick = None;
@@ -183,6 +191,9 @@ impl Journey {
         self.yaw = 0.;
     }
     pub fn tree_wave(&mut self, big: bool) {
+        if self.wake_bud() {
+            return; // In the nest the wave belongs to the bud alone.
+        }
         if self.passage.island && self.nearby(TREE, if big { 5.5 } else { 3. }) {
             if !self.passage.bloomed {
                 self.passage.first_bloom = Some(self.tick);
@@ -257,8 +268,9 @@ impl Journey {
                 .passage
                 .landed
                 .map_or(1., |tick| ease((self.tick - tick) as f32, 0., 138.));
-            return (LAND + vec3(-1.08, 0.57, -0.5) + bob).lerp(self.fips_flight(perch, ahead), u)
+            let at = (LAND + vec3(-1.08, 0.57, -0.5) + bob).lerp(self.fips_flight(perch, ahead), u)
                 + Vec3::Y * 4. * u * (1. - u);
+            return self.way_home(Lumie::Fips, at, ahead);
         }
         self.fips_flight(perch, ahead)
     }

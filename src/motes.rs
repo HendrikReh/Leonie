@@ -1141,6 +1141,89 @@ fn burst(p: &mut Painter, game: &Journey) {
     }
 }
 
+/// The bud, the breath of the wood behind the gate and the warm wind
+fn gate_air(p: &mut Painter, game: &Journey) {
+    use crate::{
+        gate::{GATE, WIND},
+        homes,
+    };
+    let ahead = p.now * 100. - game.tick as f32;
+    // Sparks gather around the bud while it glows, and fly apart when it opens.
+    let bud = game.bud_frame(ahead);
+    let middle = bud.transform_point(Vec3::Z * 0.42);
+    let felt = game.opening().map_or(0., |t| {
+        ease(t as f32, 10., 110.) - ease(t as f32, 300., 460.)
+    });
+    let glow = game.glimmer(ahead).max(felt);
+    let open = game.wood(ahead);
+    if glow > 0.01 {
+        for i in 0..34u32 {
+            let h = |k: u32| noise(6100 + i * 13 + k);
+            let u = (p.now * (0.35 + 0.3 * h(0)) + h(1)).fract();
+            let a = TAU * h(2) + p.now * (0.8 + h(3));
+            let r = (0.30 + 0.75 * h(4)) * (1. + 1.1 * open) * (1. - 0.55 * u);
+            let at = middle + vec3(a.cos() * r, (u - 0.45) * 1.3, a.sin() * r * 0.7);
+            let hue = [MINT, GOLD, PEARL][i as usize % 3];
+            p.spot(Shape::Star, at, 0.12, a, hue, glow * (u * PI).sin());
+        }
+    }
+    if open > 0.01 {
+        // Seeds and little lights drift out of the wood.
+        for i in 0..26u32 {
+            let h = |k: u32| noise(6500 + i * 17 + k);
+            let u = (p.now * (0.07 + 0.06 * h(0)) + h(1)).fract();
+            let a = TAU * h(2);
+            let r = 0.62 * h(3).sqrt() + 0.55 * u;
+            let wave = 0.12 * (p.now * (0.7 + h(4)) + a).sin();
+            let at = GATE + vec3(a.cos() * r + wave, a.sin() * r + 0.5 * u, -0.5 + 2.6 * u);
+            let hue = [MINT, GOLD, PEARL][i as usize % 3];
+            let alpha = 0.85 * (u * PI).sin() * open;
+            let shape = if i % 2 == 0 { Shape::Dot } else { Shape::Star };
+            p.spot(shape, at, 0.05 + 0.05 * h(5), a + p.now, hue, alpha);
+        }
+    }
+    let wind = ease(game.greening(ahead), 0.6, 0.95);
+    if wind > 0. {
+        let near = 1. - ease(game.feet.xz().distance(WIND.xz()), 1.0, 2.6);
+        for i in 0..72u32 {
+            let h = |k: u32| noise(6900 + i * 19 + k);
+            let u = (p.now * (0.16 + 0.10 * h(0)) + h(1)).fract();
+            let a = TAU * h(2) + p.now * (1.5 + 0.5 * h(3)) + u * 5.;
+            let r = 0.72 - 0.30 * u + 0.10 * h(4);
+            let at = WIND + vec3(a.cos() * r, 0.08 + 3.3 * u, a.sin() * r);
+            let hue = [GOLD, ROSE, PEARL][i as usize % 3];
+            let alpha = (0.75 + 0.25 * near) * (u * PI).sin().sqrt() * wind;
+            let shape = if i % 3 == 0 { Shape::Star } else { Shape::Dot };
+            p.spot(shape, at, 0.07 + 0.08 * h(5), a, hue, alpha);
+        }
+        // Not in front of her face
+        p.halo(
+            WIND + Vec3::Y * 0.1,
+            1.1,
+            GOLD,
+            0.24 * (1. - 0.7 * near) * wind,
+        );
+    }
+    if game.rising() {
+        for i in 0..24u32 {
+            let h = |k: u32| noise(7300 + i * 23 + k);
+            let u = (p.now * (0.9 + 0.5 * h(0)) + h(1)).fract();
+            let a = TAU * h(2) + p.now * 3. + u * 4.;
+            let r = 0.45 + 0.35 * h(3);
+            let at = game.feet + vec3(a.cos() * r, -0.9 + 2.3 * u, a.sin() * r);
+            let hue = [GOLD, ROSE, PEARL][i as usize % 3];
+            p.spot(Shape::Star, at, 0.11, a, hue, (u * PI).sin());
+        }
+    }
+    // Fips is at home.
+    if let Some(t) = game.moving() {
+        let u = (t as f32 + ahead - homes::IN as f32) / 120.;
+        let door = homes::HOUSE + vec3(-0.55, 0.55, 0.);
+        sparkle(p, 7700, door, u, 1.25, 22, GOLD);
+        sparkle(p, 7800, door, u * 0.8, 0.9, 14, ROSE);
+    }
+}
+
 fn island(p: &mut Painter, game: &Journey) {
     let center = portal::CENTER;
     fireflies(
@@ -1186,6 +1269,7 @@ fn island(p: &mut Painter, game: &Journey) {
             share,
         );
     }
+    gate_air(p, game);
     // A wave runs up the trunk and opens the crown.
     if let Some(tick) = game.passage.bloom_tick {
         let u = (game.tick - tick) as f32 / 210.;

@@ -210,6 +210,7 @@ fn above_the_resting_place_the_wind_carries_her_back_there() {
         }
         assert!(ticks < 420, "{ticks} from {from}");
         assert!(j.grounded && j.climb.on == Some(REST));
+        assert_eq!(j.climb.falls, 1, "The wind forgets nothing");
     }
 }
 

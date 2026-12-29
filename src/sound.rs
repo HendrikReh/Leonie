@@ -7,9 +7,10 @@ use crate::{
     controls::{OPTION_MUSIC, Page},
     enchantment::{self, Wonder},
     games::Noise,
-    garden,
+    garden, gate,
     glide::{floating, noise},
     home::{self, Door},
+    homes,
     lumies::{Lumie, TRIO},
     luna,
     movement::{Goal, Interaction, MAX_BOUNCE},
@@ -247,6 +248,9 @@ struct Seen {
     pickup: Option<u64>,
     landed: Option<u64>,
     bloom: Option<u64>,
+    /// How brightly the bud glows, and whether the wind carries her up
+    glimmer: f32,
+    rising: bool,
     island: bool,
     swings: [Pendulum; 2],
     fun: Option<Fun>,
@@ -298,6 +302,8 @@ impl Seen {
             pickup: game.passage.pickup,
             landed: game.passage.landed,
             bloom: game.passage.bloom_tick,
+            glimmer: game.glimmer(0.),
+            rising: game.rising(),
             island: game.passage.island,
             swings: game.playground.swings,
             fun: game.playground.fun.map(|f| f.0),
@@ -361,6 +367,12 @@ impl Ear {
             if let Some(t) = game.meeting() {
                 self.meeting(game, t);
             }
+            if let Some(t) = game.moving() {
+                self.house(game, t);
+            }
+            if let Some(t) = game.opening() {
+                self.gate(game, t);
+            }
         }
         self.seen = Some(now);
     }
@@ -421,6 +433,43 @@ impl Ear {
         }
         if begins(luna::Who::Ina) {
             self.play(Cue::new(Clip::InaSniff).gain(0.8));
+        }
+        self.sniff = game.tick + 900;
+    }
+
+    /// Fips finds his house.
+    fn house(&mut self, game: &Journey, t: u64) {
+        let chirp = |tone| Cue::new(Clip::Lumie).tone(tone);
+        match t {
+            homes::OFF => self.play(chirp(4).gain(0.8)),
+            300 => self.play(chirp(7).gain(0.5)),
+            homes::IN => {
+                self.play(Cue::new(Clip::BlockDown).tone(7).gain(0.5));
+                for (i, tone) in [0, 4, 7].into_iter().enumerate() {
+                    self.later(game, 18 + 16 * i as u64, chirp(tone).gain(0.7));
+                }
+            }
+            _ if t == homes::WORDS.0 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
+            _ => {}
+        }
+        self.sniff = game.tick + 900;
+    }
+    /// The bud feels the hug and opens, until its own sound is made.
+    fn gate(&mut self, game: &Journey, t: u64) {
+        match t {
+            20 => self.play(Cue::new(Clip::Charge).tone(-5).gain(0.5)),
+            gate::OPEN => {
+                self.play(Cue::new(Clip::Bloom));
+                self.later(game, 60, Cue::new(Clip::Portal).tone(-3).gain(0.7));
+                for i in 0..8 {
+                    let cue = Cue::new(Clip::Bud).tone(scale(i)).gain(0.45);
+                    self.later(game, 55 + 20 * i as u64, cue);
+                }
+            }
+            420 => self.play(Cue::new(Clip::Rustle).tone(-4).gain(0.5)),
+            480 => self.play(Cue::new(Clip::InaHappy)),
+            _ if t == gate::TITLE.0 => self.play(Cue::new(Clip::Star).gain(0.6)),
+            _ => {}
         }
         self.sniff = game.tick + 900;
     }
@@ -728,6 +777,19 @@ impl Ear {
         }
         if now.landed.is_some() && now.landed != was.landed {
             self.play(Cue::new(Clip::Land));
+        }
+        let nest = game.climb.on == Some(crate::climb::TOP) && !game.passage.gate;
+        if nest && now.glimmer > 0. && was.glimmer <= 0. {
+            // It wakes and goes back to sleep.
+            for (delay, tone) in [(8, 7), (30, 12), (120, 7), (150, 3)] {
+                self.later(game, delay, Cue::new(Clip::Bud).tone(tone).gain(0.5));
+            }
+        }
+        if now.rising && !was.rising {
+            self.play(Cue::new(Clip::AirJump).tone(-5));
+            self.play(Cue::new(Clip::Portal).tone(7).gain(0.4));
+        } else if was.rising && !now.rising {
+            self.play(Cue::new(Clip::StepSoft));
         }
         if now.bloom.is_some() && now.bloom != was.bloom {
             let first = game.passage.first_bloom == now.bloom;
