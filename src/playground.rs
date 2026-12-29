@@ -305,7 +305,7 @@ pub struct Pose {
 
 impl Journey {
     pub fn at_playground(&self) -> bool {
-        self.outside() && !self.passage.island && area(self.feet)
+        self.outside() && !self.away() && area(self.feet)
     }
 
     /// What the button does here

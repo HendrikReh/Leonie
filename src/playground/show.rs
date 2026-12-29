@@ -220,7 +220,7 @@ fn present(
     fixed: Res<Time<Fixed>>,
     mut toys: Query<(&Toy, &mut Transform, &mut Visibility)>,
 ) {
-    if !game.outside() || game.passage.island {
+    if !game.outside() || game.away() {
         return;
     }
     let part = fixed.overstep_fraction();

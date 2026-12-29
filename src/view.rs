@@ -178,6 +178,10 @@ fn present(
                     game.house_camera(t as f32)
                 } else if let Some(t) = game.opening() {
                     game.gate_camera(t as f32)
+                } else if let Some(t) = game.listening() {
+                    game.hill_camera(t as f32)
+                } else if let Some(view) = game.passing_view() {
+                    view
                 } else if game.passage.island && !hug {
                     let center = crate::portal::CENTER;
                     let focus = center
@@ -193,6 +197,8 @@ fn present(
                         focus.lerp(near.0, close),
                         crate::portal::ISLAND_VIEW.lerp(near.1, close),
                     )
+                } else if game.passage.glade && !hug {
+                    game.glade_view(pos)
                 } else if let Some(t) = game.scene() {
                     crate::heart::camera(t as f32 * 0.01)
                 } else if let Some(view) = game.round_view(pos) {

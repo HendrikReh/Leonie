@@ -450,6 +450,7 @@ mod tests {
             "zimmer/Kinderzimmer.glb",
             "garten/Apfelgarten.glb",
             "insel/Herzinsel.glb",
+            "lichtung/Lichtung.glb",
             "requisiten/Requisiten.glb",
             "wohnung/Wohnung.glb",
         ] {

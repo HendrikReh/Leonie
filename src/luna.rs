@@ -386,9 +386,13 @@ impl Journey {
     pub fn meeting(&self) -> Option<u64> {
         self.luna.start.map(|start| self.tick - start)
     }
-    /// One of the scenes at the Heart Tree
+    /// One of the scenes at the Heart Tree and behind it
     pub fn acting(&self) -> bool {
-        self.meeting().is_some() || self.moving().is_some() || self.opening().is_some()
+        self.meeting().is_some()
+            || self.moving().is_some()
+            || self.opening().is_some()
+            || self.passing().is_some()
+            || self.listening().is_some()
     }
     /// A story plays, the controls rest.
     pub fn on_stage(&self) -> bool {
@@ -487,6 +491,7 @@ impl Journey {
         if let Some(place) = self
             .ina_shows_the_house()
             .or_else(|| self.ina_at_the_gate())
+            .or_else(|| self.ina_at_the_hill())
         {
             return Some(place);
         }
@@ -524,6 +529,12 @@ impl Journey {
         if who == Who::Ina && (house || self.sleepy().is_some()) {
             return true;
         }
+        if let Some(t) = self.listening() {
+            let words = crate::glade::WORDS;
+            return words
+                .iter()
+                .any(|w| w.2 == who && (w.0..w.0 + 170).contains(&t));
+        }
         self.meeting()
             .is_some_and(|t| WORDS.iter().any(|w| w.2 == who && (w.0..w.1).contains(&t)))
     }
@@ -531,6 +542,8 @@ impl Journey {
     pub fn spoken(&self) -> Option<String> {
         let (who, words) = if self.meeting().is_some() {
             self.meeting_words()?
+        } else if self.listening().is_some() {
+            self.hill_words()?
         } else if let Some(t) = self.moving() {
             let (from, to, words) = crate::homes::WORDS;
             (from..to).contains(&t).then_some((Who::Ina, words))?

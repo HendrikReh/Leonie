@@ -763,6 +763,7 @@ fn display(
         // Only written until Luna gets her voice.
         Page::Playing if let Some(words) = &spoken => words,
         Page::Playing if let Some(words) = game.gate_title() => words,
+        Page::Playing if let Some(words) = game.glade_title() => words,
         Page::Playing if game.acting() && game.goal != Goal::Hug => "",
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
         Page::Playing if let Some(title) = round_title(&game) => title,
@@ -828,7 +829,7 @@ fn display(
             } else {
                 format!("[ {key} ]   {}", line.text())
             }
-        } else if (game.enchanted() || game.passage.island)
+        } else if (game.enchanted() || game.away())
             && (game.lumies.celebration(game.tick).is_some()
                 || (game.friends.held.is_none() && game.interaction() == Some(Interaction::Hug))
                 || (game.garden_reaction().is_some() && game.interaction().is_none()))
@@ -904,6 +905,7 @@ fn display(
         match menu.page {
             Page::Title => "Das Geheimnis der Zaubersteine",
             Page::Pause if game.at_tree() => "Am Herzbaum",
+            Page::Pause if game.passage.glade => "Im Flüsterwald",
             Page::Pause if game.in_tunnel() => "Im Sternentunnel",
             Page::Pause if game.in_home() => crate::home::room(game.feet.xz()),
             Page::Pause if game.outside() => "Im Garten",
@@ -1041,9 +1043,7 @@ fn display(
             &[(Circle, "Stampfen"), (Cross, "Schweben")],
             "C   Stampfen     Leertaste halten   Schweben",
         )
-    } else if (game.enchanted() || game.passage.island)
-        && game.interaction() == Some(Interaction::Hug)
-    {
+    } else if (game.enchanted() || game.away()) && game.interaction() == Some(Interaction::Hug) {
         (
             &[
                 (Triangle, "Kuscheln"),
@@ -1101,7 +1101,7 @@ fn display(
         cursor: menu.cursor,
         pad,
         lumies: game.lumies.saved.count_ones(),
-        count: if game.in_tunnel() || game.at_tree() {
+        count: if game.in_tunnel() || game.at_tree() || game.passage.glade {
             game.passage.dust.count_ones() as usize
         } else if game.enchanted() {
             game.magic.hearts.count_ones() as usize
@@ -1190,7 +1190,7 @@ fn display(
                 },
                 BackgroundColor(INK),
                 children![face.label(
-                    if game.in_tunnel() || game.at_tree() {
+                    if game.in_tunnel() || game.at_tree() || game.passage.glade {
                         format!(
                             "Sternenstaub   {} / {}",
                             layout.count,
@@ -1308,6 +1308,8 @@ fn display(
                     {
                         if game.at_tree() {
                             "AM HERZBAUM"
+                        } else if game.passage.glade {
+                            "IM FLÜSTERWALD"
                         } else if game.in_tunnel() {
                             "IM STERNENTUNNEL"
                         } else {

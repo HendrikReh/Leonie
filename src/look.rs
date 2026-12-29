@@ -77,12 +77,26 @@ impl Journey {
         (self.look.yaw, self.look.tilt) = (yaw, tilt);
     }
 
+    /// In another place she looks straight ahead again.
+    pub(crate) fn face_ahead(&mut self) {
+        let (base, close) = if self.passage.island {
+            self.island_view()
+        } else {
+            (0., 0.)
+        };
+        self.look = Look {
+            base,
+            close,
+            ..default()
+        };
+    }
+
     pub fn steer(&mut self, axis: Vec2, stick: Vec2, center: bool, dt: f32) -> Vec2 {
         if self.passage.island {
             let (base, close) = self.island_view();
             self.look.round_the_tree(base, close, dt);
         } else {
-            (self.look.base, self.look.close) = (0., 0.);
+            (self.look.base, self.look.close) = (self.hug_turn(), 0.);
         }
         if self.guided_view() {
             self.look = Look {
@@ -150,6 +164,15 @@ impl Journey {
             if !self.inside() {
                 avoid(TENT + Vec3::Y * 1.48, vec3(1.55, 1.48, 1.55));
             }
+        } else if self.passage.glade {
+            use crate::glade::{CENTER, HILL};
+            avoid(HILL + Vec3::Y * 0.8, vec3(2.4, 0.8, 1.6));
+            // Between the clearing and the trunks of the wood
+            let (at, way) = ((focus - CENTER).xz(), back.xz());
+            let ahead = at.dot(way) / way.length_squared().max(1e-4);
+            let room = (8.4_f32.powi(2) - at.length_squared()) / way.length_squared().max(1e-4);
+            let edge = (ahead * ahead + room).max(0.).sqrt() - ahead;
+            radius = radius.min(radius.lerp(edge.max(0.65), blend));
         } else {
             let tree = if self.passage.island {
                 crate::portal::TREE
@@ -177,7 +200,7 @@ impl Journey {
             }
         }
         let mut arm = back * radius;
-        if self.outside() && !self.passage.island && !self.in_tunnel() {
+        if self.outside() && !self.away() && !self.in_tunnel() {
             // A camera just behind the front would show an empty corner of the
             // house. It stays before the eaves until it has to go far inside.
             let deep = (focus + arm).z - EAVES;

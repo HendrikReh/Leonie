@@ -62,6 +62,8 @@ pub enum Place {
     Garden,
     Tunnel,
     Island,
+    /// The clearing in the Whispering Woods
+    Glade,
 }
 impl Place {
     pub fn of(game: &Journey) -> Self {
@@ -71,6 +73,8 @@ impl Place {
             Self::Room
         } else if game.in_tunnel() {
             Self::Tunnel
+        } else if game.passage.glade {
+            Self::Glade
         } else if game.at_tree() {
             Self::Island
         } else {
@@ -160,6 +164,15 @@ fn mood(place: Place) -> Mood {
             ambient: ([0.70, 0.62, 1.0], 760.),
             haze: Some(([0.58, 0.34, 0.74], 18., 85.)),
             bloom: 0.16,
+            shadow: (2, 30.),
+        },
+        // Sun through the leaves, and the green light of the wood behind
+        Place::Glade => Mood {
+            sun: (vec3(-3.4, 7.4, 3.6), [1.0, 0.90, 0.66], 5200.),
+            rim: (vec3(3.2, 4.2, -6.), [0.66, 1.0, 0.82], 3600.),
+            ambient: ([0.72, 0.95, 0.90], 700.),
+            haze: Some(([0.20, 0.44, 0.36], 11., 34.)),
+            bloom: 0.15,
             shadow: (2, 30.),
         },
     }
@@ -286,12 +299,13 @@ fn follow(
         Place::Tunnel => (1., SUN),
         Place::Island if menu.at_title() => (2., crate::title::MOON),
         Place::Island => (2., MOON),
+        Place::Glade => (3., SUN),
     };
     visible.set_if_neq(Visibility::Inherited);
     place.translation = camera.translation;
     // Around the Heart Tree the camera looks in every direction. There the sky
     // begins right behind the last clouds and covers the bedroom and the garden.
-    place.scale = Vec3::splat(if scene == 2. { 68. / RADIUS } else { 1. });
+    place.scale = Vec3::splat(if scene >= 2. { 68. / RADIUS } else { 1. });
     let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
     let flight = game.travel_time().map_or(0., |t| {
         use crate::portal::{DESCEND, FLY};
@@ -329,5 +343,8 @@ mod tests {
         assert_eq!(Place::of(&j), Place::Tunnel);
         j.tick = j.passage.start.unwrap() + crate::portal::DESCEND;
         assert_eq!(Place::of(&j), Place::Island);
+        j = Journey::checkpoint(true);
+        j.stage_glade(crate::glade::CENTER);
+        assert_eq!(Place::of(&j), Place::Glade);
     }
 }

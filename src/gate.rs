@@ -26,8 +26,8 @@ pub const OPEN: u64 = 150;
 pub const TITLE: (u64, u64, &str) = (580, 960, "Das Tor zum Flüsterwald!");
 /// Ina's sentence after the glow has faded: start and end after a wave
 pub const SLEEPY: (u64, u64, &str) = (190, 900, "Sie schläft wieder ein. Komm, wir umarmen uns!");
-/// Until the next step of the story there is no way through.
-const SOON: &str = "Der Wald flüstert schon. Bald geht es hinein!";
+/// Close to the open blossom, see glade.rs for the way through
+const ENTER: &str = "Hinein in den Flüsterwald!";
 
 const fn by(x: f32, y: f32, z: f32) -> Vec3 {
     vec3(TREE.x + x, y, TREE.z + z)
@@ -65,13 +65,47 @@ pub struct Bud {
     wind: Option<(u64, Vec3)>,
 }
 
-/// The open blossom stands in the way.
+/// The open blossom stands in the way until she steps into it.
 pub fn around(p: Vec3) -> Vec3 {
     let front = GATE.z + 0.44;
     let blocked = (6.2..9.).contains(&p.y)
         && (p.x - GATE.x).abs() < 1.15
         && (GATE.z - 0.9..front).contains(&p.z);
     if blocked { p.with_z(front) } else { p }
+}
+
+/// Petal `i` of a ring, `t` ticks after the blossom has begun to open
+pub fn pose(ring: usize, i: usize, t: f32, glimmer: f32, now: f32) -> Transform {
+    // Radius closed and open, height, lean when open, start and length
+    let (near, far, lift, lean, start, long) = [
+        (0.03, 0.84, 0.00, 0.20, 40., 190.),
+        (0.02, 0.80, 0.07, 0.62, 95., 190.),
+        (0.07, 0.86, -0.08, -0.22, 0., 170.),
+    ][ring];
+    let part = (i * 5 % PETALS[ring]) as f32;
+    let t = t - start - 7. * part;
+    let after = (t - long).max(0.);
+    // It swings a little when it is open.
+    let spring = if t > long * 0.6 && after < 400. {
+        0.10 * (after * 0.045).sin() * (-after * 0.012).exp()
+    } else {
+        0.
+    };
+    let u = ease(t, 0., long);
+    let breath = 0.022 * (now * 0.9 + part).sin() * u;
+    let loose = 0.17 * glimmer * (1. - u);
+    let shut = [1.47, 1.50, 1.44][ring] - loose;
+    let tilt = shut + (lean - shut) * u + spring + breath;
+    let turn =
+        Quat::from_rotation_z(TAU * (i as f32 + 0.5 * (ring % 2) as f32) / PETALS[ring] as f32);
+    let radius = near + (far - near) * ease(u, 0., 0.9);
+    // Folded petals are narrow, and the green ones cover them to the tip.
+    let wide = [0.50, 0.42, 0.92][ring];
+    let tall = [0.88, 0.80, 1.36][ring];
+    let wide = wide + (1. - wide) * u;
+    Transform::from_translation(turn * vec3(0., radius, lift * u))
+        .with_rotation(turn * Quat::from_rotation_x(tilt))
+        .with_scale(vec3(wide, tall + (1. - tall) * u, 1.))
 }
 
 impl Journey {
@@ -199,39 +233,10 @@ impl Journey {
     }
     /// Petal `i` of a ring inside that frame. Closed, all of them lean together.
     pub fn petal(&self, ring: usize, i: usize, ahead: f32) -> Transform {
-        // Radius closed and open, height, lean when open, start and length
-        let (near, far, lift, lean, start, long) = [
-            (0.03, 0.84, 0.00, 0.20, 40., 190.),
-            (0.02, 0.80, 0.07, 0.62, 95., 190.),
-            (0.07, 0.86, -0.08, -0.22, 0., 170.),
-        ][ring];
-        let part = (i * 5 % PETALS[ring]) as f32;
-        let (u, spring) = self.blooming(ahead).map_or((0., 0.), |t| {
-            let t = t - start - 7. * part;
-            let after = (t - long).max(0.);
-            // It swings a little when it is open.
-            let swing = if t > long * 0.6 && after < 400. {
-                0.10 * (after * 0.045).sin() * (-after * 0.012).exp()
-            } else {
-                0.
-            };
-            (ease(t, 0., long), swing)
-        });
         let now = (self.tick as f32 + ahead) * 0.01;
-        let breath = 0.022 * (now * 0.9 + part).sin() * u;
-        let loose = 0.17 * self.glimmer(ahead) * (1. - u);
-        let shut = [1.47, 1.50, 1.44][ring] - loose;
-        let tilt = shut + (lean - shut) * u + spring + breath;
-        let turn =
-            Quat::from_rotation_z(TAU * (i as f32 + 0.5 * (ring % 2) as f32) / PETALS[ring] as f32);
-        let radius = near + (far - near) * ease(u, 0., 0.9);
-        // Folded petals are narrow, and the green ones cover them to the tip.
-        let wide = [0.50, 0.42, 0.92][ring];
-        let tall = [0.88, 0.80, 1.36][ring];
-        let wide = wide + (1. - wide) * u;
-        Transform::from_translation(turn * vec3(0., radius, lift * u))
-            .with_rotation(turn * Quat::from_rotation_x(tilt))
-            .with_scale(vec3(wide, tall + (1. - tall) * u, 1.))
+        // Before the hug they stay as they were at the start.
+        let t = self.blooming(ahead).unwrap_or(f32::MIN);
+        pose(ring, i, t, self.glimmer(ahead), now)
     }
 
     /// Ina's words after the wave, as long as they stay in the nest
@@ -246,8 +251,12 @@ impl Journey {
         if let Some(t) = self.opening() {
             return (TITLE.0..TITLE.1).contains(&t).then_some(TITLE.2);
         }
-        let close = self.passage.gate && self.climb.on == Some(TOP) && self.goal != Goal::Hug;
-        (close && self.feet.xz().distance(GATE.xz()) < 0.95).then_some(SOON)
+        let close = self.passage.gate
+            && self.passage.island
+            && self.climb.on == Some(TOP)
+            && self.goal != Goal::Hug
+            && !self.acting();
+        (close && self.feet.xz().distance(GATE.xz()) < 0.95).then_some(ENTER)
     }
     /// Leonie stands in the warm wind on the grass.
     pub fn in_the_wind(&self) -> bool {

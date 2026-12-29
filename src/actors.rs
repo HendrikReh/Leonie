@@ -407,6 +407,17 @@ fn adjust(
             }
         }
     }
+    let hush = g.hushes(0.);
+    if hush > 0. {
+        for (name, by, mut bone) in &mut joints {
+            let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
+            if rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie)
+                && let Some(pose) = finger(joint, side)
+            {
+                bone.rotation = bone.rotation.slerp(pose, hush);
+            }
+        }
+    }
     if flight.on > 0. {
         for (name, by, mut bone) in &mut joints {
             let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
@@ -471,6 +482,16 @@ fn crouch(actor: Actor, joint: &str, side: &str) -> Option<Quat> {
         _ => return None,
     };
     Some(Quat::from_rotation_z(z) * Quat::from_rotation_x(x))
+}
+
+/// One hand in front of the lips: quiet, he sleeps!
+fn finger(joint: &str, side: &str) -> Option<Quat> {
+    match (joint, side) {
+        ("Head", _) => Some(Quat::from_rotation_y(0.10) * Quat::from_rotation_x(0.10)),
+        ("Spine", _) => Some(Quat::from_rotation_x(0.12)),
+        ("Arm" | "Fore" | "Hand", "R") => peek_not(Actor::Leonie, joint, side),
+        _ => None,
+    }
 }
 
 /// Computed from the measured hands and eyes of both models, for the left side

@@ -199,6 +199,7 @@ fn drift(
         Place::Garden => garden(&mut p, &game),
         Place::Tunnel => tunnel(&mut p, &game),
         Place::Island => island(&mut p, &game),
+        Place::Glade => glade(&mut p, &game),
     }
     if matches!(place, Place::Room | Place::Home) {
         building(&mut p, &game);
@@ -1142,6 +1143,152 @@ fn burst(p: &mut Painter, game: &Journey) {
 }
 
 /// The bud, the breath of the wood behind the gate and the warm wind
+/// Sunbeams, fireflies and pollen on the clearing in the Whispering Woods
+fn glade(p: &mut Painter, game: &Journey) {
+    use crate::glade::{self, CENTER, DOOR, DOOR_YAW, FLOWERS, HILL, MOUTH};
+    let ahead = p.now * 100. - game.tick as f32;
+    // Light falls slantwise through the gaps in the leaves.
+    for (i, (x, z, wide)) in [
+        (-3.4, -2.6, 0.75),
+        (-0.6, -4.4, 0.95),
+        (2.9, -3.2, 0.70),
+        (4.6, -0.6, 0.55),
+        (-5.0, 0.4, 0.50),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let foot = CENTER + vec3(x, 0.05, z);
+        let fall = vec3(1.9, -7.4, -1.2);
+        let side = fall.cross(p.eye - foot).normalize_or_zero() * wide;
+        let calm = 0.75 + 0.25 * (p.now * 0.21 + i as f32 * 1.9).sin();
+        p.sheet.quad(
+            Shape::Beam,
+            foot - fall * 0.5 - p.origin,
+            side,
+            fall * -0.5,
+            (vec3(1.0, 0.94, 0.62) * 0.15 * calm).extend(1.),
+        );
+    }
+    fireflies(
+        p,
+        161,
+        70,
+        CENTER + Vec3::Y * 1.4,
+        vec3(8.5, 1.5, 7.5),
+        [MINT, GOLD, vec3(0.70, 1.0, 0.62)],
+    );
+    // Seeds with small umbrellas are carried along by the breath of the hill.
+    for m in p.field(
+        173,
+        70,
+        CENTER + Vec3::Y * 1.9,
+        vec3(9., 2.4, 8.),
+        vec3(0.10, 0.05, 0.06),
+    ) {
+        let hue = PEARL.lerp(GOLD, 0.6 * m.second);
+        p.spot(
+            Shape::Dot,
+            m.at,
+            0.022 + 0.014 * m.seed,
+            0.,
+            hue,
+            0.65 * m.fade,
+        );
+    }
+    // Pollen puffs out of his nose whenever he breathes out.
+    let blow = game.blows(ahead);
+    let head = game.bear_head(ahead);
+    if blow > 0.01 {
+        for i in 0..22u32 {
+            let h = |k: u32| noise(7700 + i * 13 + k);
+            let u = (p.now * (0.42 + 0.2 * h(0)) + h(1)).fract();
+            let out = vec3((h(2) - 0.5) * 0.9 * u, 0.02 + 0.30 * u * u, 1.20 + 1.0 * u);
+            let at = head.transform_point(out);
+            let hue = PEARL.lerp(vec3(1.0, 0.94, 0.55), h(3));
+            let alpha = 0.75 * blow * (u * PI).sin();
+            p.spot(Shape::Dot, at, 0.020 + 0.022 * u, 0., hue, alpha);
+        }
+    }
+    // The way back shines a little, more when they come close.
+    let near = 1. - ease(game.feet.xz().distance(DOOR.xz()), 1.6, 4.);
+    let out = Quat::from_rotation_y(DOOR_YAW);
+    for i in 0..18u32 {
+        let h = |k: u32| noise(7900 + i * 17 + k);
+        let u = (p.now * (0.09 + 0.06 * h(0)) + h(1)).fract();
+        let a = TAU * h(2);
+        let r = 0.55 * h(3).sqrt() + 0.35 * u;
+        let at = DOOR + out * vec3(a.cos() * r, MOUTH + a.sin() * r + 0.3 * u, 1.9 * u - 0.2);
+        let hue = [ROSE, GOLD, PEARL][i as usize % 3];
+        let alpha = (0.45 + 0.45 * near) * (u * PI).sin();
+        p.spot(Shape::Star, at, 0.05 + 0.05 * h(4), a + p.now, hue, alpha);
+    }
+    // Awake flowers sprinkle their light.
+    for i in 0..FLOWERS {
+        let glow = game.flower_glow(i, ahead);
+        if glow < 0.05 {
+            continue;
+        }
+        let blossom = game.flower_head(i, ahead);
+        let hue = [ROSE, LILAC, GOLD][glade::flower(i).kind];
+        for k in 0..14u32 {
+            let h = |m: u32| noise(8100 + i as u32 * 211 + k * 11 + m);
+            let u = (p.now * (0.22 + 0.16 * h(0)) + h(1)).fract();
+            let a = TAU * h(2);
+            let r = 0.15 + 0.75 * h(3);
+            let at = blossom.transform_point(vec3(a.cos() * r, a.sin() * r, 0.25 + 0.8 * u))
+                - Vec3::Y * 0.9 * u * u;
+            let color = if k % 3 == 0 { PEARL } else { hue };
+            let alpha = glow * (u * PI).sin();
+            p.spot(
+                Shape::Star,
+                at,
+                0.045 + 0.05 * h(4),
+                a + p.now,
+                color,
+                alpha,
+            );
+        }
+    }
+    // All of them together let it rain petals and light.
+    if let Some(t) = game.chorus(ahead) {
+        let share = ease(t, 60., 260.);
+        petals(
+            p,
+            181,
+            90,
+            CENTER + Vec3::Y * 2.2,
+            vec3(6.6, 2.4, 6.),
+            share,
+        );
+        let song = share - ease(t, 700., 1100.);
+        for i in 0..80u32 {
+            let h = |k: u32| noise(8800 + i * 13 + k);
+            let u = (p.now * (0.10 + 0.08 * h(0)) + h(1)).fract();
+            let a = TAU * h(2) + p.now * 0.12;
+            let r = 1.2 + 4.8 * h(3);
+            let at = CENTER + vec3(a.cos() * r, 0.3 + 3.6 * u, a.sin() * r);
+            let hue = [GOLD, ROSE, MINT, LILAC][i as usize % 4];
+            p.spot(Shape::Star, at, 0.09, a, hue, song * (u * PI).sin());
+        }
+    }
+    // And moss glitters where the wave has reached the sleeping bear.
+    let stir = game.stirring(ahead);
+    if stir > 0.01 {
+        for i in 0..30u32 {
+            let h = |k: u32| noise(9300 + i * 11 + k);
+            let u = (p.now * (0.25 + 0.2 * h(0)) + h(1)).fract();
+            let (x, z) = ((h(2) - 0.5) * 4.2, (h(3) - 0.5) * 2.8);
+            if let Some((at, up)) = glade::moss(x, z) {
+                let at = HILL + at + up * (0.12 + 0.7 * u);
+                let hue = [MINT, GOLD, PEARL][i as usize % 3];
+                let alpha = stir * (u * PI).sin();
+                p.spot(Shape::Star, at, 0.075, h(4) * TAU, hue, alpha);
+            }
+        }
+    }
+}
+
 fn gate_air(p: &mut Painter, game: &Journey) {
     use crate::{
         gate::{GATE, WIND},

@@ -40,6 +40,7 @@ pub struct IslandSave {
     pub luna: bool,
     pub home: bool,
     pub gate: bool,
+    pub bear: bool,
 }
 
 #[derive(Default)]
@@ -56,6 +57,10 @@ pub struct Passage {
     pub home: bool,
     /// The gate to the Whispering Woods is open, see gate.rs
     pub gate: bool,
+    /// They are on the clearing behind it, and no longer on the island.
+    pub glade: bool,
+    /// They know that the hill there is a sleeping bear, see glade.rs
+    pub bear: bool,
     pub landed: Option<u64>,
     pub pickup: Option<u64>,
     pub returned: bool,
@@ -77,9 +82,11 @@ pub fn island_floor(mut p: Vec3) -> Vec3 {
     let d = (p - CENTER).xz().clamp_length_max(edge);
     p.x = CENTER.x + d.x;
     p.z = d.y;
+    // The trunk ends in the crown. In the nest above it nothing stands in the way.
+    let thick = 1.04 * ((6.6 - p.y) / 1.2).clamp(0., 1.);
     let trunk = (p - TREE).xz();
-    if trunk.length() < 1.04 {
-        let v = trunk.try_normalize().unwrap_or(Vec2::Y) * 1.04;
+    if trunk.length() < thick {
+        let v = trunk.try_normalize().unwrap_or(Vec2::Y) * thick;
         p.x = TREE.x + v.x;
         p.z = TREE.z + v.y;
     }

@@ -77,7 +77,7 @@ pub(crate) fn animate(
             Cast::Loop => game.loop_of_wool(ahead),
             Cast::Wool => game.wool(ahead),
             Cast::Thread(i) => game.thread(i, THREAD, ahead),
-            Cast::Left => (game.outside() && !game.at_tree()).then(|| {
+            Cast::Left => (game.outside() && !game.at_tree() && !game.passage.glade).then(|| {
                 Transform::from_translation(
                     garden::LUNA + vec3(0.52, crate::luna::BALL + 0.02, 0.42),
                 )

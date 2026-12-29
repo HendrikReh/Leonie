@@ -245,6 +245,7 @@ impl Profiles {
                 j.passage.luna = saved.luna;
                 j.passage.home = saved.home;
                 j.passage.gate = saved.gate;
+                j.passage.bear = saved.bear;
                 if saved.here && j.lumies.portal_ready() {
                     j.passage.island = true;
                     j.feet = crate::portal::LAND;
@@ -260,14 +261,17 @@ impl Profiles {
         let slot = self.active;
         let mut saved = self.islands[slot];
         // A replay of the bedroom never replaces a more advanced checkpoint.
-        if passage.island || passage.returned {
-            saved.here = passage.island;
+        // Whoever stops on the clearing goes on at the Heart Tree.
+        let away = passage.island || passage.glade;
+        if away || passage.returned {
+            saved.here = away;
         }
         saved.dust |= passage.dust;
         saved.bloomed |= passage.bloomed;
         saved.luna |= passage.luna;
         saved.home |= passage.home;
         saved.gate |= passage.gate;
+        saved.bear |= passage.bear;
         let combined = self.hearts[slot] | hearts;
         let rescued = self.lumies[slot] | lumies;
         if self.progress[slot] != Progress::Awake
@@ -420,6 +424,12 @@ mod tests {
         assert!(r.passage.home && !r.passage.gate);
         j.passage.gate = true;
         p.remember_garden(0, 1, &j.passage);
+        assert!(!Profiles::read(path.clone()).resume().passage.bear);
+        // Whoever stops on the clearing goes on at the Heart Tree.
+        j.passage.island = false;
+        j.passage.glade = true;
+        j.passage.bear = true;
+        p.remember_garden(0, 1, &j.passage);
         p.remember_garden(0, 0, &default());
         let mut p = Profiles::read(path.clone());
         let mut j = p.resume();
@@ -427,7 +437,8 @@ mod tests {
         assert!(j.lumies.portal_ready() && j.passage.island && j.passage.bloomed);
         // Luna sits at the tree and has left the garden.
         assert!(j.passage.luna && j.professor(0.).is_some());
-        assert!(j.passage.home && j.passage.gate);
+        assert!(j.passage.home && j.passage.gate && j.passage.bear);
+        assert!(!j.passage.glade);
         assert!(j.moving().is_none() && j.opening().is_none());
         assert_eq!(j.wood(0.), 1.);
         assert_eq!(j.passage.dust, 6);

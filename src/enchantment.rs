@@ -136,7 +136,11 @@ pub(super) fn clear(a: Vec2, b: Vec2) -> bool {
 
 impl Journey {
     pub fn enchanted(&self) -> bool {
-        self.awake() && self.outside() && !self.at_tree() && !self.in_tunnel()
+        self.awake()
+            && self.outside()
+            && !self.at_tree()
+            && !self.in_tunnel()
+            && !self.passage.glade
     }
     pub fn nearby(&self, p: Vec3, r: f32) -> bool {
         self.feet.xz().distance(p.xz()) <= r
@@ -187,6 +191,7 @@ impl Journey {
     pub fn wave(&mut self, big: bool) {
         self.cast();
         self.tree_wave(big);
+        self.wake_flowers(big);
         self.magic.big = big;
         if self.aim_fips(big) {
             self.lumies.rescue(Lumie::Fips, self.tick);

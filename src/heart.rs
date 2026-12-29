@@ -147,6 +147,11 @@ impl Journey {
         if self.in_round() {
             return; // The game leads her.
         }
+        if let Some(p) = self.ina_passes() {
+            self.heart.step += (p - self.heart.companion).length().min(0.1) * 4.6;
+            self.heart.companion = p;
+            return;
+        }
         if let Some((goal, _)) = self.ina_meets() {
             let way = (goal - self.heart.companion) * 0.055;
             let step = way.clamp_length_max(0.062);
@@ -188,6 +193,8 @@ impl Journey {
                 } else if self.passage.island {
                     // On the blossoms the way on stays free.
                     self.climb.on.is_some() || self.feet.x > crate::portal::CENTER.x + 4.4
+                } else if self.passage.glade {
+                    self.feet.x > crate::glade::CENTER.x + 4.4
                 } else if self.in_home() {
                     !self.home.contains(self.feet.xz() + Vec2::X * 0.88)
                 } else if self.outside() {
@@ -206,6 +213,8 @@ impl Journey {
                 target.z = target.z.clamp(-3.88, -2.14);
             } else if self.passage.island {
                 target = crate::portal::island_floor(target);
+            } else if self.passage.glade {
+                target = crate::glade::around(target);
             } else if self.outside() {
                 let east = if self.at_playground() { 21.9 } else { 9. };
                 target.x = target.x.clamp(garden::X - 9., garden::X + east);

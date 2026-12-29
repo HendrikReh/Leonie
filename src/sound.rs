@@ -7,7 +7,7 @@ use crate::{
     controls::{OPTION_MUSIC, Page},
     enchantment::{self, Wonder},
     games::Noise,
-    garden, gate,
+    garden, gate, glade,
     glide::{floating, noise},
     home::{self, Door},
     homes,
@@ -160,7 +160,7 @@ fn ground(game: &Journey) -> Clip {
     let within = |p: Vec2, c: Vec2, half: Vec2| (p - c).abs().cmple(half).all();
     match Place::of(game) {
         Place::Island if game.climb.on.is_some() => Clip::StepSoft,
-        Place::Tunnel | Place::Island => Clip::StepGrass,
+        Place::Tunnel | Place::Island | Place::Glade => Clip::StepGrass,
         Place::Garden => {
             let q = p - vec2(garden::X, garden::Z);
             let slab = |x: f32, z: f32, r: f32| q.distance(vec2(x, z)) < r;
@@ -252,6 +252,7 @@ struct Seen {
     glimmer: f32,
     rising: bool,
     island: bool,
+    glade: bool,
     swings: [Pendulum; 2],
     fun: Option<Fun>,
     cakes: Option<u64>,
@@ -305,6 +306,7 @@ impl Seen {
             glimmer: game.glimmer(0.),
             rising: game.rising(),
             island: game.passage.island,
+            glade: game.passage.glade,
             swings: game.playground.swings,
             fun: game.playground.fun.map(|f| f.0),
             cakes: game.playground.sand.cakes.last().map(|c| c.born),
@@ -373,6 +375,7 @@ impl Ear {
             if let Some(t) = game.opening() {
                 self.gate(game, t);
             }
+            self.wood(game);
         }
         self.seen = Some(now);
     }
@@ -450,6 +453,39 @@ impl Ear {
                 }
             }
             _ if t == homes::WORDS.0 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
+            _ => {}
+        }
+        self.sniff = game.tick + 900;
+    }
+    /// The way through the blossoms, the giant flowers and the sleeping bear. The
+    /// wind, his breath and the voices follow later.
+    fn wood(&mut self, game: &Journey) {
+        if game.passing() == Some(20) {
+            self.play(Cue::new(Clip::Portal).tone(-2).gain(0.7));
+            self.later(game, 74, Cue::new(Clip::Rustle).tone(-3).gain(0.45));
+        }
+        if !game.passage.glade {
+            return;
+        }
+        for i in 0..glade::FLOWERS {
+            if game.rings(i) {
+                self.play(Cue::new(Clip::Bud).tone(scale(i)).gain(0.8));
+            }
+        }
+        // All of them sing the scale once more.
+        if game.chorus(0.) == Some(90.) {
+            for i in 0..glade::FLOWERS {
+                let cue = Cue::new(Clip::Bud).tone(scale(i)).gain(0.6);
+                self.later(game, 26 * i as u64, cue);
+            }
+            self.later(game, 26 * 8 + 10, Cue::new(Clip::InaHappy).gain(0.8));
+        }
+        let Some(t) = game.listening() else {
+            return;
+        };
+        match t {
+            _ if t == glade::WORDS[0].0 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
+            glade::BARE => self.play(Cue::new(Clip::Rustle).tone(-5).gain(0.8)),
             _ => {}
         }
         self.sniff = game.tick + 900;
@@ -691,7 +727,7 @@ impl Ear {
             && n % 2 == 0
         {
             let step = match Place::of(game) {
-                Place::Garden => Clip::StepGrass,
+                Place::Garden | Place::Glade => Clip::StepGrass,
                 _ => Clip::StepRug,
             };
             let foot = 5 + (n / 2).rem_euclid(2);
@@ -768,7 +804,7 @@ impl Ear {
         if game.lumies.age(Lumie::Fips, tick) == Some(345) && game.enchanted() {
             self.play(Cue::new(Clip::Portal).gain(0.8));
         }
-        if now.travel && !was.travel || was.island && !now.island {
+        if now.travel && !was.travel || was.island && !now.island && !now.glade {
             self.play(Cue::new(Clip::Portal));
         }
         if now.pickup.is_some() && now.pickup != was.pickup {
@@ -861,7 +897,9 @@ fn air(clip: Clip, game: &Journey) -> f32 {
         }
         (Clip::PondAir, Place::Garden) => near(game, garden::POND.xz(), 2.8).powi(2),
         (Clip::IslandAir, Place::Island) => 1.,
-        (Clip::IslandAir, Place::Tunnel) => 0.6,
+        (Clip::IslandAir, Place::Tunnel | Place::Glade) => 0.6,
+        // Birds far away behind the trees
+        (Clip::GardenAir, Place::Glade) => 0.45,
         (Clip::GlideAir, _) if floating(game) => 1.,
         _ => 0.,
     }
@@ -892,7 +930,7 @@ fn tune(menu: &Menu, game: &Journey) -> Option<Tune> {
                 Tune::Garden
             }
         }
-        Place::Tunnel | Place::Island => Tune::Island,
+        Place::Tunnel | Place::Island | Place::Glade => Tune::Island,
     })
 }
 

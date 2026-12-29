@@ -2,6 +2,7 @@ use crate::play::Toy;
 pub mod blossoms;
 pub mod crown;
 pub mod enchanted;
+pub mod glade;
 pub mod home;
 pub mod lumies;
 pub mod luna;
@@ -272,6 +273,7 @@ pub fn build(
     luna::build(&mut k);
     blossoms::build(&mut k);
     crown::build(&mut k);
+    glade::build(&mut k);
     k.parent = None;
     k.commands.spawn((
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb"))),

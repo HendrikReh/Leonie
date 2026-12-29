@@ -32,7 +32,7 @@ pub enum Area {
 impl Area {
     pub fn of(game: &Journey) -> Option<Self> {
         let p = game.feet.xz();
-        if game.passage.island || game.passage.start.is_some() {
+        if game.away() || game.passage.start.is_some() {
             None
         } else if game.outside() {
             Some(Self::Garden)

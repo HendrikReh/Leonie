@@ -85,12 +85,19 @@ impl Journey {
             // Out of the picture's middle they watch as well.
             return self.feet + vec3(1.75, 1.35, 0.15);
         }
+        if self.listening().is_some() {
+            return self.feet + vec3(-1.75, 1.30, -0.30);
+        }
         let side = self.look.on_screen(vec2(-1.28, -0.34));
         self.feet + vec3(side.x, 1.26, side.y)
     }
     fn button_home(&self) -> Vec3 {
         if self.meeting().is_some() {
             return self.feet + vec3(1.15, 1.75, -0.35);
+        }
+        if self.listening().is_some() {
+            // Nobody hovers in front of the sleeping face.
+            return self.feet + vec3(-0.85, 1.95, -0.40);
         }
         let side = self.look.on_screen(vec2(1.22, -0.20));
         self.feet + vec3(side.x, 1.40, side.y)
@@ -154,7 +161,8 @@ impl Journey {
         let wave = 0.19 * (t * 1.31).sin() + 0.06 * (t * 2.9).sin();
         let mut goal = home + vec3(bow.x, wave, bow.y);
         let (feet, tick) = (self.feet, self.tick);
-        let steady = self.travel_time().is_none() && self.meeting().is_none();
+        let steady =
+            self.travel_time().is_none() && self.meeting().is_none() && self.listening().is_none();
         let flock = &mut self.flock;
         let fish = &mut flock.blubbi;
         if fish.at.distance(home) > LOST {
@@ -187,7 +195,7 @@ impl Journey {
             self.flock.button.appear(home);
             self.flock.leaves = 0;
         }
-        if self.travel_time().is_some() || self.meeting().is_some() {
+        if self.travel_time().is_some() || self.meeting().is_some() || self.listening().is_some() {
             let t = tick as f32 * DT;
             let goal = home + vec3(0.21 * (t * 2.3).sin(), 0.24 * (t * 3.7 + 1.).sin(), 0.);
             self.flock.leaves = 0;
@@ -217,8 +225,9 @@ impl Journey {
                 };
                 let spot = feet + vec3(flat.x, 0.98 + 0.82 * h(3), flat.y);
                 let roomy = !self.passage.island || spot.xz().distance(CENTER.xz()) < 6.4;
+                let roomy = roomy && (!self.passage.glade || crate::glade::roomy(spot));
                 (roomy
-                    && (self.at_tree() || clear(feet.xz(), spot.xz()))
+                    && (self.at_tree() || self.passage.glade || clear(feet.xz(), spot.xz()))
                     && spot.distance(self.flock.button.at) > 0.6
                     && spot.distance(self.flock.blubbi.at) > 0.75)
                     .then_some(spot)

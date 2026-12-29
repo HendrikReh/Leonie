@@ -1,13 +1,14 @@
 // The sky around every place, painted by direction: warm clouds and hazy ranges
-// over the garden, a stream of light in the star tunnel, and a night above a sea
-// of clouds with aurora and moon around the island of the Heart Tree.
+// over the garden, a stream of light in the star tunnel, a night above a sea of
+// clouds with aurora and moon around the island of the Heart Tree, and the light
+// between the trunks of the Whispering Woods.
 import bevy_pbr::render::{
     forward_io::VertexOutput,
     mesh_view_bindings::view,
 };
 
 struct Sky {
-    // place (0 garden, 1 tunnel, 2 island), time, flight 0..1, bloom of the tree
+    // place (0 garden, 1 tunnel, 2 island, 3 wood), time, flight 0..1, bloom of the tree
     scene: vec4<f32>,
     // direction of the sun or the moon, w: how much larger the moon is than usual
     lamp: vec4<f32>,
@@ -303,6 +304,48 @@ fn tunnel(dir: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
+// Rows of trunks that fade into the light, and a roof of leaves above them
+fn wood(dir: vec3<f32>) -> vec3<f32> {
+    let t = sky.scene.y;
+    let sun = normalize(sky.lamp.xyz);
+    let y = dir.y;
+    let a = atan2(dir.x, -dir.z);
+    let near = max(dot(dir, sun), 0.0);
+    var c = mix(vec3(0.34, 0.62, 0.50), vec3(0.62, 0.88, 0.62), smoothstep(-0.10, 0.22, y));
+    c += vec3(0.50, 0.42, 0.16) * pow(near, 3.0);
+    for (var i = 0; i < 4; i++) {
+        let f = f32(i);
+        let count = 34.0 - 6.0 * f;
+        let x = a / 6.2831853 * count + 0.10 * sin(y * 5.0 + f * 3.0);
+        let cell = floor(x);
+        let k = cell - count * floor(cell / count);
+        let h = hash2(vec2(k, 3.0 + f));
+        let wide = (0.10 + 0.13 * h) * (1.0 + 0.7 * smoothstep(0.02, -0.12, y));
+        let d = abs(fract(x) - 0.32 - 0.36 * hash2(vec2(k, 8.0 + f)));
+        let trunk = smoothstep(wide, wide * 0.72, d) * step(0.24, h);
+        let shade = mix(vec3(0.30, 0.57, 0.46), vec3(0.120, 0.280, 0.235), f / 3.0);
+        c = mix(c, shade + vec3(0.05, 0.06, 0.02) * pow(near, 3.0), trunk);
+        // Bushes at the foot of every row
+        let bush = -0.030 - 0.034 * f + 0.050 * (cloud2(vec2(sin(a) * 6.0 + f * 9.0, cos(a) * 6.0), 4) - 0.35);
+        c = mix(c, shade * 1.12, smoothstep(0.006, -0.010, y - bush));
+    }
+    // Leaves with bright gaps, denser further up
+    let p = dir.xz / (max(y, 0.0) + 0.30);
+    let sway = 0.03 * vec2(sin(t * 0.5), cos(t * 0.4));
+    let leaf = cloud2(p * 6.5 + sway, 5);
+    let roof = smoothstep(0.10, 0.42, y + 0.34 * (leaf - 0.45));
+    var green = mix(vec3(0.060, 0.200, 0.140), vec3(0.260, 0.520, 0.220), smoothstep(0.36, 0.66, leaf));
+    let gap = smoothstep(0.60, 0.74, cloud2(p * 3.3 + 4.0 + sway, 4));
+    green = mix(green, vec3(1.05, 1.12, 0.78), gap * 0.75);
+    c = mix(c, green + vec3(0.45, 0.36, 0.12) * pow(near, 5.0), roof);
+    // Slanting light between the trees
+    let beam = pow(noise2(vec2(a * 7.0 + y * 2.6 + t * 0.02, 5.0)), 3.0);
+    let back = smoothstep(0.02, 0.5, 3.14159 - abs(a));
+    c += vec3(0.42, 0.40, 0.18) * beam * back * smoothstep(-0.05, 0.12, y) * smoothstep(0.55, 0.2, y);
+    // Down at the ground everything ends in the haze of sky.rs.
+    return mix(vec3(0.20, 0.44, 0.36), c, smoothstep(-0.13, 0.10, y));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(in.world_position.xyz - view.world_position);
@@ -311,8 +354,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         c = garden(dir);
     } else if sky.scene.x < 1.5 {
         c = tunnel(dir);
-    } else {
+    } else if sky.scene.x < 2.5 {
         c = island(dir);
+    } else {
+        c = wood(dir);
     }
     // Break up the bands in the soft gradients.
     c += (hash2(in.position.xy) - 0.5) / 200.0;

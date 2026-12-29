@@ -190,6 +190,7 @@ pub struct Journey {
     pub luna: crate::luna::Meeting,
     pub homes: crate::homes::Homes,
     pub bud: crate::gate::Bud,
+    pub clearing: crate::glade::Clearing,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -231,6 +232,7 @@ impl Default for Journey {
             luna: default(),
             homes: default(),
             bud: default(),
+            clearing: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -312,6 +314,10 @@ impl Journey {
         self.speed = 0.;
         self.magic.slamming = false;
         self.jumps.clear();
+    }
+    /// She sinks no faster than this.
+    pub(crate) fn brake(&mut self, fastest: f32) {
+        self.velocity.y = self.velocity.y.max(-fastest);
     }
     /// Really in the air, not just a moment between two contacts at an edge
     pub fn airborne(&self) -> bool {
@@ -825,7 +831,7 @@ impl Journey {
         } else {
             self.air.saturating_add(1)
         };
-        if self.outside() && !self.at_tree() {
+        if self.outside() && !self.at_tree() && !self.passage.glade {
             // The soft cap lifts a walker up. Only a descent from above its
             // surface counts, even if a floor contact flickered on the way.
             let landed =
@@ -952,6 +958,16 @@ fn simulate(
         game.rise();
         return;
     }
+    direction = game.try_blossom(direction);
+    if game.passing().is_some() {
+        game.pass();
+        return;
+    }
+    game.try_hill();
+    if let Some(t) = game.listening() {
+        game.listen(t);
+        return;
+    }
     game.try_meeting();
     if let Some(t) = game.meeting() {
         game.meet(t);
@@ -1069,6 +1085,10 @@ fn simulate(
     };
     if game.passage.island {
         game.walk_island(direction, jump, profiles.aids(), time.delta_secs());
+        return;
+    }
+    if game.passage.glade {
+        game.walk_glade(direction, jump, profiles.aids(), time.delta_secs());
         return;
     }
     let was_outside = game.outside();

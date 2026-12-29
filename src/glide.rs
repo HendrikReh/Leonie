@@ -743,7 +743,9 @@ fn scatter(
         && feet.xz().distance(crate::portal::CENTER.xz()) > 6.6
         && game.island_height(feet) == 0.;
     if !tunnel && !abyss && game.travel_time().is_none() {
-        let ground = if game.at_tree() {
+        let ground = if game.passage.glade {
+            0.
+        } else if game.at_tree() {
             game.island_height(feet)
         } else if game.outside() {
             garden::floor(feet)

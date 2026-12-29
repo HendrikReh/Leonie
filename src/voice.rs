@@ -242,7 +242,7 @@ impl Line {
             Goal::Hug => game.cuddles.line.unwrap_or(Self::Love),
             Goal::Follow if game.awake() => {
                 if game.outside() {
-                    if game.passage.island {
+                    if game.away() {
                         Self::AtTree
                     } else if game.arch_open() > 0.98 && !game.knows_tree() {
                         Self::FollowFips
@@ -458,7 +458,9 @@ impl Narration {
         }
         if tick >= self.main_due {
             self.main_due = u64::MAX;
-            if game.goal == Goal::Hug || self.heard.insert(main) {
+            // About the clearing nobody has said anything yet.
+            let known = !game.passage.glade;
+            if game.goal == Goal::Hug || known && self.heard.insert(main) {
                 return Some(main);
             }
         }

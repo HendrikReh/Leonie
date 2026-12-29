@@ -7,6 +7,7 @@ mod fabric;
 mod games;
 mod garden;
 mod gate;
+mod glade;
 mod glide;
 mod heart;
 mod home;
@@ -84,7 +85,11 @@ fn main() {
             room::passage::animate,
             room::blossoms::animate,
             room::luna::animate,
-            room::crown::animate,
+            (
+                room::crown::animate,
+                room::glade::animate,
+                room::glade::veil,
+            ),
             room::lumies::doze,
         ),
     );

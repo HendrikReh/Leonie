@@ -162,6 +162,8 @@ pub(crate) fn animate(
         0x151537
     } else if game.at_tree() {
         0x8987c8
+    } else if game.passage.glade {
+        0x5f9f8c
     } else {
         0xffd5bd
     });
@@ -173,7 +175,9 @@ pub(crate) fn animate(
             // Somebody has taken this one along.
             Flower(crate::luna::MISSING, _) => island && !game.blossom_gone(),
             IslandSet | Drift(..) | Core | Flower(..) => island,
-            GardenScenery => (game.outside() || game.in_home()) && !tunnel && !island,
+            GardenScenery => {
+                (game.outside() || game.in_home()) && !tunnel && !island && !game.passage.glade
+            }
             Bedroom => !game.outside(),
             Gate => gate > 0. && !tunnel && !island,
             Dust(i) => tunnel && game.passage.dust & (1 << i) == 0,

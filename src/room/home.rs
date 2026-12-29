@@ -52,7 +52,7 @@ impl Sight {
             eye,
             outside: game.outside(),
             flat: game.in_home(),
-            away: game.at_tree() || game.in_tunnel(),
+            away: game.at_tree() || game.in_tunnel() || game.passage.glade,
             ajar: game.feet.z > KITCHEN - 0.2
                 || game.home.amount(Door::Pantry) > 0.
                 || game.home.amount(Door::Entry) > 0.,

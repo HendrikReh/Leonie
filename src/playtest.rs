@@ -2585,7 +2585,10 @@ fn climb_route(
     mouse: bool,
     shoot: &mut impl FnMut(&str),
 ) -> (Vec2, Option<GamepadButton>) {
-    use crate::climb::{REST, TOP, perch};
+    use crate::{
+        climb::{REST, TOP, perch},
+        glade,
+    };
     use GamepadButton::*;
     let here = game.feet;
     let (keys, tap) = (!r.pad && !mouse, r.frame);
@@ -2782,9 +2785,18 @@ fn climb_route(
         }
         7 if !game.passage.gate => assert_eq!(game.goal, Goal::Hug),
         7 if game.goal == Goal::Hug || game.interaction() != Some(Interaction::Hug) => {}
+        // Through the blossom, twice. The clearing has its own steps.
+        7 if r.film_frame < 500 => {
+            r.wait = 30;
+            r.film_frame = 0;
+            r.step = 20;
+        }
         // Over the edge in front and softly down to the grass
         7 if on == Some(TOP) => stick = steer(Vec3::Z, false),
-        7 => next = true,
+        7 => {
+            r.film_frame = 0;
+            next = true;
+        }
         8 if !game.grounded => {
             assert!(!game.climb.lifted());
             if (2.0..2.03).contains(&here.y) {
@@ -2832,6 +2844,153 @@ fn climb_route(
             press = Some(North);
             r.wait = 60;
             next = true;
+        }
+        20 | 28 if game.passing().is_none() => {
+            if game.gate_title().is_some() && r.film_frame == 0 {
+                shoot("hinein");
+                r.film_frame = 1;
+            }
+            stick = steer(crate::gate::GATE - here, true);
+        }
+        25 if game.passing().is_none() => {
+            // First in front of the blossom, then into it
+            let near = here.distance(glade::DOOR) < 2.3;
+            if near && r.film_frame == 0 {
+                shoot("heimweg");
+                r.film_frame = 1;
+                r.wait = 20;
+            }
+            let ahead = Quat::from_rotation_y(glade::DOOR_YAW) * Vec3::Z;
+            let front = if near { 0. } else { 1.9 };
+            stick = steer(glade::DOOR + ahead * front - here, true);
+        }
+        20 | 25 | 28 => {
+            // The stick is still held on the other side, and she stays there.
+            r.film_frame = 0;
+            r.story_shot = 0;
+            next = true;
+        }
+        21 | 26 | 29 => {
+            stick = Vec2::NEG_Y;
+            if let Some(t) = game.passing() {
+                if t / 30 >= r.film_frame && r.step != 29 {
+                    let name = ["hin", "her"][usize::from(r.step == 26)];
+                    shoot(&format!("{name}{}", t / 30));
+                    r.film_frame = t / 30 + 1;
+                }
+            } else {
+                assert_eq!(game.passage.glade, r.step != 26);
+                r.story_shot += 1;
+                if r.story_shot > 90 {
+                    r.story_shot = 0;
+                    r.film_frame = 0;
+                    r.wait = 20;
+                    stick = Vec2::ZERO;
+                    next = true;
+                }
+            }
+        }
+        22 if game.passage.bear && game.listening().is_none() => {
+            shoot("ruhe");
+            r.film_frame = 0;
+            r.wait = 60;
+            next = true;
+        }
+        22 => match game.listening() {
+            Some(t) => {
+                stick = Vec2::X;
+                if t / 120 >= r.film_frame {
+                    shoot(&format!("baer{}", t / 120));
+                    r.film_frame = t / 120 + 1;
+                }
+            }
+            None => {
+                if r.film_frame == 0 {
+                    shoot("lichtung");
+                    r.film_frame = 1;
+                }
+                stick = steer(glade::HILL - here, true);
+            }
+        },
+        // From flower to flower around the hill, and all of them wake up.
+        23 if r.story_shot < glade::FLOWERS => {
+            let at = glade::flower(r.story_shot).at - glade::CENTER;
+            let goal = glade::CENTER + at * 0.72;
+            if here.xz().distance(goal.xz()) > 0.4 {
+                stick = steer(goal - here, true);
+            } else {
+                press = Some(West);
+                r.story_shot += 1;
+                r.wait = if r.story_shot == 4 { 90 } else { 40 };
+                r.shot = r.story_shot == 4;
+            }
+        }
+        23 => {
+            if game.chorus(0.).is_some_and(|t| t > 260.) {
+                assert_eq!(game.bloomed(), glade::FLOWERS);
+                shoot("blumen");
+                r.story_shot = 0;
+                next = true;
+            }
+        }
+        // Onto the soft back: he sighs, and she slides down again.
+        24 if r.story_shot < 3 => {
+            stick = steer(glade::HILL - here, true);
+            if game.grounded {
+                r.holding = None;
+                r.peaks.push(0.);
+                if r.peaks.len() > 30 {
+                    r.peaks.clear();
+                    press = Some(South);
+                    r.story_shot += 1;
+                }
+            } else if (1.2..1.3).contains(&here.y) && r.film_frame == 0 {
+                shoot("moos");
+                r.film_frame = 1;
+            }
+        }
+        24 if !game.grounded => {}
+        24 if r.story_shot == 3 => {
+            assert!(here.y < 0.02, "{here:?}");
+            assert_eq!(game.interaction(), Some(Interaction::Hug));
+            press = Some(North);
+            r.story_shot = 4;
+            r.wait = 60;
+        }
+        24 if r.story_shot == 4 => {
+            assert_eq!(game.goal, Goal::Hug);
+            shoot("lichtung-kuscheln");
+            r.story_shot = 5;
+        }
+        24 if game.goal == Goal::Hug => {}
+        24 => {
+            r.film_frame = 0;
+            next = true;
+        }
+        27 => {
+            assert_eq!(on, Some(TOP));
+            assert!(game.passage.bear && game.grounded);
+            shoot("zurueck");
+            r.film_frame = 1;
+            r.wait = 40;
+            next = true;
+        }
+        // The second visit: no scene, and the flowers sleep again.
+        30 => {
+            assert!(game.leaf(0, 0.).is_none() && game.bloomed() == 0);
+            shoot("wieder");
+            r.step = 31;
+        }
+        31 if game.passing().is_none() && game.passage.glade => {
+            assert!(game.listening().is_none());
+            stick = steer(glade::DOOR - here, true);
+        }
+        31 if game.passing().is_some() => {}
+        31 => {
+            println!("Clearing passed at frame {}", r.frame);
+            r.film_frame = 500;
+            r.wait = 40;
+            r.step = 7;
         }
         11 => {
             assert!(game.passage.home && game.passage.gate);
@@ -3417,6 +3576,42 @@ pub(crate) fn gallery(
                     }
                 }
             }
+            // The clearing behind the gate: "licht/0,3.5,1" is a place on the
+            // grass and how much has happened (0 nothing, 1 the bear is known, 2 all
+            // flowers are awake), "baer-300" the scene at the hill after so many
+            // ticks, "hin-60" and "her-60" the ways through the blossoms.
+            place
+                if ["licht/", "baer-", "hin-", "her-"]
+                    .iter()
+                    .any(|p| place.starts_with(p)) =>
+            {
+                game.passage.bloomed = true;
+                game.passage.luna = true;
+                game.passage.home = true;
+                game.passage.gate = true;
+                game.lumies.saved = 7;
+                if let Some(at) = place.strip_prefix("licht/") {
+                    let at = point(at);
+                    game.passage.bear = at.z > 0.;
+                    let feet = crate::glade::CENTER + vec3(at.x, 0.01, at.y);
+                    game.stage_glade(feet);
+                    if at.z > 1. {
+                        game.stage_flowers();
+                    }
+                } else if let Some(ticks) = place.strip_prefix("baer-") {
+                    game.stage_hill(ticks.parse().unwrap());
+                } else {
+                    let (way, ticks) = place.split_once('-').unwrap();
+                    game.stage_way(way == "hin", ticks.parse().unwrap());
+                }
+                if view[1] == "-" {
+                    menu.open(Page::Playing);
+                    if view[2] != "-" {
+                        let look = point(view[2]);
+                        game.turn_view(look.x, look.y);
+                    }
+                }
+            }
             step if step.starts_with("klettern") => {
                 // "klettern-5" is the resting place, counted from 0 at the bottom,
                 // "klettern-gras/2,-3" a place on the grass around it. The third
@@ -3540,7 +3735,12 @@ pub(crate) fn gallery(
             game.tick += crate::portal::FLY + 240;
         }
         game.previous = game.feet;
-        if game.play_ride().is_none() && !game.in_round() && game.meeting().is_none() {
+        if game.play_ride().is_none()
+            && !game.in_round()
+            && game.meeting().is_none()
+            && game.listening().is_none()
+            && game.passing().is_none()
+        {
             game.heart.companion = game.feet + vec3(0.92, 0.59, 0.04);
         }
     }
