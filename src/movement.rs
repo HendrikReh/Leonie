@@ -184,6 +184,7 @@ pub struct Journey {
     pub playground: Playground,
     pub games: Games,
     pub cuddles: crate::voice::Cuddles,
+    pub climb: crate::climb::Climb,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -221,6 +222,7 @@ impl Default for Journey {
             playground: default(),
             games: default(),
             cuddles: default(),
+            climb: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -296,6 +298,13 @@ impl Journey {
             self.yaw = std::f32::consts::FRAC_PI_2 * velocity.x.signum();
         }
     }
+    /// Something else moves her from here on.
+    pub(crate) fn halt(&mut self) {
+        self.velocity = Vec3::ZERO;
+        self.speed = 0.;
+        self.magic.slamming = false;
+        self.jumps.clear();
+    }
     /// Really in the air, not just a moment between two contacts at an edge
     pub fn airborne(&self) -> bool {
         !self.grounded && (self.air > 6 || self.velocity.y > 1.)
@@ -327,7 +336,8 @@ impl Journey {
         if self.passage.start.is_some() {
             return None;
         }
-        if self.passage.island && self.nearby(crate::portal::BACK, 1.14) {
+        let low = self.feet.y < 0.2;
+        if self.passage.island && low && self.nearby(crate::portal::BACK, 1.14) {
             return Some(Interaction::BackGarden);
         }
         if self.wants_to_play() {
@@ -487,7 +497,7 @@ impl Journey {
                 self.cuddles.next(first, self.tick);
                 self.magic.cuddle = self.awake() && self.friends.held.is_none();
                 self.magic.press = None;
-                self.yaw = 0.;
+                self.yaw = self.look.bearing();
             }
             Interaction::Invite(sport) => self.begin_round(sport),
             Interaction::Door(d) => self.home.toggle(d),
@@ -707,6 +717,8 @@ impl Journey {
             };
             let height = 1.0 + 0.25 * f32::from(level);
             (2. * GRAVITY * height).sqrt()
+        } else if self.grounded && self.on_blossom() {
+            (2. * GRAVITY * crate::climb::SPRING).sqrt()
         } else {
             // A late jump off the edge is still an ordinary jump.
             self.bounce = default();
@@ -724,7 +736,7 @@ impl Journey {
         self.advance(dir, None, Aids::default(), 0.01, sweep);
     }
 
-    fn advance(
+    pub(crate) fn advance(
         &mut self,
         dir: Vec2,
         pressed: Option<u64>,
@@ -921,6 +933,10 @@ fn simulate(
         game.travel_step(t, input.direction);
         return;
     }
+    if game.climb.lifted() {
+        game.drift_back();
+        return;
+    }
     game.heart.glide = input.glide;
     if slam && game.can_stomp() {
         game.magic.slamming = true;
@@ -1020,7 +1036,10 @@ fn simulate(
     } else {
         direction
     };
-    let island = game.passage.island;
+    if game.passage.island {
+        game.walk_island(direction, jump, profiles.aids(), time.delta_secs());
+        return;
+    }
     let was_outside = game.outside();
     let stood = game.grounded;
     let home = game.walkable_home();
@@ -1048,14 +1067,6 @@ fn simulate(
                 },
             );
             let mut next = result.position - CENTER;
-            if island {
-                next = crate::portal::island_floor(next);
-                if next.y <= 0.01 && v.y <= 0. {
-                    next.y = 0.01;
-                    grounded = true;
-                }
-                return (next, grounded);
-            }
             next = home.constrain(feet, next);
             if garden::outdoors(next) {
                 // Soft caps: walk on from any side and jump in place, or land from a distance.

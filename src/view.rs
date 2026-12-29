@@ -174,14 +174,18 @@ fn present(
                     game.flight_camera(t)
                 } else if game.passage.island && !hug {
                     let center = crate::portal::CENTER;
+                    let focus = center
+                        + vec3(
+                            (pos.x - center.x) * 0.63,
+                            crate::portal::ISLAND_FOCUS + pos.y * 0.36,
+                            pos.z * 0.57 - 0.98,
+                        );
+                    // Beside the blossoms of the Heart Tree it comes along.
+                    let near = game.climb_camera(pos);
+                    let close = ease(game.look.close(), 0., 1.);
                     (
-                        center
-                            + vec3(
-                                (pos.x - center.x) * 0.63,
-                                2.32 + pos.y * 0.36,
-                                pos.z * 0.57 - 0.98,
-                            ),
-                        crate::portal::ISLAND_VIEW,
+                        focus.lerp(near.0, close),
+                        crate::portal::ISLAND_VIEW.lerp(near.1, close),
                     )
                 } else if let Some(t) = game.scene() {
                     crate::heart::camera(t as f32 * 0.01)
@@ -274,7 +278,9 @@ fn present(
                 };
             }
             Part::Player | Part::Friend(Toy::Ina, _) if crate::actors::paired(&game).is_some() => {
-                *t = Transform::from_translation(pos + Vec3::X * 0.43);
+                let turned = Quat::from_rotation_y(game.look.bearing());
+                *t = Transform::from_translation(pos + turned * Vec3::X * 0.43)
+                    .with_rotation(turned);
             }
             Part::Moss => {
                 let f = ease(s, 0.3, 2.8) - ease(s, 36., 38.);
@@ -340,8 +346,9 @@ fn present(
                 } else {
                     Visibility::Hidden
                 };
-                t.translation =
-                    pos + Vec3::new((i as f32 - 1.) * 0.38, 1.32 + elapsed * 0.57, 0.02);
+                let place = Vec3::new((i as f32 - 1.) * 0.38, 1.32 + elapsed * 0.57, 0.02);
+                t.rotation = Quat::from_rotation_y(game.look.bearing());
+                t.translation = pos + t.rotation * place;
                 t.scale = Vec3::splat((elapsed * std::f32::consts::PI).sin().max(0.));
             }
             Part::Wave(index) => {
@@ -386,7 +393,9 @@ fn present(
                 let yaw = if walk > 0.1 {
                     game.yaw
                 } else {
-                    (pos.x - game.heart.companion.x).clamp(-0.55, 0.55)
+                    let base = game.look.bearing();
+                    let side = Quat::from_rotation_y(-base) * (pos - game.heart.companion);
+                    base + side.x.clamp(-0.55, 0.55)
                 };
                 *t = Transform::from_translation(
                     game.heart.companion

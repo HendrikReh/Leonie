@@ -1,4 +1,5 @@
 use crate::play::Toy;
+pub mod blossoms;
 pub mod enchanted;
 pub mod home;
 pub mod lumies;
@@ -266,6 +267,7 @@ pub fn build(
     ));
     outdoors::build(&mut k);
     passage::build(&mut k);
+    blossoms::build(&mut k);
     k.parent = None;
     k.commands.spawn((
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb"))),

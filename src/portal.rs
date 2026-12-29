@@ -12,7 +12,11 @@ pub const TREE: Vec3 = Vec3::new(91., 0., -2.25);
 pub const LAND: Vec3 = Vec3::new(91., 0.01, 2.4);
 pub const BACK: Vec3 = Vec3::new(87.55, 0.01, 2.65);
 /// From the point in view to the camera on the island
-pub const ISLAND_VIEW: Vec3 = Vec3::new(0., 4.05, 11.5);
+/// Middle and half size of the blossoming crown, wide and flat like a heart
+pub const CROWN: (Vec3, Vec3) = (vec3(91., 4.2, -2.25), vec3(4.2, 1.9, 1.05));
+pub const ISLAND_VIEW: Vec3 = Vec3::new(0., 4.0, 13.4);
+/// Height of the point in view, so that the branches above the crown fit in
+pub const ISLAND_FOCUS: f32 = 3.15;
 pub const FLY: u64 = 385;
 pub const DESCEND: u64 = FLY + 965;
 pub const ARRIVE: u64 = DESCEND + 280;
@@ -59,9 +63,11 @@ pub fn star(i: usize, t: u64) -> Vec3 {
     )
 }
 pub fn island_floor(mut p: Vec3) -> Vec3 {
-    let d = (p - CENTER).xz().clamp_length_max(5.85);
+    // The blossoms reach over the edge. Whoever falls there drifts back in.
+    let edge = 5.85 + 1.3 * (p.y - 0.6).clamp(0., 1.);
+    let d = (p - CENTER).xz().clamp_length_max(edge);
     p.x = CENTER.x + d.x;
-    p.z = d.y.max(-2.87);
+    p.z = d.y;
     let trunk = (p - TREE).xz();
     if trunk.length() < 1.04 {
         let v = trunk.try_normalize().unwrap_or(Vec2::Y) * 1.04;
@@ -149,6 +155,7 @@ impl Journey {
             self.passage.island = true;
             self.passage.returned = false;
             self.passage.landed = Some(self.tick);
+            self.climb = default();
             self.heart.glide = false;
             self.grounded = true;
             LAND
@@ -159,6 +166,7 @@ impl Journey {
     }
     pub fn return_to_garden(&mut self) {
         self.passage.island = false;
+        self.climb = default();
         self.passage.returned = true;
         self.passage.landed = None;
         self.passage.bloom_tick = None;
@@ -221,7 +229,7 @@ impl Journey {
         } else {
             let u = ease(t as f32, DESCEND as f32, ARRIVE as f32);
             (
-                CENTER + vec3(0., 2.32, 0.4),
+                CENTER + vec3(0., ISLAND_FOCUS, 0.4),
                 ISLAND_VIEW + vec3(0., 1.12, 12.) * (1. - u),
             )
         }

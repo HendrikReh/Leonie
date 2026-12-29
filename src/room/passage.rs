@@ -73,8 +73,9 @@ fn island(k: &mut Kit) {
     }
     k.prop("Inselherzbaum", Transform::from_translation(TREE - CENTER));
     for (name, p, size, turn) in [
-        ("Nebeninsel1", vec3(-10.2, 1.1, -5.6), 1.35, 0.5),
-        ("Nebeninsel2", vec3(10.4, 1.5, -7.4), 1.45, -0.4),
+        // Far enough for the camera on its way around the tree
+        ("Nebeninsel1", vec3(-14.2, 0.2, -13.4), 1.85, 0.5),
+        ("Nebeninsel2", vec3(14.6, 0.6, -15.6), 1.98, -0.4),
         ("Nebeninsel3", vec3(-14.6, 5.0, -15.5), 1.7, 0.),
         ("Nebeninsel2", vec3(18.5, 5.6, -19.), 1.8, 2.),
         ("Nebeninsel1", vec3(3.6, 7.2, -30.), 1.9, 0.2),

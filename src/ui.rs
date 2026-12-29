@@ -764,6 +764,14 @@ fn display(
             crate::home::room(game.feet.xz())
         }
         Page::Playing if game.at_playground() && game.goal != Goal::Hug => "Spielplatz",
+        // Only written until Luna says it.
+        Page::Playing if game.passage.bloomed && Line::main(&game) == Line::AtTree => {
+            if game.climb.best > crate::climb::TOP {
+                "Ganz oben! Da glimmt eine Knospe!"
+            } else {
+                "Klettert die Blüten hinauf!"
+            }
+        }
         Page::Playing => Line::main(&game).text(),
     };
     let cue = Line::hint(&game);

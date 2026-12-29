@@ -1,5 +1,6 @@
 mod actors;
 mod bricks;
+mod climb;
 mod controls;
 mod enchantment;
 mod fabric;
@@ -78,6 +79,7 @@ fn main() {
             room::outdoors::animate,
             room::enchanted::animate,
             room::passage::animate,
+            room::blossoms::animate,
             room::lumies::doze,
         ),
     );

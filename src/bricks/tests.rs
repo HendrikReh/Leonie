@@ -545,7 +545,7 @@ fn pushing_around_for_a_while_never_breaks_anything() {
         for (i, kind, p) in b.standing() {
             assert_eq!(p.y, 0.);
             assert!(p.cells(kind).all(|c| ground(c.0) == Some(0.)), "{p:?}");
-            for (_, toy) in toys.placed.iter().flatten().enumerate() {
+            for toy in toys.placed.iter().flatten() {
                 assert!(!p.meets(kind, plush(*toy)));
             }
             for (j, other, q) in b.standing().filter(|o| o.0 > i) {

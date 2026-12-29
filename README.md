@@ -154,6 +154,10 @@ Im Sternentunnel fliegt Leonie von selbst vorwärts. Mit <img src="assets/contro
 
 **Kapitel 1 – Der Herzbaum** beginnt auf einer schwebenden Insel. Lauft zum kahlen Baum und probiert die Herzwelle aus. Auf der linken Seite der Insel wartet ein roter Apfel. Mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder der Schaltfläche **Garten** geht es von dort zurück.
 
+Sobald der Herzbaum blüht, öffnen sich rund um ihn große Blüten. Hüpft von einer zur nächsten einmal um den Baum bis in das Nest über der Krone. Die nächste Blüte leuchtet golden, und die Kamera wandert mit, sodass es meistens nach rechts weitergeht. Die Blüten federn, ein einfacher Sprung reicht fast immer. Nur zweimal braucht ihr den Zauberhut: noch einmal springen und zum Schweben gedrückt halten.
+
+Hinunterfallen macht nichts, Leonie schwebt weich ins Gras. Ab der großen türkisen Blüte auf halber Höhe trägt der Wind sie dorthin zurück. Nach drei Stürzen fliegt Ina voraus und zeigt die nächste Blüte, nach fünf wächst in der Lücke eine zusätzliche. Vom Nest und vom Rastplatz könnt ihr jederzeit wieder hinunterspringen. Die Blüten, das Nest und die grauen Äste sind noch einfache Formen zum Ausprobieren.
+
 Nach der Landung steht im Startmenü **Weiter am Herzbaum**. Wenn ihr mit dem Apfel zurückreist, heißt der Eintrag wieder **Weiter im Garten**. Der Sternenstaub und die Blüten bleiben pro Profil gespeichert. Auf späteren Flügen könnt ihr weitere Sterne einsammeln. Jeder Stern zählt nur einmal.
 
 ### Einstellungen
@@ -321,6 +325,8 @@ Mit `LEONIE_MAGIC_TEST=1` startet der Test nach Inas Erwachen und setzt Leonie n
 Mit `LEONIE_GLIDE_TEST=1` schwebt Leonie einmal auf der Stelle und einmal in einer Kurve durch den Garten. Zusammen mit `LEONIE_SCREENSHOTS=1` entsteht jedes vierte Bild als Aufnahme.
 
 Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
+
+Mit `LEONIE_KLETTER_TEST=1` weckt Leonie den Herzbaum und klettert bis ins Nest. Unterwegs fällt sie fünfmal, damit beide Hilfen kommen, und lässt sich einmal vom Wind zum Rastplatz tragen. Oben kuschelt sie mit Ina, springt hinunter und reist in den Garten zurück. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Für einzelne Bilder zeigt `LEONIE_VIEWS="rast@-@-@klettern-5"` die Kamera auf der sechsten Blüte, gezählt wird ab 0. Wartet dabei mit `LEONIE_HOLD=200`, bis die Kamera herumgefahren ist.
 
 Mit `LEONIE_TITLE_TEST="1,8,20" LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1` entstehen Bilder des Startbildschirms nach diesen Sekunden, dazu das volle Menü, die Einstellungen und der Übergang ins Zimmer.
 

@@ -157,6 +157,7 @@ fn ground(game: &Journey) -> Clip {
     let p = game.feet.xz();
     let within = |p: Vec2, c: Vec2, half: Vec2| (p - c).abs().cmple(half).all();
     match Place::of(game) {
+        Place::Island if game.climb.on.is_some() => Clip::StepSoft,
         Place::Tunnel | Place::Island => Clip::StepGrass,
         Place::Garden => {
             let q = p - vec2(garden::X, garden::Z);
@@ -398,7 +399,7 @@ impl Ear {
                 Cue::new(Clip::Bounce).tone(scale(now.level as usize - 1))
             } else if now.air_used && !was.air_used {
                 Cue::new(Clip::AirJump)
-            } else if game.magic.spring.is_some() && was.grounded {
+            } else if (game.magic.spring.is_some() || game.climb.on_the_way()) && was.grounded {
                 Cue::new(Clip::Cap)
             } else {
                 Cue::new(Clip::Jump)

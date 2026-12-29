@@ -166,8 +166,9 @@ impl Journey {
         let delta = self.feet - self.heart.companion;
         let mut target = self.feet + Vec3::Y * 0.58;
         let gap = delta.xz().length();
+        let turned = Quat::from_rotation_y(self.look.bearing());
         if self.goal == Goal::Hug && self.friends.held.is_none() {
-            target += Vec3::new(0.17, 0.11, 0.41);
+            target += turned * Vec3::new(0.17, 0.11, 0.41);
         } else if self.crawling() && self.loaded() {
             target += self.behind_the_load();
         } else if self.riding().is_some() || self.crawling() {
@@ -178,7 +179,8 @@ impl Journey {
                 let left = if self.on_bed() {
                     self.feet.x > -2.72
                 } else if self.passage.island {
-                    self.feet.x > crate::portal::CENTER.x + 4.4
+                    // On the blossoms the way on stays free.
+                    self.climb.on.is_some() || self.feet.x > crate::portal::CENTER.x + 4.4
                 } else if self.in_home() {
                     !self.home.contains(self.feet.xz() + Vec2::X * 0.88)
                 } else if self.outside() {
@@ -187,7 +189,7 @@ impl Journey {
                 } else {
                     self.feet.x > 5.
                 };
-                target += Vec3::new(if left { -0.88 } else { 0.88 }, 0., 0.08);
+                target += turned * Vec3::new(if left { -0.88 } else { 0.88 }, 0., 0.08);
             } else {
                 let away = (-delta.xz()).try_normalize().unwrap_or(Vec2::X);
                 target += Vec3::new(away.x, 0., away.y) * gap.clamp(0.72, 1.08);
@@ -205,6 +207,9 @@ impl Journey {
             } else if self.in_home() {
                 target = self.home.constrain(self.feet, target);
             }
+        }
+        if let Some(p) = self.beckon() {
+            target = p;
         }
         let offset = target - self.heart.companion;
         if gap > 10. {

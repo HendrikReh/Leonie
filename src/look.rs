@@ -14,6 +14,9 @@ pub struct Look {
     yaw: f32,
     tilt: f32,
     returning: bool,
+    /// The camera around the Heart Tree and how close it is, see climb.rs
+    base: f32,
+    close: f32,
 }
 
 impl Look {
@@ -45,7 +48,21 @@ impl Look {
     /// Steps on the ground to the side and towards the viewer
     pub fn on_screen(&self, axis: Vec2) -> Vec2 {
         // Screen up is -Z in the original view. Pitch must never slow a walk.
-        (Quat::from_rotation_y(self.yaw) * vec3(axis.x, 0., axis.y)).xz()
+        (Quat::from_rotation_y(self.yaw + self.base) * vec3(axis.x, 0., axis.y)).xz()
+    }
+    /// Direction from the tree to the camera, 0 everywhere else
+    pub fn bearing(&self) -> f32 {
+        self.base
+    }
+    pub fn close(&self) -> f32 {
+        self.close
+    }
+    /// Follows her around the tree, along the shorter arc
+    fn round_the_tree(&mut self, base: f32, close: f32, dt: f32) {
+        let way = (base - self.base + PI).rem_euclid(TAU) - PI;
+        let turn = way * (1. - (-7. * dt).exp());
+        self.base = (self.base + turn.clamp(-2.8 * dt, 2.8 * dt) + PI).rem_euclid(TAU) - PI;
+        self.close += (close - self.close).clamp(-1.1 * dt, 1.1 * dt);
     }
 }
 
@@ -55,14 +72,24 @@ const CROWN: (Vec3, Vec3) = (vec3(0., 4.4, -0.28), vec3(4., 1.75, 1.9));
 const EAVES: f32 = crate::home::FRONT - 1.2;
 
 impl Journey {
-    #[cfg(feature = "playtest")]
+    #[cfg(any(test, feature = "playtest"))]
     pub fn turn_view(&mut self, yaw: f32, tilt: f32) {
         (self.look.yaw, self.look.tilt) = (yaw, tilt);
     }
 
     pub fn steer(&mut self, axis: Vec2, stick: Vec2, center: bool, dt: f32) -> Vec2 {
+        if self.passage.island {
+            let (base, close) = self.island_view();
+            self.look.round_the_tree(base, close, dt);
+        } else {
+            (self.look.base, self.look.close) = (0., 0.);
+        }
         if self.guided_view() {
-            self.look = default();
+            self.look = Look {
+                base: self.look.base,
+                close: self.look.close,
+                ..default()
+            };
         } else {
             self.look
                 .step(stick, center, dt, self.crawling() || self.inside());
@@ -80,7 +107,7 @@ impl Journey {
 
     pub fn orbit(&self, pos: Vec3, focus: Vec3, offset: Vec3) -> (Vec3, Vec3) {
         if self.guided_view() || (self.look.yaw == 0. && self.look.tilt == 0.) {
-            return (focus, offset);
+            return (focus, Quat::from_rotation_y(self.look.base) * offset);
         }
         let tight = self.crawling() || self.inside();
         let blend = (vec2(self.look.yaw, self.look.tilt).length() / 0.45).min(1.);
@@ -90,8 +117,9 @@ impl Journey {
             focus.lerp(pos + Vec3::Y * 0.86, blend)
         };
         let elevation = (offset.y.atan2(offset.z) + self.look.tilt).clamp(-0.07, 1.27);
-        let back =
-            Quat::from_rotation_y(self.look.yaw) * Quat::from_rotation_x(-elevation) * Vec3::Z;
+        let back = Quat::from_rotation_y(self.look.yaw + self.look.base)
+            * Quat::from_rotation_x(-elevation)
+            * Vec3::Z;
         let reach = offset.length();
         let mut radius = reach.lerp(reach.min(if self.outside() { 8.5 } else { 6.4 }), blend);
         // The bedroom walls and furniture are decorative Blender geometry, so
@@ -127,7 +155,12 @@ impl Journey {
                 garden::TREE
             };
             avoid(tree + Vec3::Y * 2.5, vec3(0.96, 2.5, 0.96));
-            if !self.passage.island {
+            if self.passage.island {
+                let (center, half) = crate::portal::CROWN;
+                avoid(center, half);
+                let nest = crate::climb::perch(crate::climb::TOP);
+                avoid(nest.at, vec3(nest.size, 0.2, nest.size));
+            } else {
                 // The crown is wide and flat, inside it there are only leaves.
                 avoid(garden::TREE + CROWN.0, CROWN.1);
                 avoid(garden::SHED + Vec3::Y * 1.7, vec3(1.9, 1.7, 1.7));

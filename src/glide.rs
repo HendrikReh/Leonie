@@ -739,9 +739,13 @@ fn scatter(
         ROSE.lerp(GOLD, 0.35).extend(0.20 * on),
     );
     // Beside the island there is no ground for the ring.
-    let abyss = game.at_tree() && feet.xz().distance(crate::portal::CENTER.xz()) > 6.6;
+    let abyss = game.at_tree()
+        && feet.xz().distance(crate::portal::CENTER.xz()) > 6.6
+        && game.island_height(feet) == 0.;
     if !tunnel && !abyss && game.travel_time().is_none() {
-        let ground = if game.outside() {
+        let ground = if game.at_tree() {
+            game.island_height(feet)
+        } else if game.outside() {
             garden::floor(feet)
         } else {
             query

@@ -165,13 +165,14 @@ fn mood(place: Place) -> Mood {
     }
 }
 
+const RADIUS: f32 = 700.;
 fn hang(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut skies: ResMut<Assets<Sky>>,
     camera: Single<Entity, With<Camera3d>>,
 ) {
-    let mut ball = Sphere::new(700.).mesh().ico(3).expect("few faces");
+    let mut ball = Sphere::new(RADIUS).mesh().ico(3).expect("few faces");
     ball.invert_winding().expect("a triangle list");
     commands.spawn((
         Dome,
@@ -288,6 +289,9 @@ fn follow(
     };
     visible.set_if_neq(Visibility::Inherited);
     place.translation = camera.translation;
+    // Around the Heart Tree the camera looks in every direction. There the sky
+    // begins right behind the last clouds and covers the bedroom and the garden.
+    place.scale = Vec3::splat(if scene == 2. { 68. / RADIUS } else { 1. });
     let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
     let flight = game.travel_time().map_or(0., |t| {
         use crate::portal::{DESCEND, FLY};

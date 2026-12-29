@@ -179,7 +179,8 @@ fn aurora(dir: vec3<f32>, t: f32, high: f32) -> vec3<f32> {
         let hue = mix(vec3(0.20, 1.0, 0.78), vec3(1.0, 0.36, 0.86), smoothstep(0.0, 0.26, y + 0.08 * f));
         sum += hue * body * part;
     }
-    return sum;
+    // The pattern does not close behind the viewer, so it fades out there.
+    return sum * smoothstep(0.02, 0.55, 3.14159 - abs(a));
 }
 
 fn island(dir: vec3<f32>) -> vec3<f32> {
@@ -236,7 +237,19 @@ fn island(dir: vec3<f32>) -> vec3<f32> {
     let glow = 0.55 + 0.45 * pow(max(m, 0.0), 3.0);
     for (var i = 0; i < 4; i++) {
         let f = f32(i);
-        let b = bank(a - t * (0.0018 + 0.0014 * f), y, 0.012 - 0.085 * f - 0.02 * f * f, 0.115 + 0.05 * f, 21.0 + f * 6.0);
+        let drift = t * (0.0018 + 0.0014 * f);
+        let base = 0.012 - 0.085 * f - 0.02 * f * f;
+        let size = 0.115 + 0.05 * f;
+        var b = bank(a - drift, y, base, size, 21.0 + f * 6.0);
+        // Behind the viewer both ends of the row pass over into each other.
+        let back = 0.5 * smoothstep(2.65, 3.14159, abs(a));
+        if back > 0.0 {
+            let other = bank(a - sign(a) * 6.28319 - drift, y, base, size, 21.0 + f * 6.0);
+            b.light = mix(b.light * b.cover, other.light * other.cover, back) / max(mix(b.cover, other.cover, back), 0.001);
+            b.cover = mix(b.cover, other.cover, back);
+        }
+        // Away from the moon the far heads fade into the haze.
+        b.cover *= mix(0.45 + 0.18 * f, 1.0, smoothstep(-0.1, 0.6, m));
         let lit = mix(vec3(0.34, 0.20, 0.58), vec3(1.06, 0.72, 0.92), smoothstep(0.10, 1.0, b.light) * glow);
         let deep = mix(vec3(0.86, 0.42, 0.66), lit, 0.45 + 0.17 * f);
         c = mix(c, deep, b.cover * 0.95);

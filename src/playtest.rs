@@ -386,7 +386,8 @@ pub(crate) fn drive(
         return;
     }
     let rounds = std::env::var("LEONIE_RUNDEN_TEST").ok();
-    if rounds.is_some() || std::env::var_os("LEONIE_SPIEL_TEST").is_some() {
+    let climb = std::env::var_os("LEONIE_KLETTER_TEST").is_some();
+    if climb || rounds.is_some() || std::env::var_os("LEONIE_SPIEL_TEST").is_some() {
         let slot = pointer.profiles.active;
         pointer.profiles.preferences[slot].device = if mouse {
             Device::Mouse
@@ -396,6 +397,7 @@ pub(crate) fn drive(
             Device::Keyboard
         };
         let (stick, press) = match rounds {
+            _ if climb => climb_route(r, &mut game, &mut menu, mouse, &mut shoot),
             Some(area) => games_route(r, &area, &mut game, &mut menu, &mut shoot),
             None => playground_route(r, &mut game, &mut menu, &mut shoot),
         };
@@ -408,7 +410,10 @@ pub(crate) fn drive(
         } else if mouse {
             if let Some(button) = press {
                 pointer.play(key_for(button), game.feet);
-            } else if stick != Vec2::ZERO {
+            }
+            // The right button jumps while the left one steers.
+            let free = press.is_none() || climb && press == Some(GamepadButton::South);
+            if free && stick != Vec2::ZERO {
                 pointer.drag(stick, game.feet);
             }
         } else {
@@ -1348,7 +1353,7 @@ pub(crate) fn drive(
                 let off = game.lumie_position(who, 1.).distance(feet);
                 assert!(off < 4.6, "{who:?} lost her: {off}");
             }
-            if r.browsed % 24 == 0 {
+            if r.browsed.is_multiple_of(24) {
                 shoot(&format!("lauf-{}", r.browsed / 24));
             }
             next = false;
@@ -2570,6 +2575,182 @@ fn playground_route(
     }
     (stick, press)
 }
+/// Climbs the Heart Tree like a child: falls a few times, gets help, floats
+/// back to the resting place, reaches the nest and goes home.
+fn climb_route(
+    r: &mut Run,
+    game: &mut Journey,
+    menu: &mut Menu,
+    mouse: bool,
+    shoot: &mut impl FnMut(&str),
+) -> (Vec2, Option<GamepadButton>) {
+    use crate::climb::{REST, TOP, perch};
+    use GamepadButton::*;
+    let here = game.feet;
+    let (keys, tap) = (!r.pad && !mouse, r.frame);
+    // A direction of the island as the stick on the screen
+    let steer = |way: Vec3, slow: bool| {
+        let v = Quat::from_rotation_y(-game.look.bearing()) * way.with_y(0.);
+        let v = v.xz() * if slow { 2.5 } else { 1. };
+        let v = v.clamp_length_max(0.95);
+        if !keys {
+            return v;
+        }
+        let part = (tap % 8) as f32 / 8. + 0.03;
+        Vec2::from_array(
+            v.to_array()
+                .map(|a| if a.abs() > part { a.signum() } else { 0. }),
+        )
+    };
+    let on = game.climb.on;
+    let mut stick = Vec2::ZERO;
+    let mut press = None;
+    let mut next = false;
+    if r.frame.is_multiple_of(600) {
+        println!("Step {} at {here:?} on {on:?}", r.step);
+    }
+    // Falls so often from the blossom in the middle of the first half
+    const FALLS: usize = 5;
+    const SLIP: usize = 2;
+    match r.step {
+        0 => {
+            menu.open(Page::Playing);
+            *game = Journey::checkpoint(true);
+            game.passage.island = true;
+            // Close enough to wake the tree
+            game.feet = crate::portal::CENTER + vec3(0., 0.01, 0.05);
+            game.previous = game.feet;
+            game.heart.companion = game.feet + vec3(0.88, 0.58, 0.);
+            r.wait = 40;
+            next = true;
+        }
+        1 => {
+            assert!(game.perches().is_empty());
+            press = Some(West);
+            r.wait = 170;
+            next = true;
+        }
+        2 | 3 => {
+            shoot(if r.step == 2 { "blueten" } else { "weg" });
+            r.wait = 120;
+            next = true;
+        }
+        // Up, and the browsed counter says how often she has fallen.
+        4 => {
+            let goal = match game.climb.next() {
+                Some(i) if r.browsed < FALLS && i > SLIP => None,
+                Some(i) if i == REST + 2 && r.browsed == FALLS => None,
+                next => next,
+            };
+            match goal {
+                _ if game.climb.lifted() => {
+                    if r.story_shot == 0 {
+                        shoot("wind");
+                    }
+                    r.story_shot += 1;
+                    r.holding = None;
+                }
+                None if on == Some(TOP) => {
+                    r.holding = None;
+                    r.wait = 90;
+                    next = true;
+                }
+                None => {
+                    // Steps off to the outside.
+                    let i = if r.browsed < FALLS { SLIP } else { REST + 1 };
+                    let out = (perch(i).at - crate::portal::TREE).with_y(0.);
+                    stick = steer(out.normalize(), false);
+                    r.shot = true;
+                }
+                Some(i) => {
+                    if std::mem::take(&mut r.shot) {
+                        r.browsed += 1;
+                        println!("Fall {} ends at {here:?}, next {i}", r.browsed);
+                        assert_eq!(game.climb.shown().is_some(), (3..=5).contains(&r.browsed));
+                        if r.browsed == 4 || r.browsed == 5 {
+                            r.wait = 130;
+                            r.rung = Some(here);
+                        }
+                    } else if r.rung.take().is_some() {
+                        shoot(if r.browsed == 4 { "ina" } else { "hilfe" });
+                    }
+                    // Two gaps need the second jump and the hat.
+                    let trick = matches!(i, 4 | 8);
+                    let way = perch(i).at - here;
+                    stick = steer(way, true);
+                    if game.grounded {
+                        r.holding = None;
+                        r.peaks.push(0.);
+                        let far = way.xz().length();
+                        if r.peaks.len() > 6 && (on.is_some() || far < 2.) {
+                            if let Some(i) = on {
+                                println!("Jump from {i} at frame {}", r.frame);
+                                shoot(&format!("stufe{i}"));
+                            }
+                            press = Some(South);
+                            r.peaks.clear();
+                            r.peak = 1.;
+                        }
+                    } else if trick && r.peak == 1. && game.vertical_speed() < 0.3 {
+                        press = Some(South);
+                        r.holding = Some(KeyCode::Space);
+                        r.peak = 0.;
+                    }
+                }
+            }
+        }
+        5 => {
+            println!("Nest reached at frame {}", r.frame);
+            assert_eq!(game.climb.best, TOP + 1);
+            assert!(r.story_shot > 0, "The wind never came");
+            shoot("nest");
+            assert_eq!(game.interaction(), Some(Interaction::Hug));
+            press = Some(North);
+            r.wait = 90;
+            next = true;
+        }
+        6 => {
+            assert_eq!(game.goal, Goal::Hug);
+            shoot("kuscheln");
+            next = true;
+        }
+        7 if game.goal == Goal::Hug || game.interaction() != Some(Interaction::Hug) => {}
+        // Over the edge in front and softly down to the grass
+        7 if on == Some(TOP) => stick = steer(Vec3::Z, false),
+        7 => next = true,
+        8 if !game.grounded => {
+            assert!(!game.climb.lifted());
+            if (2.0..2.03).contains(&here.y) {
+                shoot("hinab");
+            }
+            stick = steer(crate::portal::LAND - here, true);
+        }
+        8 => {
+            assert!(here.y < 0.03 || on.is_some(), "{here:?}");
+            next = true;
+        }
+        9 if here.xz().distance(crate::portal::BACK.xz()) > 0.35 => {
+            stick = steer(crate::portal::BACK - here, true);
+        }
+        9 => {
+            assert_eq!(game.interaction(), Some(Interaction::BackGarden));
+            press = Some(North);
+            r.wait = 60;
+            next = true;
+        }
+        10 => {
+            assert!(!game.at_tree() && game.climb.best == 0);
+            shoot("garten");
+            println!("Climb passed");
+            r.finished = true;
+        }
+        _ => panic!("Step {} at {here:?}", r.step),
+    }
+    if next {
+        r.step += 1;
+    }
+    (stick, press)
+}
 /// The key with the same meaning as a button of the controller
 /// Plays hide and seek and tag in both roles, like a child who knows the way.
 /// LEONIE_SEED changes the hiding places.
@@ -3075,6 +3256,29 @@ pub(crate) fn gallery(
                 game.passage.island = true;
                 game.passage.bloomed = place == "island";
                 game.feet = crate::portal::LAND;
+            }
+            step if step.starts_with("klettern") => {
+                // "klettern-5" is the resting place, counted from 0 at the bottom,
+                // "klettern-gras/2,-3" a place on the grass around it. The third
+                // field may turn the view: "1.5,0.2,0".
+                game.passage.island = true;
+                game.passage.bloomed = true;
+                let (_, at) = step.split_once('-').unwrap();
+                game.feet = match at.parse::<usize>() {
+                    Ok(i) => crate::climb::perch(i).at + Vec3::Y * 0.02,
+                    Err(_) => {
+                        let (x, z) = at.trim_start_matches("gras/").split_once(',').unwrap();
+                        let flat = vec3(x.parse().unwrap(), 0.01, z.parse().unwrap());
+                        crate::portal::CENTER + flat
+                    }
+                };
+                if view[1] == "-" {
+                    menu.open(Page::Playing);
+                    if view[2] != "-" {
+                        let look = point(view[2]);
+                        game.turn_view(look.x, look.y);
+                    }
+                }
             }
             "tunnel" => {
                 game.passage.start = Some(game.tick.saturating_sub(1));
