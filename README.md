@@ -12,7 +12,7 @@ Die fünf Sterne kannst du unterwegs sammeln. Auch ohne Sterne lässt sich die G
 | Bestätigen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Eingabe oder Leertaste |
 | Springen | <img src="assets/controls/cross.png" width="28" alt="kreuz"> | Leertaste |
 | Leiter selbst klettern | <img src="assets/controls/stick.png" width="28" alt="stick"> hoch oder runter, loslassen zum Anhalten | W/S oder Pfeil hoch/runter |
-| Kuscheltier, Baustein, Bildkarte oder Sandförmchen aussuchen, Baustein drehen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
+| Kuscheltier, Baustein, Bildkarte, Sandförmchen oder Spiel mit Ina aussuchen, Baustein drehen | <img src="assets/controls/l1.png" width="28" alt="l1"> / <img src="assets/controls/r1.png" width="28" alt="r1"> | Q / R |
 | Hochheben, kuscheln, Baustein nehmen oder hinstellen, Herzstein berühren | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
 | Hinsetzen, zurücklegen, Baustein hinstellen oder mit freien Händen zaubern | <img src="assets/controls/square.png" width="28" alt="viereck"> | F |
 | Leiter automatisch, Rutsche, Tür | <img src="assets/controls/triangle.png" width="28" alt="dreieck"> | E |
@@ -95,6 +95,16 @@ Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28"
 Zwischen den zwei goldenen Kugeln auf der Terrasse kannst du ins Zimmer zurückkehren. Die wache Ina kommt mit. Du kannst weiter mit allen anderen Kuscheltieren spielen.
 
 **Weiter im Garten** steht zur Verfügung, sobald alle drei Blüten offen sind. Nach der ersten Umarmung geht es dort mit der wachen Ina weiter. **Von Anfang an** oder **Neu starten** beginnt eine neue Spielrunde auf dem Bett. Der freigeschaltete Garten bleibt im Startmenü erhalten. Bauwerke, Kuscheltiere im Haus und die Sterne der Bildkarten bleiben ebenfalls stehen.
+
+### Verstecken und Fangen mit Ina
+
+Bleib mit freien Händen neben der wachen Ina stehen. Über den beiden erscheinen Bilder: **Kuscheln**, **Verstecken** und im Garten auch **Fangen**. Mit <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1">, **Q** / **R** oder den Pfeilen in der Mausleiste suchst du eins aus, mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** geht es los. Am Herzbaum wird nicht gespielt.
+
+**Verstecken** geht im Kinderzimmer, in der Wohnung und im Garten samt Spielplatz. Beim ersten Mal hält sich Leonie die Augen zu und zählt bis fünf, und Ina versteckt sich. Lauf einfach zu ihr hin, dann ist sie gefunden. Dauert die Suche länger, hilft Ina: Nach 15 Sekunden kichert sie, nach 30 Sekunden winkt ihr Schal hinter dem Versteck hervor, und nach einer Minute führt eine Spur aus Herzen zu ihr. Beim nächsten Mal zählt Ina. Über den guten Verstecken hüpfen goldene Sterne. Stell dich in einen der Ringe und warte. Leonie duckt sich, und Ina schaut erst an zwei falschen Stellen nach. Sie wartet mit dem Suchen, bis Leonie ein Versteck gefunden hat.
+
+**Fangen** geht nur draußen. Ina bekommt einen kleinen Vorsprung, schlägt Haken und wird nach etwa 15 Sekunden müde. Beim nächsten Mal fängt sie. Sie ist etwas langsamer als Leonie und gibt nach einer halben Minute lachend auf. Oben auf dem Spielturm und an seinen Leitern, Stangen und der Rutsche ist **Haus**, dort kann sie Leonie nicht fangen. Hüpfen, Schweben und Rutschen sind erlaubt.
+
+Es gibt keine Punkte, und niemand verliert. Jede Runde endet mit einer Umarmung, danach fragt Ina, ob ihr noch einmal spielt. Wer lieber durch eine Tür geht, schaukelt oder im Sand gräbt, beendet das Spiel damit. Lumie Fips fliegt während einer Runde bei Leonie mit, damit er Ina nicht verrät.
 
 ### Mit Ina durch den verzauberten Garten
 
@@ -300,6 +310,8 @@ Mit `LEONIE_BAU_TEST=1` holt Leonie Teile aus der Truhe, baut das Tor der Bildka
 
 Mit `LEONIE_SPIEL_TEST=1` geht Leonie durch den Rosenbogen und benutzt jedes Spielgerät: Sie schaukelt und springt ab, klettert, hangelt in beide Richtungen, rutscht, läuft die Rutsche hinauf, backt, schmückt und gräbt. Der Test prüft, dass sie überall wieder auf eigenen Füßen steht und dass Ina mitspielt. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`.
 
+Mit `LEONIE_RUNDEN_TEST=room`, `home` oder `garden` spielt Leonie dort Verstecken in beiden Rollen, im Garten auch Fangen. Der Test wählt die Spiele über die Bilder aus, läuft auf Inas Wegekarte und prüft, dass jede Runde mit einer Umarmung endet und die nächste angeboten wird. `LEONIE_SEED=3` ändert die Verstecke. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Die Verstecke stehen in `src/games/spots.rs`. Die Wegekarten misst `src/games/path.rs` beim ersten Spiel aus denselben festen Körpern, an denen auch Leonie anstößt.
+
 Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
@@ -322,7 +334,7 @@ Doppelklicke auf **Stimmenstudio.command**. Beim ersten Start baut der Mac das k
 
 Mit **Anhören** kannst du die Probe prüfen und mit **Neu aufnehmen** noch einmal beginnen. Klicke vor dem Wechsel zu einem anderen Satz auf **Übernehmen**, wenn du die Probe behalten möchtest. Das Spiel verwendet sie beim nächsten Abspielen des Satzes automatisch. **Eigene Aufnahme entfernen** legt die gespeicherte Datei nach einer Rückfrage in den Papierkorb. Danach übernimmt wieder die Mädchenstimme.
 
-Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein sowie „Noch höher!“ und „Hui!“ aus den Spieltipps.
+Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein, „Noch höher!“ und „Hui!“ aus den Spieltipps sowie das Zählen, Finden und Fangen in den Spielen mit Ina.
 
 ### Mitgelieferte deutsche Stimmen
 
@@ -337,7 +349,7 @@ target/voice-lab/env/bin/hf download mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesi
 target/voice-lab/env/bin/python tools/make_voices.py
 ```
 
-Mit `--only cuddleSoft cuddleFun` entstehen nur diese Gruppen. Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
+Mit `--only cuddleSoft cuddleFun` entstehen nur diese Gruppen. Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Das Modell trifft eine Stimme nicht bei jedem Text gleich. Vergleiche Tonhöhe und Klang mit den vorhandenen Sätzen derselben Figur und trag einen passenden Startwert in `SEEDS` ein. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
 
 ### Musik und Geräusche erzeugen
 

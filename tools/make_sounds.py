@@ -738,6 +738,36 @@ def InaHappy(i):
     return k.room(s.x, 0.4, 0.09)
 
 
+# Verstecken und Fangen --------------------------------------------------------
+
+
+@sound(-29, 2)
+def Rustle(i):
+    """Ina pushes leaves and cloth aside and looks behind them"""
+    s = k.Score(0.9)
+    r = k.rng(i + 691)
+    for j in range(3):
+        n = r.uniform(0.16, 0.26)
+        x = k.noise(n, 900, 4200, i * 10 + j + 701) + 0.6 * k.noise(n, 260, 900, i * 10 + j + 731)
+        s.add(x * k.swell(n, 0.05, n * 0.6), 0.17 * j + r.uniform(0, 0.03), 0.8 - 0.15 * j, side=(-0.3, 0.3, 0)[j])
+    return k.room(s.x, 0.4, 0.08)
+
+
+@sound(-22)
+def Caught(_):
+    """Found or caught: three quick steps up, it is good news for both"""
+    s = k.Score(2.6)
+    b = 0.105
+    for at, note in enumerate((65, 69, 72, 77)):
+        s.add(k.kalimba(note, 1.1, 0.42), at * b)
+        s.add(k.bell(note + 12, 1.1, 0.11), at * b, side=0.3 - 0.2 * at)
+    for note in (81, 84):
+        s.add(k.kalimba(note, 1.3, 0.26), 5 * b, side=(note - 82) * 0.2)
+        s.add(k.bell(note + 12, 1.2, 0.08), 5 * b)
+    s.add(k.wood(620, 0.2, 5, 0.4), 0, 0.25)
+    return k.room(s.x, 1.0, 0.18, 7000)
+
+
 # Uhr, Topf und Menü -----------------------------------------------------------
 
 

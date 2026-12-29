@@ -113,6 +113,9 @@ impl Journey {
             self.heart.companion = self.feet + vec3(0.94, 0.61, 0.06);
             return;
         }
+        if self.in_round() {
+            return; // The game leads her.
+        }
         if let Some((p, _, _)) = self.performance() {
             self.heart.companion = p;
             return;

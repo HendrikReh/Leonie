@@ -3,6 +3,7 @@ use crate::play::{Friends, Toy, WoodCat};
 use crate::{Actions, Menu, Profiles, controls::Page, jump::Jumps, settings::Aids};
 use crate::{
     enchantment::{CHARGE, DOOR, Magic, Wonder},
+    games::{Games, Sport},
     garden,
     playground::{self, Play, Playground},
     voice::Line,
@@ -128,6 +129,8 @@ pub enum Interaction {
     /// Set the part where the light shows it
     Set,
     Hug,
+    /// Play with Ina
+    Invite(Sport),
     Leave,
     Return,
     Inspect,
@@ -179,6 +182,7 @@ pub struct Journey {
     pub lumies: crate::lumies::Rescues,
     pub flock: crate::lumies::Flock,
     pub playground: Playground,
+    pub games: Games,
     pub cuddles: crate::voice::Cuddles,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
@@ -215,6 +219,7 @@ impl Default for Journey {
             lumies: default(),
             flock: default(),
             playground: default(),
+            games: default(),
             cuddles: default(),
             guide: None,
             sparks: [false; 5],
@@ -230,6 +235,12 @@ impl Default for Journey {
         }
     }
 }
+/// Below the loft bed and in its narrow entrance she crawls.
+pub(crate) fn low_roof(p: Vec2) -> bool {
+    let side = (p.x - DEN).abs();
+    side < 0.73 && p.y < EDGE + 0.52 || side < 2.3 && p.y < EDGE - 0.1
+}
+
 impl Journey {
     pub fn vertical_speed(&self) -> f32 {
         self.velocity.y
@@ -293,11 +304,7 @@ impl Journey {
         garden::outdoors(self.feet)
     }
     pub fn crawling(&self) -> bool {
-        !self.outside()
-            && self.feet.y < 0.25
-            && self.ride.is_none()
-            && ((self.feet.x - DEN).abs() < 0.73 && self.feet.z < EDGE + 0.52
-                || (self.feet.x - DEN).abs() < 2.3 && self.feet.z < EDGE - 0.1)
+        !self.outside() && self.feet.y < 0.25 && self.ride.is_none() && low_roof(self.feet.xz())
     }
     pub fn inside(&self) -> bool {
         self.feet.xz().distance(TENT.xz()) < 1.78
@@ -306,6 +313,9 @@ impl Journey {
         self.feet.y > BED - 0.1 && over_mattress(self.feet)
     }
     pub fn interaction(&self) -> Option<Interaction> {
+        self.usual_interaction().filter(|a| self.allowed(*a))
+    }
+    fn usual_interaction(&self) -> Option<Interaction> {
         if self.scene().is_some() || self.ride.is_some() || !self.grounded || self.goal == Goal::Hug
         {
             return None;
@@ -315,6 +325,9 @@ impl Journey {
         }
         if self.passage.island && self.nearby(crate::portal::BACK, 1.14) {
             return Some(Interaction::BackGarden);
+        }
+        if self.wants_to_play() {
+            return Some(self.invitation());
         }
         if let Some(d) = self.home_door() {
             return Some(Interaction::Door(d));
@@ -350,7 +363,8 @@ impl Journey {
         }
         // A friend placed at the top of the ladder must still be retrievable. In
         // the sandbox the marked spot decides.
-        if let Some(toy) = self.friends.choice(self.feet)
+        if !self.in_round()
+            && let Some(toy) = self.friends.choice(self.feet)
             && self.sand_choice().is_none_or(|_| self.sand_friend(toy))
         {
             return Some(Interaction::Pickup(toy));
@@ -372,7 +386,7 @@ impl Journey {
             })
             .or_else(|| {
                 (self.awake() && self.feet.distance(self.heart.companion) < 1.9)
-                    .then_some(Interaction::Hug)
+                    .then(|| self.invitation())
             })
     }
     fn traversal(&self) -> Option<Interaction> {
@@ -471,6 +485,7 @@ impl Journey {
                 self.magic.press = None;
                 self.yaw = 0.;
             }
+            Interaction::Invite(sport) => self.begin_round(sport),
             Interaction::Door(d) => self.home.toggle(d),
             Interaction::BackGarden => self.return_to_garden(),
             Interaction::Leave => self.cross_door(true),
@@ -565,7 +580,7 @@ impl Journey {
     }
 
     /// Puts Leonie on a toy for the gallery and lets `ticks` pass.
-    #[cfg(feature = "playtest")]
+    #[cfg(any(test, feature = "playtest"))]
     pub fn stage(&mut self, toy: Play, ticks: u32, stick: Vec2) {
         self.grounded = true;
         self.playground.sand.spot = Some(vec2(0.35, 0.2));
@@ -843,6 +858,7 @@ fn companion(
         return;
     }
     game.play_along();
+    game.play_round();
     game.follow();
     game.flutter();
     game.build(input.charge);
@@ -874,10 +890,17 @@ fn simulate(
     let center = std::mem::take(&mut input.center);
     let direction = game.steer(input.direction, input.look, center, time.delta_secs());
     let jump = std::mem::take(&mut input.jump);
-    let interact = std::mem::take(&mut input.interact);
-    let slam = std::mem::take(&mut input.slam);
-    let place = std::mem::take(&mut input.place);
-    let cycle = std::mem::take(&mut input.cycle);
+    let mut interact = std::mem::take(&mut input.interact);
+    let mut slam = std::mem::take(&mut input.slam);
+    let mut place = std::mem::take(&mut input.place);
+    let mut cycle = std::mem::take(&mut input.cycle);
+    let (mut direction, mut jump) = (direction, jump);
+    // She keeps her eyes shut or walks into Ina's arms.
+    if let Some(way) = game.led() {
+        direction = way;
+        jump = None;
+        (interact, slam, place, cycle) = default();
+    }
     game.previous = game.feet;
     game.cat.previous = game.cat.position;
     game.tick += 1;
@@ -904,6 +927,7 @@ fn simulate(
         && game.bricks.carried.is_none()
         && !game.at_chest()
         && game.goal != Goal::Hug
+        && !game.in_round()
         && game.ride.is_none();
     if place && free {
         game.magic.press = Some(game.tick);
@@ -962,7 +986,7 @@ fn simulate(
                 game.bricks.browse(cycle);
             } else if game.sand_choice().is_some() {
                 game.sand_browse(cycle);
-            } else {
+            } else if !game.browse_games(cycle) && !game.in_round() {
                 game.friends.cycle(feet, cycle);
             }
         }
@@ -1057,7 +1081,9 @@ fn simulate(
         game.goal = Goal::Follow;
         game.magic.press = None;
     }
-    game.try_portal(direction);
+    if !game.in_round() {
+        game.try_portal(direction);
+    }
     let game = &mut *game;
     if game.grounded {
         game.cat.push(

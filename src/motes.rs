@@ -203,6 +203,9 @@ fn drift(
     if matches!(place, Place::Room | Place::Home) {
         building(&mut p, &game);
     }
+    if game.in_round() {
+        round(&mut p, &game);
+    }
     let (handle, t, visible) = &mut *sheet;
     let empty = p.sheet.is_empty();
     visible.set_if_neq(if empty {
@@ -213,6 +216,66 @@ fn drift(
     t.translation = origin;
     if !empty && let Some(mut mesh) = meshes.get_mut(&handle.0) {
         *mesh = p.sheet.mesh();
+    }
+}
+
+/// Sparks above the glowing places to hide in and around the waving scarf
+fn round(p: &mut Painter, game: &Journey) {
+    for (n, (spot, share)) in game.glowing().enumerate() {
+        let hue = [GOLD, ROSE, MINT, LILAC][n % 4];
+        // A halo in front of her would hide her face.
+        let calm = if spot.at.distance(game.feet) < 0.9 {
+            0.2
+        } else {
+            1.
+        };
+        p.halo(spot.at + Vec3::Y * 1.8, 0.62, GOLD, 0.40 * share);
+        p.halo(spot.at + Vec3::Y * 0.1, 0.95, hue, 0.36 * share * calm);
+        rising(p, n as u32, spot.at, 0.46, 1.9, share);
+    }
+    if let Some((foot, out)) = game.scarf(0.) {
+        p.halo(foot + Vec3::Y * 0.5, 0.95, GOLD, 0.16 * out);
+        rising(p, 40, foot, 0.42, 1.2, out);
+    }
+    if let Some(at) = game.laughing() {
+        for k in 0..9u32 {
+            let h = |m: u32| noise(6100 + k * 11 + m);
+            let u = (p.now * (0.42 + 0.3 * h(0)) + h(1)).fract();
+            let turn = h(2) * TAU;
+            let far = 0.25 + 0.75 * u;
+            let up = 0.5 + 1.5 * u;
+            let at = at + vec3(turn.cos() * far, up, turn.sin() * far * 0.6);
+            let hue = [ROSE, GOLD, LILAC][k as usize % 3];
+            let size = 0.13 * (0.6 + 0.7 * h(3)) * (u * PI).sin().sqrt();
+            let shape = if k % 3 == 1 {
+                Shape::Star
+            } else {
+                Shape::Heart
+            };
+            p.spot(
+                shape,
+                at,
+                size,
+                0.4 * (p.now * 2. + turn).sin(),
+                hue,
+                1. - u * u,
+            );
+        }
+    }
+}
+
+fn rising(p: &mut Painter, n: u32, foot: Vec3, wide: f32, high: f32, share: f32) {
+    if share <= 0. {
+        return;
+    }
+    for k in 0..7u32 {
+        let h = |m: u32| noise(5200 + n * 61 + k * 9 + m);
+        let u = (p.now * (0.28 + 0.2 * h(0)) + h(1)).fract();
+        let turn = h(2) * TAU + p.now * 0.9;
+        let r = wide * (1. - 0.5 * u);
+        let at = foot + vec3(turn.cos() * r, 0.1 + high * u, turn.sin() * r);
+        let size = 0.10 * (0.6 + 0.8 * h(3));
+        p.spot(Shape::Star, at, size, turn, PEARL, (u * PI).sin() * share);
     }
 }
 

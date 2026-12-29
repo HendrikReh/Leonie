@@ -222,6 +222,15 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
         {
             return ("Talk", t % 2.);
         }
+        if g.in_round() {
+            return if g.games.ina.speed() > 0.35 {
+                run(g.heart.step)
+            } else if g.ina_hop(0.) > 0. {
+                ("Talk", t % 2.)
+            } else {
+                ("Plush", t % 2.)
+            };
+        }
         return if g.speed > 0.1 && g.ina_seat().is_none() {
             run(g.heart.step)
         } else {
@@ -379,6 +388,9 @@ fn adjust(
             }
         }
     }
+    if g.in_round() {
+        games(&g, &rigs, &mut joints);
+    }
     if flight.on > 0. {
         for (name, by, mut bone) in &mut joints {
             let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
@@ -389,6 +401,67 @@ fn adjust(
             }
         }
     }
+}
+
+/// Hands in front of the eyes, and low down behind a hiding place
+fn games(
+    g: &Journey,
+    rigs: &Query<&Rig>,
+    joints: &mut Query<(&Name, &AnimatedBy, &mut Transform)>,
+) {
+    let covers = [g.leonie_peeks_not(0.), g.ina_peeks_not(0.)];
+    let low = [g.ducked(0.), g.ina_ducked()];
+    for (name, by, mut bone) in joints {
+        let Ok(rig) = rigs.get(by.0) else { continue };
+        let i = usize::from(rig.0 == Actor::Ina);
+        let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
+        if low[i] > 0. {
+            if i == 0 && joint == "Root" {
+                bone.translation.y = bone.translation.y.lerp(0.21, low[i]);
+            }
+            if let Some(pose) = crouch(rig.0, joint, side) {
+                bone.rotation = bone.rotation.slerp(pose, low[i]);
+            }
+        }
+        if covers[i] > 0.
+            && let Some(pose) = peek_not(rig.0, joint, side)
+        {
+            bone.rotation = bone.rotation.slerp(pose, covers[i]);
+        }
+    }
+}
+
+fn crouch(actor: Actor, joint: &str, side: &str) -> Option<Quat> {
+    let s = if side == "L" { -1. } else { 1. };
+    let (x, z) = match (actor, joint) {
+        (Actor::Leonie, "Spine") => (0.46, 0.),
+        (Actor::Leonie, "Head") => (-0.34, 0.),
+        (Actor::Leonie, "Arm") => (-0.95, s * -0.14),
+        (Actor::Leonie, "Fore") => (-0.95, s * -0.45),
+        (Actor::Leonie, "Thigh") => (-1.72, s * 0.24),
+        (Actor::Leonie, "Shin") => (2.05, 0.),
+        (Actor::Ina, "Leg") => (-1.30, s * 0.22),
+        (Actor::Ina, "Shin") => (2.20, 0.),
+        _ => return None,
+    };
+    Some(Quat::from_rotation_z(z) * Quat::from_rotation_x(x))
+}
+
+/// Computed from the measured hands and eyes of both models, for the left side
+fn peek_not(actor: Actor, joint: &str, side: &str) -> Option<Quat> {
+    let [x, y, z, w] = match (actor, joint) {
+        (Actor::Leonie, "Head") => return Some(Quat::from_rotation_x(0.30)),
+        (Actor::Leonie, "Cover") => return Some(Quat::from_rotation_x(lid(0.))),
+        (Actor::Leonie, "Arm") => [-0.7587, -0.2042, 0.4579, 0.4160],
+        (Actor::Leonie, "Fore") => [0.1279, -0.0917, 0.2776, 0.9477],
+        (Actor::Leonie, "Hand") => [0.0913, -0.0160, 0.0710, 0.9932],
+        (Actor::Ina, "Head") => return Some(Quat::from_rotation_x(0.74)),
+        (Actor::Ina, "Arm") => [-0.4976, 0.6665, -0.0311, 0.5543],
+        (Actor::Ina, "Fore") => [0.0379, 0.1050, -0.1013, 0.9886],
+        _ => return None,
+    };
+    let s = if side == "L" { 1. } else { -1. };
+    Some(Quat::from_xyzw(x, y * s, z * s, w).normalize())
 }
 
 /// The shared story clips only know the old signals: the height of each eye and

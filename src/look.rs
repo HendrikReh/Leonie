@@ -75,6 +75,7 @@ impl Journey {
             || self.travel_time().is_some()
             || self.riding().is_some() && self.play_squat().is_none()
             || self.goal == Goal::Hug
+            || self.led().is_some()
     }
 
     pub fn orbit(&self, pos: Vec3, focus: Vec3, offset: Vec3) -> (Vec3, Vec3) {

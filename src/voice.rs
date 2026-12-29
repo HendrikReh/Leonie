@@ -125,6 +125,45 @@ lines! {
     PetalReply, Guide, "Lu!";
     PetalHigh, Guide, "Li!";
     LoveToo, Ina, "Ich hab dich auch lieb!";
+    HideInvite, Ina, "Zähl bis fünf! Ich verstecke mich!";
+    CountInvite, Ina, "Versteck dich, Leonie! Ich zähle bis fünf!";
+    One, Leonie, "Eins!";
+    Two, Leonie, "Zwei!";
+    Three, Leonie, "Drei!";
+    Four, Leonie, "Vier!";
+    Five, Leonie, "Fünf!";
+    Coming, Leonie, "Ich komme!";
+    InaOne, Ina, "Eins …";
+    InaTwo, Ina, "Zwei …";
+    InaThree, Ina, "Drei …";
+    InaFour, Ina, "Vier …";
+    InaFive, Ina, "Fünf …";
+    InaComing, Ina, "Ich komme, Leonie!";
+    SeekIna, Guide, "Wo hat sich Ina versteckt?";
+    HidePlace, Guide, "Versteck dich an einem leuchtenden Platz!";
+    Giggle, Ina, "Hihihi!";
+    FoundIna, Leonie, "Da bist du ja, Ina!";
+    FoundInaToo, Leonie, "Hihi, ich hab dich gefunden!";
+    InaFound, Ina, "Hihi, du hast mich gefunden!";
+    InaFoundToo, Ina, "Das war ein gutes Versteck, oder?";
+    NotHere, Ina, "Hier ist Leonie nicht.";
+    WhereIs, Ina, "Nanu, wo ist Leonie nur?";
+    HereYouAre, Ina, "Da bist du ja, Leonie!";
+    HereYouAreToo, Ina, "Hab dich gefunden, Leonie!";
+    CatchIna, Guide, "Fang Ina!";
+    CatchMe, Ina, "Fang mich doch, Leonie!";
+    CatchMeToo, Ina, "Hihi, hier bin ich!";
+    Tired, Ina, "Puh, ich kann nicht mehr!";
+    GotIna, Leonie, "Hab dich!";
+    InaCaught, Ina, "Huch, du hast mich!";
+    RunAway, Guide, "Lauf schnell weg vor Ina!";
+    InaRuns, Ina, "Lauf, Leonie! Ich fange dich!";
+    Nearly, Ina, "Gleich hab ich dich!";
+    Safe, Ina, "Da oben kriege ich dich nicht!";
+    GotLeonie, Ina, "Hab dich, Leonie!";
+    TooFast, Ina, "Puh, bist du schnell!";
+    Again, Ina, "Noch eine Runde?";
+    AgainToo, Ina, "Spielen wir das noch mal?";
 }
 
 /// Everything Leonie may say while she cuddles
@@ -169,11 +208,25 @@ impl Cuddles {
 }
 
 impl Line {
+    /// Ticks a sentence of the games with Ina takes
+    pub fn lasts(self) -> u64 {
+        match self {
+            Self::HideInvite | Self::WhereIs => 305,
+            Self::CountInvite | Self::InaRuns => 335,
+            Self::InaFound | Self::FoundInaToo => 260,
+            Self::InaFoundToo | Self::HereYouAreToo | Self::InaCaught | Self::HidePlace => 230,
+            _ => 195,
+        }
+    }
+
     pub fn main(game: &Journey) -> Self {
         if let Some(line) = game.travel_line() {
             return line;
         }
         if let Some(line) = game.scene_line() {
+            return line;
+        }
+        if let Some(line) = game.game_line().or_else(|| game.task_line()) {
             return line;
         }
         if game.enchanted()
@@ -211,7 +264,7 @@ impl Line {
 
     pub fn hint(game: &Journey) -> Option<Self> {
         use Interaction as I;
-        if game.scene().is_some() || game.passage.start.is_some() {
+        if game.scene().is_some() || game.passage.start.is_some() || game.in_round() {
             return None;
         }
         if game.crawling() && game.interaction().is_none() {
@@ -239,7 +292,8 @@ impl Line {
                     Some(Self::Choose)
                 }
                 I::Pickup(_) => Some(Self::PickUp),
-                I::Hug => None, // The main objective already asks for a hug.
+                I::Invite(_) => None, // The pictures say it.
+                I::Hug => None,       // The main objective already asks for a hug.
                 I::Leave => Some(Self::Garden),
                 I::Return => Some(Self::Home),
                 I::Inspect => Some(Self::Touch),
@@ -357,8 +411,9 @@ impl Narration {
             self.hint = None;
             return cue;
         }
-        if let Some(line) = game.travel_line().or_else(|| {
-            if game.enchanted() && game.goal != Goal::Hug {
+        let event = game.travel_line().or_else(|| game.game_line());
+        if let Some(line) = event.or_else(|| {
+            if game.enchanted() && game.goal != Goal::Hug && !game.in_round() {
                 game.garden_reaction()
             } else {
                 None
@@ -472,6 +527,22 @@ mod tests {
             let samples: Vec<_> = clip.decoder().collect();
             assert!(samples.len() > 5_000, "{line:?} too short");
             assert!(samples.iter().any(|x| x.abs() > 0.05), "{line:?} silent");
+        }
+    }
+
+    #[test]
+    fn sentences_of_the_games_are_never_cut_short() {
+        use bevy::audio::Source;
+        let first = Line::ALL
+            .iter()
+            .position(|l| *l == Line::HideInvite)
+            .unwrap();
+        for &line in &Line::ALL[first..] {
+            let clip = line.clip();
+            let sound = clip.decoder();
+            let rate = f32::from(sound.channels().get()) * sound.sample_rate().get() as f32;
+            let long = sound.count() as f32 / rate;
+            assert!(line.lasts() as f32 * 0.01 > long, "{line:?} {long}");
         }
     }
 

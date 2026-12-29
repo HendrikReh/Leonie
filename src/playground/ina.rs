@@ -24,6 +24,7 @@ impl Journey {
     fn ina_wish(&mut self) -> Option<Fun> {
         if !self.enchanted()
             || self.goal == Goal::Hug
+            || self.in_round()
             || self.performance().is_some()
             || !area(self.feet)
         {

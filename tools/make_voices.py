@@ -37,6 +37,9 @@ STYLES = {
         217,
     ),
 }
+# The model finds a slightly different voice for every text. These seeds hit the
+# one the speaker already has. Compare pitch and timbre before changing them.
+SEEDS = {"inaGarden": 51, "playChild": 235, "countIna": 63, "hideIna": 48, "foundIna": 48, "giggleIna": 43, "tagIna": 58, "tagInaTwo": 50}
 # Keep the introductory sentences as context in each take. Cut points are
 # seconds in the auditioned recordings. Listen again after regenerating.
 GROUPS = {
@@ -59,6 +62,15 @@ GROUPS = {
                     [0, 1.4, 3.35, 5.12, 7.24, 9.6, 13.1, 15.43]),
     "cuddleSoft": (["Love","Soft","Tight","Pair"], [0,1.7,4.6,7.3,9.84]),
     "cuddleFun": (["Love","Tickle","Best","Nose","Attack"], [0,1.7,4.7,6.77,9.87,11.76]),
+    "playChild": (["Love","FoundIna","FoundInaToo","GotIna","Coming"], [0,1.23,2.9,5.65,6.9,8.24]),
+    "countChild": (["Love","One","Two","Three","Four","Five"], [0,1.3,2.4,3.5,4.7,5.8,6.8]),
+    "countIna": (["InaOne","InaTwo","InaThree","InaFour","InaFive"], [0,1.45,3.5,5.3,7.3,9.12]),
+    "hideIna": (["HideInvite","CountInvite","InaComing","NotHere","WhereIs"], [0,3.0,6.5,8.18,10.05,13.28]),
+    "foundIna": (["InaFound","InaFoundToo","HereYouAre","HereYouAreToo","Giggle"], [0,2.42,4.65,6.65,8.95,10.24]),
+    "giggleIna": (["CatchMe","Giggle","CatchMeToo"], [0,2.3,3.6,6.48]),
+    "tagIna": (["CatchMe","CatchMeToo","Tired","InaCaught","InaRuns"], [0,1.65,3.58,5.5,7.66,10.72]),
+    "tagInaTwo": (["Nearly","Safe","GotLeonie","TooFast","Again","AgainToo"], [0,1.08,2.88,4.65,6.7,8.2,9.76]),
+    "playGuide": (["Find","Follow","SeekIna","HidePlace","CatchIna","RunAway"], [0,1.2,3.07,5.04,7.9,9.45,11.6]),
     "leonie": (["Love", "Missed", "Higher", "Whee"], [0, 2.00, 3.80, 4.94, 5.76]),
     "guideA": (["Find", "Follow", "Bed", "Tent", "Choose", "PickUp", "Cuddle", "CuddleIna"],
                [0, 1.68, 3.8, 6.21, 8.52, 10.36, 11.86, 13.43, 15.04]),
@@ -80,10 +92,10 @@ def spoken_text(name, text):
 
 def generate(model, text, speaker, group):
     style, seed = STYLES[speaker]
-    mx.random.seed(51 if group == "inaGarden" else seed)
+    mx.random.seed(SEEDS.get(group, seed))
     take = next(model.generate_voice_design(
         text=text, language="German", instruct=style, temperature=0.68,
-        max_tokens=290 if speaker != "Leonie" or group.startswith("cuddle") else 125, verbose=False,
+        max_tokens=290 if speaker != "Leonie" or group.startswith(("cuddle", "play", "count")) else 125, verbose=False,
     ))
     return np.asarray(take.audio).reshape(-1), take.sample_rate
 

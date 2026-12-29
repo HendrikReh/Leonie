@@ -2,6 +2,7 @@ use crate::{
     Journey, Menu, Profiles,
     bricks::{BLAST, Choice, STOMP, cards::CARDS, show::Pictures as Cards},
     controls::{Click, Page},
+    games::{Phase, Sport},
     movement::{Goal, Interaction},
     play::Toy,
     playground::{
@@ -34,6 +35,18 @@ enum ButtonPic {
 
 #[derive(Resource)]
 struct Pictures(HashMap<ButtonPic, Handle<Image>>);
+
+/// A hug, hide and seek, tag: what Ina can be asked for
+#[derive(Resource)]
+struct Pastimes([Handle<Image>; 3]);
+
+fn pastime(sport: Option<Sport>) -> (usize, &'static str) {
+    match sport {
+        None => (0, "Kuscheln"),
+        Some(Sport::Hide) => (1, "Verstecken"),
+        Some(Sport::Tag) => (2, "Fangen"),
+    }
+}
 
 fn icon_image(images: &mut Assets<Image>, bytes: &[u8]) -> Handle<Image> {
     let image = Image::from_buffer(
@@ -69,6 +82,13 @@ fn load_pictures(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         .map(|(key, data)| (key, icon_image(&mut images, data)))
         .collect();
     commands.insert_resource(Pictures(pictures));
+    let pastimes: [&[u8]; 3] = [
+        include_bytes!("../assets/spiele/kuscheln.png"),
+        include_bytes!("../assets/spiele/verstecken.png"),
+        include_bytes!("../assets/spiele/fangen.png"),
+    ];
+    let pastimes = pastimes.map(|bytes| icon_image(&mut images, bytes));
+    commands.insert_resource(Pastimes(pastimes));
     commands.spawn((
         ToyMarker,
         ImageNode::new(icon_image(
@@ -203,6 +223,8 @@ struct Layout {
     card: Option<(usize, bool)>,
     /// A picture has just been finished.
     done: Option<&'static str>,
+    /// The pictures beside Ina and the chosen one
+    picks: Option<(&'static [Option<Sport>], usize)>,
 }
 
 const INK: Color = Color::srgb(0.16, 0.10, 0.30);
@@ -211,7 +233,7 @@ const CREAM: Color = Color::srgb(1., 0.97, 0.91);
 const ROSE: Color = Color::srgb(0.76, 0.12, 0.36);
 
 #[derive(Resource)]
-struct Typeface(Handle<Font>);
+pub(crate) struct Typeface(pub Handle<Font>);
 
 // The built-in subset omits umlauts. Use a locally installed macOS font.
 fn load_typeface(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
@@ -394,7 +416,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
             },
         )]
     };
-    if game.scene().is_some() || game.passage.start.is_some() {
+    if game.scene().is_some() || game.passage.start.is_some() || game.led().is_some() {
         return vec![(Click::Pause, "Pause")];
     }
     if game.can_stomp() && (game.enchanted() || near_tower(game)) {
@@ -404,7 +426,11 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
     if game.bricks.carried.is_some() {
         buttons.push((Click::Previous, "< Drehen"));
         buttons.push((Click::Next, "Drehen >"));
-    } else if can_cycle || choice == Some(Interaction::Chest) || browses(game) {
+    } else if can_cycle
+        || choice == Some(Interaction::Chest)
+        || browses(game)
+        || game.picks().is_some()
+    {
         buttons.push((Click::Previous, "<"));
         buttons.push((Click::Next, ">"));
     }
@@ -419,6 +445,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
                 Interaction::Set => "Hinstellen",
                 Interaction::Pickup(_) => "Hochheben",
                 Interaction::Hug => "Kuscheln",
+                Interaction::Invite(sport) => pastime(Some(sport)).1,
                 Interaction::Leave => "Garten",
                 Interaction::Return => "Zimmer",
                 Interaction::Inspect => "Berühren",
@@ -458,6 +485,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
         && game.friends.held.is_none()
         && game.bricks.carried.is_none()
         && game.play_ride().is_none()
+        && !game.in_round()
     {
         buttons.push((Click::Place, "Zaubern"));
     }
@@ -482,6 +510,82 @@ fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, 
                 BackgroundColor(if target == Click::Action { ROSE } else { PLUM }),
                 children![face.label(text, 18., CREAM)],
             ));
+        }
+    });
+}
+
+/// What the round is about, at the top of the picture
+fn round_title(game: &Journey) -> Option<&'static str> {
+    let round = game.games.round.as_ref()?;
+    Some(match (round.sport, round.leads, round.phase) {
+        (Sport::Hide, false, Phase::Hunt) => "Pst! Ina sucht dich.",
+        _ => game.task_line()?.text(),
+    })
+}
+
+/// Hug, hide and seek or tag: a row of pictures, so nobody has to read.
+fn choices(
+    ui: &mut ChildSpawnerCommands,
+    face: &Typeface,
+    pictures: &Pictures,
+    pastimes: &Pastimes,
+    (all, chosen): (&[Option<Sport>], usize),
+    pad: bool,
+) {
+    // At the top, because both friends stand below the middle.
+    ui.spawn(Node {
+        position_type: PositionType::Absolute,
+        top: px(84),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        column_gap: px(16),
+        ..default()
+    })
+    .with_children(|row| {
+        if pad {
+            pictures.show(row, L1, 44.);
+        }
+        for (i, &sport) in all.iter().enumerate() {
+            let on = i == chosen;
+            let (picture, name) = pastime(sport);
+            let size = if on { 150. } else { 112. };
+            row.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5),
+                    padding: UiRect::new(px(8), px(8), px(8), px(6)),
+                    border_radius: BorderRadius::all(px(24)),
+                    ..panel()
+                },
+                BackgroundColor(if on { ROSE } else { CREAM.with_alpha(0.86) }),
+                BoxShadow::new(
+                    if on {
+                        Color::srgba(1., 0.45, 0.72, 0.75)
+                    } else {
+                        INK.with_alpha(0.28)
+                    },
+                    px(0),
+                    px(if on { 0. } else { 4. }),
+                    px(0),
+                    px(if on { 24. } else { 12. }),
+                ),
+            ))
+            .with_children(|card| {
+                card.spawn((
+                    ImageNode::new(pastimes.0[picture].clone()),
+                    Node {
+                        width: px(size),
+                        height: px(size),
+                        border_radius: BorderRadius::all(px(17)),
+                        ..default()
+                    },
+                ));
+                let (size, colour) = if on { (21., CREAM) } else { (16., INK) };
+                card.spawn(face.label(name, size, colour));
+            });
+        }
+        if pad {
+            pictures.show(row, R1, 44.);
         }
     });
 }
@@ -640,7 +744,7 @@ fn display(
     game: Res<Journey>,
     menu: Res<Menu>,
     profiles: Res<Profiles>,
-    (face, pictures, cards): (Res<Typeface>, Res<Pictures>, Res<Cards>),
+    (face, pictures, cards, pastimes): (Res<Typeface>, Res<Pictures>, Res<Cards>, Res<Pastimes>),
 ) {
     let device = menu.device(&profiles);
     let pad = device == Device::Controller;
@@ -655,6 +759,7 @@ fn display(
         Page::Pause => "Kleine Pause",
         Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
+        Page::Playing if let Some(title) = round_title(&game) => title,
         Page::Playing if game.in_home() && game.goal != Goal::Hug => {
             crate::home::room(game.feet.xz())
         }
@@ -662,10 +767,25 @@ fn display(
         Page::Playing => Line::main(&game).text(),
     };
     let cue = Line::hint(&game);
+    let picks = game.picks().filter(|_| play);
     let can_cycle = play && cue == Some(Line::Choose);
     let hint = if play {
-        if game.passage.start.is_some() {
+        if game.passage.start.is_some() || game.led().is_some() {
             String::new()
+        } else if picks.is_some() {
+            let words = match pastime(game.games.choice).1 {
+                "Kuscheln" => "Kuscheln",
+                "Verstecken" => "Verstecken spielen",
+                _ => "Fangen spielen",
+            };
+            match device {
+                Device::Controller => {
+                    icon = Some(Triangle);
+                    words.into()
+                }
+                Device::Mouse => words.into(),
+                _ => format!("[ E ]   {words}"),
+            }
         } else if let Some((button, text)) = playing(&game, device) {
             icon = button;
             text
@@ -705,6 +825,7 @@ fn display(
         } else if let Some(act) = game.interaction() {
             let verb = match act {
                 Interaction::Hug => "Kuscheln",
+                Interaction::Invite(sport) => pastime(Some(sport)).1,
                 Interaction::Chest
                 | Interaction::Stow
                 | Interaction::Set
@@ -791,7 +912,23 @@ fn display(
         }
         .into()
     };
-    let (controls, keyboard): (&[(ButtonPic, &str)], &str) = if game.in_tunnel() {
+    let (controls, keyboard): (&[(ButtonPic, &str)], &str) = if picks.is_some() {
+        (
+            &[(L1, ""), (R1, "Aussuchen"), (Cross, "Springen")],
+            "Q / R   Aussuchen     Leertaste   Springen",
+        )
+    } else if game.led().is_some() {
+        (&[(OptionsButton, "Pause")], "Esc   Pause")
+    } else if game.in_round() && game.grounded && game.riding().is_none() {
+        (
+            &[
+                (Stick, "Laufen"),
+                (Cross, "Springen"),
+                (OptionsButton, "Pause"),
+            ],
+            "WASD   Laufen     Leertaste   Springen     Esc   Pause",
+        )
+    } else if game.in_tunnel() {
         (
             &[(Stick, "Fliegen"), (OptionsButton, "Pause")],
             "WASD   Fliegen    Esc   Pause",
@@ -967,6 +1104,7 @@ fn display(
             .as_ref()
             .filter(|_| play && !game.outside())
             .map(|p| CARDS[p.card].done),
+        picks,
     };
     if cache.as_ref() == Some(&layout) {
         return;
@@ -1067,6 +1205,9 @@ fn display(
                     BackgroundColor(ROSE),
                     children![face.label(done, 34., CREAM)],
                 ));
+            }
+            if let Some((all, chosen)) = layout.picks {
+                choices(ui, &face, &pictures, &pastimes, (all, chosen), pad);
             }
             if mouse {
                 mouse_bar(ui, &face, &layout.mouse_actions);

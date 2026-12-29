@@ -412,7 +412,7 @@ impl Bricks {
         self.places[i]
     }
     /// A little town for the gallery, or as many parts of it as are given
-    #[cfg(feature = "playtest")]
+    #[cfg(any(test, feature = "playtest"))]
     pub fn town(&mut self, parts: &[(Kind, i32, i32, u8)]) {
         self.places = [None; COUNT];
         for &(kind, x, z, turn) in parts {

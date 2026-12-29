@@ -385,7 +385,8 @@ pub(crate) fn drive(
         slide_route(r, &mut game, &mut menu, &mut pad, &mut shoot);
         return;
     }
-    if std::env::var_os("LEONIE_SPIEL_TEST").is_some() {
+    let rounds = std::env::var("LEONIE_RUNDEN_TEST").ok();
+    if rounds.is_some() || std::env::var_os("LEONIE_SPIEL_TEST").is_some() {
         let slot = pointer.profiles.active;
         pointer.profiles.preferences[slot].device = if mouse {
             Device::Mouse
@@ -394,7 +395,10 @@ pub(crate) fn drive(
         } else {
             Device::Keyboard
         };
-        let (stick, press) = playground_route(r, &mut game, &mut menu, &mut shoot);
+        let (stick, press) = match rounds {
+            Some(area) => games_route(r, &area, &mut game, &mut menu, &mut shoot),
+            None => playground_route(r, &mut game, &mut menu, &mut shoot),
+        };
         if r.pad {
             if let Some(button) = press {
                 pad.digital_mut().press(button);
@@ -2567,6 +2571,164 @@ fn playground_route(
     (stick, press)
 }
 /// The key with the same meaning as a button of the controller
+/// Plays hide and seek and tag in both roles, like a child who knows the way.
+/// LEONIE_SEED changes the hiding places.
+fn games_route(
+    r: &mut Run,
+    area: &str,
+    game: &mut Journey,
+    menu: &mut Menu,
+    shoot: &mut impl FnMut(&str),
+) -> (Vec2, Option<GamepadButton>) {
+    use crate::games::{
+        Phase, Sport,
+        path::{Area, Ground},
+        spots,
+    };
+    use GamepadButton::*;
+    let seed: usize = std::env::var("LEONIE_SEED").map_or(0, |s| s.parse().unwrap());
+    let place = match area {
+        "room" => Area::Room,
+        "home" => Area::Home,
+        _ => Area::Garden,
+    };
+    let here = game.feet.xz();
+    let [pad, mouse] = ["PAD", "MOUSE"].map(|n| std::env::var(format!("LEONIE_{n}_TEST")).is_ok());
+    let (keys, tap) = (!pad && !mouse, r.frame);
+    let to = |goal: Vec2| {
+        let way = Ground::new(place, game).way(here, goal).unwrap_or_default();
+        let next = way.iter().find(|p| p.distance(here) > 0.2);
+        let v = next.map_or(Vec2::ZERO, |p| (p - here).normalize() * 0.95);
+        if keys {
+            // Keys only know eight directions, so the flat angles come in short taps.
+            let part = (tap % 8) as f32 / 8. + 0.01;
+            return Vec2::from_array(
+                v.to_array()
+                    .map(|a| if a.abs() > part { a.signum() } else { 0. }),
+            );
+        }
+        v
+    };
+    let mut stick = Vec2::ZERO;
+    let mut press = None;
+    if r.frame.is_multiple_of(900) {
+        let phase = game
+            .games
+            .round
+            .as_ref()
+            .map(|r| (r.sport, r.leads, r.phase));
+        println!("Step {} at {here:?}, {phase:?}", r.step);
+    }
+    let again = r.step.is_multiple_of(3) && r.step > 0;
+    let round = r.step / 3;
+    let sport = if round < 2 { Sport::Hide } else { Sport::Tag };
+    match r.step % 3 {
+        _ if r.step == 0 && r.rung.is_none() => {
+            menu.open(Page::Playing);
+            *game = Journey::checkpoint(true);
+            game.tick += seed as u64 * 377;
+            game.lumies.saved = 1;
+            game.feet = match place {
+                Area::Room => vec3(0.6, 0.01, 1.4),
+                Area::Home => vec3(-9.6, 0.01, 1.7),
+                Area::Garden => crate::garden::at(-1.6, 0.01, 3.4),
+            };
+            game.previous = game.feet;
+            game.heart.companion = game.feet + vec3(0.8, 0.57, 0.);
+            r.rung = Some(game.feet);
+            r.shot = true;
+            r.wait = 60;
+        }
+        // The pictures appear, and the last game is still chosen.
+        0 if game.goal == Goal::Hug || game.picks().is_none() => {}
+        0 if game.games.choice != Some(sport) => {
+            assert!(!again || round == 2, "{:?}", game.games.choice);
+            press = Some(RightTrigger);
+            r.wait = 12;
+        }
+        0 if r.shot => {
+            assert_eq!(game.interaction(), Some(Interaction::Invite(sport)));
+            shoot(&format!("{area}-wahl{round}"));
+            r.shot = false;
+            r.wait = 20;
+        }
+        0 => {
+            press = Some(North);
+            r.wait = 6;
+            r.step += 1;
+            r.browsed = r.frame;
+            r.peaks.clear();
+        }
+        1 if game.goal == Goal::Hug => {
+            println!(
+                "Round {round} took {:.1} s, Ina {:.2} m away",
+                (r.frame - r.browsed) as f32 / 60.,
+                here.distance(game.heart.companion.xz())
+            );
+            r.wait = 60;
+            r.step += 1;
+        }
+        1 => {
+            let now = game.games.round.as_ref().expect("a round goes on");
+            assert_eq!((now.sport, now.leads), (sport, round.is_multiple_of(2)));
+            assert!(r.frame < r.browsed + 7000, "{:?}", now.phase);
+            let since = game.tick - now.since;
+            let ina = game.heart.companion.xz();
+            // One picture in every phase
+            let nth = now.phase as usize + 1;
+            let moment = match now.phase {
+                Phase::Count => 430,
+                Phase::Hunt => 260,
+                Phase::End => 70,
+            };
+            if since > moment && r.peaks.len() < nth {
+                while r.peaks.len() < nth {
+                    r.peaks.push(0.);
+                }
+                shoot(&format!("{area}-{round}-{nth}"));
+            }
+            match (now.sport, now.leads) {
+                (Sport::Hide, true) if now.phase == Phase::Hunt => stick = to(ina),
+                (Sport::Hide, false) if now.phase != Phase::End => {
+                    let all = spots::all(place);
+                    let goal = all[(seed * 3 + 1) % all.len()].at.xz();
+                    if goal.distance(here) > 0.3 {
+                        stick = to(goal);
+                    }
+                }
+                (Sport::Tag, true) if now.phase == Phase::Hunt => stick = to(ina),
+                (Sport::Tag, false) if now.phase != Phase::End && seed.is_multiple_of(2) => {
+                    // Always to the corner that is farthest from her
+                    let goal = [(-4., 3.4), (0., -1.), (3., 4.), (10., 3.2)]
+                        .map(|(x, z)| crate::garden::at(x, 0., z).xz())
+                        .into_iter()
+                        .max_by(|a, b| {
+                            let far = |p: &Vec2| p.distance(ina) - 0.5 * p.distance(here);
+                            far(a).total_cmp(&far(b))
+                        });
+                    stick = to(goal.unwrap());
+                }
+                _ => {}
+            }
+        }
+        _ if game.goal == Goal::Hug => {
+            if !r.peaks.is_empty() {
+                r.peaks.clear();
+                shoot(&format!("{area}-{round}-hug"));
+            }
+        }
+        _ => {
+            r.shot = true;
+            r.step += 1;
+            if r.step == if place == Area::Garden { 12 } else { 6 } {
+                r.finished = true;
+                println!("Rounds passed in the {area}");
+            }
+        }
+    }
+    (stick, press)
+}
+
 fn key_for(button: GamepadButton) -> KeyCode {
     match button {
         GamepadButton::South => KeyCode::Space,
@@ -2798,8 +2960,11 @@ pub(crate) fn gallery(
         *frame += 1;
     }
     assert!(ready || time.elapsed_secs() < 60., "Models did not load");
+    let words = std::env::var_os("LEONIE_WORDS").is_some();
     for mut visibility in &mut ui {
-        *visibility = Visibility::Hidden;
+        if !words {
+            *visibility = Visibility::Hidden;
+        }
     }
     let age = frame.saturating_sub(120);
     let Some(view) = views.get(age / hold) else {
@@ -2897,6 +3062,43 @@ pub(crate) fn gallery(
             "tunnel" => {
                 game.passage.start = Some(game.tick.saturating_sub(1));
             }
+            round if round.starts_with("runde") => {
+                // "runde-garden-hide-ina-0-900": who is looked for, where, ticks
+                use crate::games::Sport;
+                let words: Vec<_> = round.split('-').collect();
+                game.feet = match words[1] {
+                    "room" => vec3(0.6, 0.01, 1.4),
+                    "home" => vec3(-9.6, 0.01, 1.7),
+                    "tree" => crate::garden::at(0.4, 0.01, -2.4),
+                    "play" => crate::garden::at(14.4, 0.01, -1.6),
+                    _ => crate::garden::at(-1.6, 0.01, 3.4),
+                };
+                game.heart.companion = game.feet + vec3(0.7, 0.57, 0.);
+                game.lumies.saved = 1;
+                let sport = match words[2] {
+                    "tag" => Some(Sport::Tag),
+                    "hide" => Some(Sport::Hide),
+                    _ => None,
+                };
+                if let Some(sport) = sport {
+                    let place = words[4].parse().unwrap();
+                    game.stage_round(sport, words[3] == "ina", place, words[5].parse().unwrap());
+                    println!(
+                        "Staged at {} with Ina at {}",
+                        game.feet, game.heart.companion
+                    );
+                } else if words[2] == "hug" {
+                    game.lumies.saved = 0;
+                    game.interact(Interaction::Hug, &mut menu);
+                    game.tick += words[3].parse::<u64>().unwrap();
+                } else {
+                    game.games.choice = [None, Some(Sport::Hide), Some(Sport::Tag)]
+                        [words[3].parse::<usize>().unwrap()];
+                }
+                if view[1] == "-" {
+                    menu.open(Page::Playing);
+                }
+            }
             toy if toy.starts_with("spiel") => {
                 // "spiel-schaukel-300" is a toy after so many ticks.
                 use crate::playground::{Play::*, SAND, TOWER, pivot};
@@ -2956,7 +3158,7 @@ pub(crate) fn gallery(
             game.tick += crate::portal::FLY + 240;
         }
         game.previous = game.feet;
-        if game.play_ride().is_none() {
+        if game.play_ride().is_none() && !game.in_round() {
             game.heart.companion = game.feet + vec3(0.92, 0.59, 0.04);
         }
     }

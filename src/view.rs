@@ -185,6 +185,8 @@ fn present(
                     )
                 } else if let Some(t) = game.scene() {
                     crate::heart::camera(t as f32 * 0.01)
+                } else if let Some(view) = game.round_view(pos) {
+                    view
                 } else if crawl {
                     (
                         Vec3::new(pos.x * 0.60 - 1.54, 0.61, pos.z.min(-2.2)),
@@ -197,16 +199,21 @@ fn present(
                     (middle + along, vec3(6.2, 1.5, 3.5))
                 } else if game.outside() && !hug {
                     // Behind the arch the picture belongs to the playground.
-                    let far = pos.x - garden::X;
+                    let eye = game.watched(pos);
+                    let far = eye.x - garden::X;
                     let there = ease(far, 8.6, 13.4);
                     let x = garden::X + (far * 0.81).lerp(16.4 + (far - 16.4) * 0.74, there);
                     let focus = Vec3::new(
                         x,
                         1.42 + 0.3 * pos.y,
-                        garden::Z + (pos.z - garden::Z) * 0.77 - 1.24,
+                        garden::Z + (eye.z - garden::Z) * 0.77 - 1.24,
                     );
                     // The cakes are small, so it comes closer at the sandbox.
-                    let sand = playground::sand::near(pos);
+                    let sand = if game.in_round() {
+                        0.
+                    } else {
+                        playground::sand::near(pos)
+                    };
                     (
                         focus.lerp(pos + vec3(0., 0.42, 0.35), sand),
                         Vec3::new(0., 5.05, 9.62).lerp(vec3(0., 3.7, 4.9), sand),
@@ -214,7 +221,7 @@ fn present(
                 } else if game.in_home() && !hug {
                     let tight = pos.x >= crate::home::EAST || pos.z >= crate::home::KITCHEN;
                     (
-                        pos.with_y(0.66 + pos.y * 0.48),
+                        game.watched(pos).with_y(0.66 + pos.y * 0.48),
                         if tight {
                             vec3(0., 5.4, 4.1)
                         } else {
@@ -224,13 +231,14 @@ fn present(
                 } else if hug {
                     (pos + Vec3::Y * 0.74, Vec3::new(0., 0.85, 3.62))
                 } else {
+                    let eye = game.watched(pos);
                     let focus = Vec3::new(
-                        pos.x * 0.73,
+                        eye.x * 0.73,
                         0.63 + pos.y.min(BED) * 0.63 + 0.21 * level,
-                        pos.z * 0.56 - 0.18,
+                        eye.z * 0.56 - 0.18,
                     );
                     // Ease closer at the entrance while keeping the direction of travel stable.
-                    let approach = (2.12 - pos.xz().distance(TENT.xz())).clamp(0., 1.);
+                    let approach = (2.12 - eye.xz().distance(TENT.xz())).clamp(0., 1.);
                     let close = approach * approach * (3. - 2. * approach);
                     let centre = TENT + Vec3::new(0., 0.82 + pos.y * 0.35, 0.24);
                     (
@@ -355,6 +363,10 @@ fn present(
                 }
             }
             Part::Friend(Toy::Ina, _) if game.awake() => {
+                if game.in_round() {
+                    *t = game.ina_plays_round(fixed.overstep_fraction());
+                    continue;
+                }
                 if let Some((point, scale, yaw)) = game.performance() {
                     *t = Transform::from_translation(point)
                         .with_scale(Vec3::splat(scale))

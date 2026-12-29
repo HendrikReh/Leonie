@@ -52,7 +52,7 @@ enum Toy {
 struct Baked;
 
 /// Solid boxes and bodies, everything that is too high to step on
-fn solids() -> Vec<(Collider, Transform)> {
+pub(crate) fn solids() -> Vec<(Collider, Transform)> {
     let mut all = vec![];
     let mut block = |at: Vec3, size: Vec3, turn: f32| {
         all.push((

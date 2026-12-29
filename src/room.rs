@@ -129,7 +129,17 @@ impl Kit<'_, '_, '_> {
 }
 
 /// A cushion with the outline of a heart, one metre wide
-fn plump_heart() -> Mesh {
+pub(crate) fn plump_heart() -> Mesh {
+    cushion(|a| {
+        let y = 13. * a.cos() - 5. * (2. * a).cos() - 2. * (3. * a).cos() - (4. * a).cos();
+        vec2(0.5 * a.sin().powi(3), 0.03125 * y + 0.04)
+    })
+}
+/// A soft star with five round points, one metre wide
+pub(crate) fn plump_star() -> Mesh {
+    cushion(|a| vec2(a.sin(), a.cos()) * (0.355 + 0.145 * (5. * a).cos()))
+}
+fn cushion(outline: impl Fn(f32) -> Vec2) -> Mesh {
     use bevy::{
         asset::RenderAssetUsages, mesh::Indices, render::render_resource::PrimitiveTopology,
     };
@@ -144,12 +154,8 @@ fn plump_heart() -> Mesh {
             let u = (ring as f32 / RINGS as f32 * PI / 2.).sin();
             for i in 0..AROUND {
                 let a = i as f32 / AROUND as f32 * TAU;
-                let y = 13. * a.cos() - 5. * (2. * a).cos() - 2. * (3. * a).cos() - (4. * a).cos();
-                points.push([
-                    0.5 * a.sin().powi(3) * u,
-                    (0.03125 * y + 0.04) * u,
-                    side * 0.17 * (1. - u * u).max(0.).sqrt(),
-                ]);
+                let edge = outline(a) * u;
+                points.push([edge.x, edge.y, side * 0.17 * (1. - u * u).max(0.).sqrt()]);
                 let next = (i + 1) % AROUND;
                 let at = |ring: u32, i: u32| {
                     base + if ring == 0 {
@@ -419,13 +425,22 @@ fn bedroom(k: &mut Kit) {
         );
     }
     k.parent = None;
-    for n in (4..=16).step_by(2) {
-        let a = n as f32 * TAU / 20.;
-        let p = Vec3::new(a.sin(), 0., a.cos()) * 1.67;
-        k.solid(TENT + p, Vec3::new(0.86, 1.92, 0.65));
+    for (at, size) in tent() {
+        k.solid(at, size);
     }
     toys::arrange(k);
     k.parent = None;
+}
+
+/// Solid boxes of the tent: its wall, open towards the rug, and the piles of toys
+pub(crate) fn tent() -> Vec<(Vec3, Vec3)> {
+    let wall = (4..=16).step_by(2).map(|n| {
+        let a = n as f32 * TAU / 20.;
+        let p = Vec3::new(a.sin(), 0., a.cos()) * 1.67;
+        (TENT + p, Vec3::new(0.86, 1.92, 0.65))
+    });
+    wall.chain(toys::PILES.map(|(x, z, w, d)| (TENT + vec3(x, 0.45, z), vec3(w, 0.9, d))))
+        .collect()
 }
 
 /// Solid boxes of the loft bed with its den, and the slide

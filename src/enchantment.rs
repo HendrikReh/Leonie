@@ -164,7 +164,7 @@ impl Journey {
             return;
         }
         if matches!(w, Door | Flowers) {
-            if self.magic.acting(self.tick) || self.goal == Goal::Hug {
+            if self.magic.acting(self.tick) || self.goal == Goal::Hug || self.in_round() {
                 return;
             }
             self.magic.origin = self.heart.companion;
@@ -195,7 +195,7 @@ impl Journey {
         }
     }
     pub fn garden_hint(&self) -> Option<Line> {
-        if self.passage.start.is_some() {
+        if self.passage.start.is_some() || self.in_round() {
             return None;
         }
         if self.passage.island

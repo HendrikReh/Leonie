@@ -63,6 +63,9 @@ pub struct Flock {
     rests: u64,
     /// Fades the turn out when a hug or a trick begins.
     loose: f32,
+    /// During a game he would give Ina away, so he flies beside Leonie: 1 there
+    visit: f32,
+    guest: Flier,
 }
 
 impl Flock {
@@ -85,9 +88,28 @@ impl Journey {
         let side = self.look.on_screen(vec2(1.22, -0.20));
         self.feet + vec3(side.x, 1.40, side.y)
     }
+    fn fips_home(&self) -> Vec3 {
+        let t = self.tick as f32 * DT;
+        if self.goal == Goal::Hug {
+            // He watches from the side and never covers Ina.
+            return self.feet + vec3(1.42, 1.42 + 0.06 * (t * 2.6).sin(), -0.35);
+        }
+        // While she counts, the camera is close: he waits behind her shoulder.
+        let away = if self.led().is_some() {
+            vec2(-0.85, -0.95)
+        } else {
+            vec2(-0.58, -0.10)
+        };
+        let side = self.look.on_screen(away);
+        self.feet + vec3(side.x, 1.66 + 0.07 * (t * 2.6).sin(), side.y)
+    }
     /// Fips shows the way until they have been to the Heart Tree together.
     fn fips_leads(&self) -> f32 {
-        if self.knows_tree() || self.goal == Goal::Hug || self.magic.acting(self.tick) {
+        if self.knows_tree()
+            || self.goal == Goal::Hug
+            || self.magic.acting(self.tick)
+            || self.in_round()
+        {
             0.
         } else {
             self.arch_open()
@@ -209,11 +231,20 @@ impl Journey {
         let goal = self.fips_leads();
         let away = ARCH + vec3(-0.67, 1.6, 0.54) - self.feet;
         let guide = self.feet + Vec3::Y * 1.53 + vec3(away.x, 0., away.z).clamp_length_max(3.2);
-        let calm = self.goal != Goal::Hug
+        let hug = self.goal == Goal::Hug && self.friends.held.is_none();
+        let (playing, beside) = (self.in_round() || hug, self.fips_home());
+        let calm = !playing
+            && self.goal != Goal::Hug
             && self.performance().is_none()
             && self.playground.fun.is_none()
             && self.travel_time().is_none();
         let flock = &mut self.flock;
+        flock.visit = (flock.visit + if playing { 0.016 } else { -0.016 }).clamp(0., 1.);
+        if flock.visit <= 0. || flock.guest.at.distance(beside) > LOST {
+            flock.guest.appear(if playing { beside } else { head });
+        } else {
+            flock.guest.reach(beside, 3.6, 0.8);
+        }
         flock.lead += (goal - flock.lead).clamp(-0.012, 0.012);
         if flock.lead <= 0. || flock.fips.at.distance(guide) > LOST {
             flock
@@ -250,7 +281,10 @@ impl Journey {
     pub(crate) fn fips_flight(&self, perch: Vec3, ahead: f32) -> Vec3 {
         let flock = &self.flock;
         let guide = flock.fips.was.lerp(flock.fips.at, ahead);
-        let mut at = perch.lerp(guide, ease(flock.lead, 0., 1.));
+        let guest = flock.guest.was.lerp(flock.guest.at, ahead);
+        let mut at = perch
+            .lerp(guide, ease(flock.lead, 0., 1.))
+            .lerp(guest, ease(flock.visit, 0., 1.));
         if let Some(u) = self.fips_round(ahead) {
             // Off the head to the side, behind it and back again
             let a = TAU * ease(u, 0., 1.);
@@ -422,19 +456,22 @@ mod tests {
             }
         }
         assert!((2..=6).contains(&rounds), "{rounds}");
-        // A hug calls him back without a jerk.
+        // For a hug he makes room without a jerk and never covers Ina.
         while j.flock.round.is_none_or(|start| j.tick < start + 110) {
             walk(&mut j, Vec2::ZERO);
         }
         j.goal = Goal::Hug;
-        let mut last = j.fips_flight(Vec3::ZERO, 0.);
-        for _ in 0..40 {
+        let head = j.heart.companion + Vec3::Y * 0.5;
+        let mut last = j.fips_flight(head, 0.);
+        for _ in 0..90 {
             j.tick += 1;
             j.flutter();
-            let now = j.fips_flight(Vec3::ZERO, 0.);
-            assert!(now.distance(last) < 0.09, "{now} {last}");
+            let now = j.fips_flight(head, 0.);
+            assert!(now.distance(last) < 0.11, "{now} {last}");
             last = now;
         }
-        assert!(last.length() < 1e-3);
+        assert!(last.distance(j.fips_home()) < 0.3);
+        let pair = j.feet + vec3(0.43, 0.8, 0.);
+        assert!(last.distance(pair) > 1., "{last}");
     }
 }

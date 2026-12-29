@@ -6,6 +6,7 @@ use crate::{
     bricks::{COUNT, Choice, Kind, Landing, SET},
     controls::{OPTION_MUSIC, Page},
     enchantment::{self, Wonder},
+    games::Noise,
     garden,
     glide::{floating, noise},
     home::{self, Door},
@@ -52,6 +53,7 @@ clips! {
     Flowers; Bubbles; Roots; Hats; Cups; Lumie; Finale;
     Portal; Dust; Bloom;
     Frog 1 2; Purr; InaSniff 1 2 3; InaHappy 1 2 3;
+    Rustle 1 2; Caught;
     Tick 1 2; Cuckoo; Lid 1 2;
     MenuMove; MenuOk; MenuBack;
     RoomAir; HomeAir; GardenAir; PondAir; IslandAir; GlideAir;
@@ -250,6 +252,10 @@ struct Seen {
     crumbs: usize,
     treasure: Option<u64>,
     hidden: Option<u64>,
+    /// Ina's own steps during a game, and what is heard from her
+    patter: Option<i32>,
+    noise: Option<(u64, Noise)>,
+    choice_of_games: Option<crate::games::Sport>,
 }
 
 impl Seen {
@@ -296,6 +302,10 @@ impl Seen {
             crumbs: game.playground.sand.crumbs.len(),
             treasure: game.playground.sand.treasure.map(|t| t.1),
             hidden: game.playground.sand.hidden_at,
+            patter: (game.in_round() && game.games.ina.speed() > 1.)
+                .then(|| (game.heart.step / std::f32::consts::PI).floor() as i32),
+            noise: game.games.noise,
+            choice_of_games: game.games.choice,
         }
     }
 }
@@ -343,6 +353,7 @@ impl Ear {
             self.things(game, &was, &now);
             self.magic(game, &was, &now);
             self.playground(game, &was, &now);
+            self.games(game, &was, &now);
             self.creatures(game, &was, &now, speaking);
         }
         self.seen = Some(now);
@@ -573,6 +584,44 @@ impl Ear {
                 _ => return,
             };
             self.later(game, delay, Cue::new(Clip::InaHappy).gain(0.8));
+        }
+    }
+
+    /// Ina is heard from where she is, so ears can find her as well.
+    fn games(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        let at = game.heart.companion.xz();
+        if let Some(n) = now.patter
+            && now.patter != was.patter
+            && n % 2 == 0
+        {
+            let step = match Place::of(game) {
+                Place::Garden => Clip::StepGrass,
+                _ => Clip::StepRug,
+            };
+            let foot = 5 + (n / 2).rem_euclid(2);
+            self.play(Cue::new(step).tone(foot).gain(0.55 * near(game, at, 3.5)));
+        }
+        if now.noise != was.noise
+            && let Some((_, noise)) = now.noise
+        {
+            match noise {
+                // Clearly louder the closer she gets, but never lost
+                Noise::Giggle => {
+                    let loud = 0.25 + 1.05 * near(game, at, 3.);
+                    self.play(Cue::new(Clip::InaHappy).gain(loud));
+                }
+                Noise::Rustle => {
+                    self.play(Cue::new(Clip::Rustle).gain(0.4 + 0.6 * near(game, at, 5.)))
+                }
+                Noise::Nest => self.play(Cue::new(Clip::Star).tone(7).gain(0.7)),
+                Noise::Found => {
+                    self.play(Cue::new(Clip::Caught));
+                    self.later(game, 95, Cue::new(Clip::InaHappy).gain(0.7));
+                }
+            }
+        }
+        if now.choice_of_games != was.choice_of_games && !now.hug && !was.hug && !game.in_round() {
+            self.play(Cue::new(Clip::Turn).tone(5).gain(0.7));
         }
     }
 

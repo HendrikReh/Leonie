@@ -3,6 +3,7 @@ mod bricks;
 mod controls;
 mod enchantment;
 mod fabric;
+mod games;
 mod garden;
 mod glide;
 mod heart;
@@ -65,7 +66,7 @@ fn main() {
         sky::Skies,
         motes::Motes,
         bricks::show::Building,
-        playground::show::Playing,
+        (playground::show::Playing, games::show::Rounds),
     ))
     .add_systems(Startup, room::build)
     .add_systems(
