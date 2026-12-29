@@ -129,7 +129,7 @@ fn everybody_flies_without_a_jump() {
 #[test]
 fn the_sentence_can_be_read_and_leonie_stays_outside_the_house() {
     let (from, to, words) = WORDS;
-    assert!(to < LENGTH && to - from >= words.split(' ').count() as u64 * 40);
+    assert!(to < LENGTH && to - from >= words.text().split(' ').count() as u64 * 40);
     const { assert!(OFF < IN && IN < LENGTH) };
     let r = perch(REST).size;
     for i in 0..360 {

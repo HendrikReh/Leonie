@@ -13,13 +13,14 @@ use crate::{
     luna::{curve, toward, turn, while_},
     movement::Goal,
     portal::TREE,
+    voice::Line,
 };
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
 pub const LENGTH: u64 = 640;
 /// Start and end of Ina's sentence
-pub const WORDS: (u64, u64, &str) = (40, 600, "Fips, schau mal! Ein Haus für dich!");
+pub const WORDS: (u64, u64, Line) = (40, 600, Line::FipsHouse);
 /// Fips flies off to look at it, and then it is his.
 pub const OFF: u64 = 150;
 pub const IN: u64 = 430;

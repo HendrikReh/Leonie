@@ -14,6 +14,7 @@ use crate::{
     heart::ease,
     luna::{Who, toward, turn, while_},
     movement::Goal,
+    voice::Line,
 };
 use bevy::prelude::*;
 use std::f32::consts::TAU;
@@ -99,6 +100,13 @@ const WAIST: f32 = 0.26;
 /// One calm breath: in, a short rest, out, a longer one
 const BREATH: f32 = 560.;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lungs {
+    In,
+    Out,
+    Sigh,
+}
+
 /// So long he feels a wave, and so long a flower does
 const SIGH: u64 = 340;
 const FELT: u64 = 330;
@@ -125,9 +133,9 @@ const WHIRL: f32 = 210.;
 pub const LENGTH: u64 = 1060;
 /// He sighs, and the leaves fly off his face.
 pub const BARE: u64 = 350;
-pub const WORDS: [(u64, u64, Who, &str); 2] = [
-    (140, 400, Who::Ina, "Leonie, der Hügel atmet!"),
-    (640, 900, Who::Leonie, "Psst! Er schläft."),
+pub const WORDS: [(u64, u64, Who, Line); 2] = [
+    (140, 400, Who::Ina, Line::HillBreathes),
+    (640, 900, Who::Leonie, Line::Hush),
 ];
 const MARK: Vec3 = by(-0.45, 0.01, 2.10);
 const INA: Vec3 = by(-1.40, 0.62, 2.40);
@@ -597,6 +605,31 @@ impl Journey {
         }
         full
     }
+    /// What can be heard of his breath from this very tick on
+    pub fn lungs(&self) -> Option<Lungs> {
+        if !self.passage.glade {
+            return None;
+        }
+        if let Some(t) = self.listening() {
+            // In step with `deep`
+            return match t {
+                90 | 600 => Some(Lungs::In),
+                330 => Some(Lungs::Sigh),
+                830 => Some(Lungs::Out),
+                _ => None,
+            };
+        }
+        if let Some((_, last)) = self.clearing.sighs
+            && (last..last + SIGH).contains(&self.tick)
+        {
+            return (self.tick == last + 105).then_some(Lungs::Sigh);
+        }
+        match self.tick % BREATH as u64 {
+            0 => Some(Lungs::In),
+            245 => Some(Lungs::Out),
+            _ => None,
+        }
+    }
     /// How strongly the air comes out of his nose
     pub fn blows(&self, ahead: f32) -> f32 {
         ((self.breath(ahead - 2.) - self.breath(ahead + 2.)) * 36.).clamp(0., 1.)
@@ -726,7 +759,7 @@ impl Journey {
         let look = if tells { self.feet } else { HEAD };
         Some((INA, toward(self.heart.companion, look)))
     }
-    pub(crate) fn hill_words(&self) -> Option<(Who, &'static str)> {
+    pub(crate) fn hill_words(&self) -> Option<(Who, Line)> {
         let t = self.listening()?;
         let word = WORDS.iter().find(|w| (w.0..w.1).contains(&t))?;
         Some((word.2, word.3))
@@ -777,22 +810,22 @@ impl Journey {
             .find(|yaw| clear(*yaw))
             .unwrap_or(0.)
     }
-    /// What is written while nobody speaks. The narrator says it later.
-    pub fn glade_title(&self) -> Option<&'static str> {
+    /// What the narrator says while nobody else speaks
+    pub fn glade_title(&self) -> Option<Line> {
         if !self.passage.glade || self.acting() || self.goal == Goal::Hug {
             return None;
         }
         let since = self.tick - self.clearing.came;
         Some(if since < 520 {
-            "Die Lichtung im Flüsterwald"
+            Line::Clearing
         } else if self.nearby(DOOR, 2.1) {
-            "Hier geht es zurück zum Herzbaum."
+            Line::WayBack
         } else if !self.passage.bear {
-            "Was ist das für ein Hügel?"
+            Line::WhatHill
         } else if self.chorus(0.).is_some() {
-            "Alle Riesenblumen sind wach!"
+            Line::AllAwake
         } else {
-            "Weckt die Riesenblumen!"
+            Line::WakeFlowers
         })
     }
 

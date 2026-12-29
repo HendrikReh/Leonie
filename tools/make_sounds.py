@@ -738,6 +738,254 @@ def InaHappy(i):
     return k.room(s.x, 0.4, 0.09)
 
 
+# Herzbaum und Flüsterwald ------------------------------------------------------
+
+
+@sound(-25, 3)
+def Petal(i):
+    """Off a blossom of the way up: the petals give in and spring back. The game raises it from step to step."""
+    t = k.time(0.6)
+    f = 172 * (1 + 0.9 * (1 - np.exp(-t / 0.11))) * (1 + 0.04 * np.exp(-t / 0.16) * np.sin(2 * np.pi * (11 + i) * t))
+    x = np.sin(2 * np.pi * np.cumsum(f) / k.RATE) * np.exp(-t / 0.12) * np.clip(t / 0.008, 0, 1)
+    s = k.Score(1.6).add(x, 0, 0.55)
+    s.add(k.noise(0.22, 700, 3200, 801 + i) * k.swell(0.22, 0.02, 0.19), 0, 0.22)
+    for j, note in enumerate(((65, 72), (69, 72), (65, 69))[i]):
+        s.add(k.string(note, 1.2, 0.34, 0.5), 0.03 + 0.055 * j, side=-0.2 + 0.4 * j)
+    s.add(k.bell(84, 0.9, 0.07), 0.12)
+    return k.room(s.x, 0.9, 0.18, 6000)
+
+
+@sound(-26, 2)
+def PetalLand(i):
+    """Soft feet on a big blossom, and it answers"""
+    s = k.Score(1.6)
+    puff = k.noise(0.18, 160, 1100, 811 + i) * k.swell(0.18, 0.008, 0.16)
+    t = k.time(0.3)
+    thump = np.sin(2 * np.pi * np.cumsum(96 * (1 + 0.5 * np.exp(-t / 0.03))) / k.RATE) * np.exp(-t / 0.06)
+    s.add(puff, 0, 0.55).add(thump * np.clip(t / 0.004, 0, 1), 0, 0.6)
+    s.add(k.kalimba(65, 1.3, 0.42), 0.02).add(k.kalimba(77, 1.0, 0.14), 0.06 + 0.02 * i, side=0.3)
+    return k.room(s.x, 0.8, 0.16, 5000)
+
+
+def rustling(seconds, seed, low=1100, high=4800):
+    """A leaf or a petal unfolds: many tiny folds, quicker in the middle"""
+    r = k.rng(seed)
+    x = k.noise(seconds, low, high, seed) * k.swell(seconds, seconds * 0.4, seconds * 0.6) * 0.35
+    for at in np.sort(r.beta(2, 2.6, int(26 * seconds) + 5)) * seconds * 0.9:
+        n = r.uniform(0.012, 0.04)
+        grain = k.noise(n, low, high, int(at * 9999) + seed) * k.swell(n, n * 0.2, n * 0.8)
+        j = int(at * k.RATE)
+        x[j : j + len(grain)] += grain[: len(x) - j] * r.uniform(0.2, 0.8)
+    return x
+
+
+@sound(-26)
+def Unfold(_):
+    """One blossom of the way up opens. Each next one is a step higher."""
+    s = k.Score(2.2)
+    s.add(rustling(0.5, 821), 0, 0.28)
+    for i, note in enumerate((65, 72, 77)):
+        s.add(k.string(note, 1.6, 0.30, 0.45), 0.10 + i * 0.075, side=-0.35 + 0.35 * i)
+    s.add(k.bell(89, 1.3, 0.09), 0.36)
+    return k.room(s.x, 1.2, 0.24, 6500)
+
+
+def shy(notes, seconds, vowel, seed):
+    """Fussel speaks no words. A small, airy voice like a breath through wool."""
+    return voice(notes, seconds, vowel, seed, 0.16)
+
+
+OO = ((430, 1.0), (900, 0.30), (2700, 0.05))
+EE = ((400, 1.0), (2300, 0.30), (3100, 0.12))
+
+
+@sound(-30)
+def FusselPeek(_):
+    """Hm? Is anybody there?"""
+    s = k.Score(1.1).add(shy([(0, 76), (0.35, 75), (1, 82)], 0.42, OO, 831), 0.02, 0.7)
+    return k.room(s.x, 0.6, 0.14, 4500)
+
+
+@sound(-28)
+def FusselHappy(_):
+    """The blossom is in his hands."""
+    s = k.Score(1.8)
+    s.add(shy([(0, 79), (0.5, 84), (1, 83)], 0.26, OO, 841), 0, 0.55)
+    s.add(shy([(0, 82), (0.45, 89), (0.8, 88), (1, 86)], 0.62, OO, 842), 0.25, 0.8)
+    return k.room(s.x, 0.8, 0.2, 5000)
+
+
+@sound(-28)
+def FusselFright(_):
+    """Somebody has seen him. A little jump, no scream."""
+    s = k.Score(1.6)
+    s.add(shy([(0, 82), (0.25, 91), (1, 87)], 0.24, EE, 851), 0, 0.7)
+    s.add(shy([(0, 81), (0.3, 80), (0.6, 78), (1, 74)], 0.42, OO, 852), 0.36, 0.45)
+    return k.room(s.x, 0.6, 0.14, 4500)
+
+
+@sound(-33, 3)
+def Patter(i):
+    """One of his quick feet, a ball of wool on the grass"""
+    n = 0.09
+    t = k.time(n)
+    x = np.sin(2 * np.pi * np.cumsum((210 + 24 * i) * (1 + 0.7 * np.exp(-t / 0.012))) / k.RATE) * np.exp(-t / 0.018)
+    x += 0.7 * k.noise(n, 500, 2600, 861 + i) * np.exp(-t / 0.014)
+    return k.room(x * np.clip(t / 0.003, 0, 1), 0.3, 0.08, 4000)
+
+
+@sound(-25)
+def Pluck(_):
+    """The blossom comes off its twig."""
+    s = k.Score(2.4)
+    t = k.time(0.12)
+    pop = np.sin(2 * np.pi * np.cumsum(340 + 520 * t / 0.12) / k.RATE) * np.exp(-t / 0.028) * np.clip(t / 0.002, 0, 1)
+    s.add(pop, 0, 0.6).add(rustling(0.5, 871), 0.03, 0.25)
+    for i, note in enumerate((89, 86, 81, 77)):
+        s.add(k.musicbox(note, 1.4, 0.20), 0.10 + i * 0.11, side=0.4 - 0.25 * i)
+    return k.room(s.x, 1.1, 0.24, 6500)
+
+
+@sound(-30)
+def Wool(_):
+    """Luna's ball of wool rolls out of its hiding place, slower and slower."""
+    n = 1.75
+    t = k.time(n)
+    far = 1 - (1 - np.clip(t / 1.6, 0, 1)) ** 2
+    turns = 5.2 / (2 * np.pi * 0.155) * far
+    pace = np.clip(1 - t / 1.62, 0, 1)
+    bump = 0.35 + 0.65 * np.clip(np.sin(2 * np.pi * turns * 2), 0, 1) ** 2
+    x = (k.noise(n, 130, 620, 881) + 0.35 * k.noise(n, 900, 2600, 882)) * bump * pace**0.7
+    s = k.Score(2.2).add(x * np.clip(t / 0.05, 0, 1), 0, 0.8)
+    s.add(k.kalimba(72, 0.7, 0.10), 1.52)
+    return k.room(s.x, 0.4, 0.1, 4000)
+
+
+@sound(-25)
+def Glimmer(_):
+    """The bud wakes for a moment, sighs and falls asleep again. In step with gate.rs."""
+    s = k.Score(3.4)
+    n = 2.1
+    t = k.time(n)
+    glow = np.clip((t - 0.05) / 0.5, 0, 1) ** 2 * np.cos(np.clip((t - 1.1) / 1.0, 0, 1) * np.pi / 2) ** 2
+    for i, note in enumerate((65, 72, 77)):
+        s.add(np.sin(2 * np.pi * k.pitch(note) * t + 0.3 * np.sin(2 * np.pi * 5 * t)) * glow, 0, 0.14, side=-0.4 + 0.4 * i)
+    for at, note, gain in ((0.08, 77, 0.24), (0.24, 81, 0.24), (0.42, 84, 0.26), (1.15, 81, 0.18), (1.42, 77, 0.15), (1.75, 72, 0.12)):
+        s.add(k.musicbox(note, 1.5, gain), at, side=np.sin(at * 5) * 0.4)
+    s.add(k.noise(0.9, 500, 1700, 891) * k.swell(0.9, 0.35, 0.5), 1.1, 0.07)
+    return k.room(s.x, 1.4, 0.28, 6500)
+
+
+@sound(-21)
+def GateOpen(_):
+    """The bud becomes a gate as tall as Leonie: leaves first, then both rings of petals, then the wood is heard."""
+    s = k.Score(5.7)
+    for i in range(6):
+        s.add(rustling(1.3, 901 + i, 400, 2200), 0.05 + 0.12 * i, 0.30, side=np.sin(i * 2.4) * 0.7)
+    for i in range(9):
+        s.add(rustling(1.1, 911 + i), 0.40 + 0.09 * i, 0.20, side=np.sin(i * 1.9) * 0.8)
+    for i, note in enumerate((41, 53, 60, 65, 69)):
+        s.add(k.bows(note, 3.9, 0.22), 0.1 + 0.14 * i, side=(i - 2) * 0.35)
+    for i, note in enumerate((58, 62, 65, 70, 74)):
+        s.add(k.bows(note, 2.7, 0.20), 2.8 + 0.05 * i, side=(2 - i) * 0.35)
+    for i, note in enumerate((53, 57, 60, 65, 69, 72, 77, 81, 84, 89)):
+        s.add(k.string(note, 2.2, 0.26, 0.42), 0.45 + 2.5 * (i / 10) ** 0.9, side=-0.7 + 0.155 * i)
+    # Out of the open blossom comes the air of the wood.
+    n = 3.4
+    s.add(k.noise(n, 260, 1500, 931) * k.swell(n, 1.4, 1.8), 1.6, 0.12)
+    for at, note in ((3.0, 77), (3.22, 81), (3.44, 84), (3.70, 89), (4.1, 86), (4.32, 89)):
+        s.add(k.bell(note, 2.0, 0.15), at, side=np.sin(at * 7) * 0.6)
+        s.add(k.musicbox(note - 12, 1.9, 0.14), at)
+    return k.room(s.x, 1.5, 0.30, 7000)
+
+
+@sound(-25)
+def Through(_):
+    """Between the petals into the other place: one soft gust with leaves in it"""
+    n = 1.7
+    t = k.time(n)
+    s = k.Score(2.9)
+    for side, seed in ((-0.8, 941), (0.8, 942)):
+        hum = k.noise(n, 240, 900, seed) + 0.5 * k.noise(n, 900, 3800, seed + 5) * (t / n)
+        s.add(hum * k.swell(n, 0.75, 0.85), 0.08 * (side > 0), 0.40, side)
+    s.add(rustling(1.0, 951), 0.45, 0.16)
+    for i, note in enumerate((65, 72, 77, 81, 84)):
+        s.add(k.string(note, 1.5, 0.17, 0.4), 0.30 + i * 0.12, side=-0.6 + 0.3 * i)
+    return k.room(s.x, 1.7, 0.3, 6500)
+
+
+@sound(-24)
+def Updraft(_):
+    """The warm wind takes both of them up into the nest."""
+    n = 3.3
+    t = k.time(n)
+    s = k.Score(4.6)
+    for side, seed in ((-0.7, 961), (0.7, 962)):
+        low = k.noise(n, 200, 620, seed) * np.cos(t / n * np.pi / 2) ** 0.5
+        high = k.noise(n, 700, 2600, seed + 4) * np.sin(t / n * np.pi / 2)
+        gust = 1 + 0.25 * np.sin(2 * np.pi * 1.3 * t + side)
+        s.add((low + 0.7 * high) * gust * k.swell(n, 0.35, 1.1), 0, 0.42, side)
+    for i, note in enumerate((53, 60, 65, 67, 69, 72, 77, 79, 81, 84, 89)):
+        s.add(k.string(note, 1.7, 0.17, 0.4), 0.15 + 0.265 * i, side=np.sin(i * 1.3) * 0.7)
+    s.add(k.bell(89, 1.4, 0.08), 3.1).add(k.bell(93, 1.4, 0.07), 3.2)
+    return k.room(s.x, 1.6, 0.26, 6500)
+
+
+def breath(n, low, high, seed, rise, lung):
+    """Air through a very big, very soft nose. `rise` bends the colour up or down."""
+    t = k.time(n) / n
+    x = np.zeros(len(t))
+    for i in range(5):
+        c = np.sqrt(low * high) * 2 ** (rise * (i / 4 - 0.5))
+        x += k.noise(n, c * 0.62, c * 1.6, seed + i) * np.clip(1 - np.abs(t * 4 - i), 0, 1) ** 0.5
+    x += lung * k.noise(n, 110, 240, seed + 9)
+    return x
+
+
+@sound(-31)
+def BreathIn(_):
+    """The hill fills itself with air. As long as the calm breath in glade.rs."""
+    n = 2.15
+    return k.room(breath(n, 330, 800, 971, 0.7, 0.35) * k.swell(n, 1.0, 0.75), 0.9, 0.16, 3200)
+
+
+@sound(-29)
+def BreathOut(_):
+    """And lets it go, with a little hum of comfort at the end"""
+    n = 2.5
+    t = k.time(n)
+    x = breath(n, 230, 560, 981, -0.8, 0.55) * k.swell(n, 0.55, 1.7)
+    f = 104 * (1 - 0.06 * t / n)
+    hum = sum(np.sin(2 * np.pi * h * np.cumsum(f) / k.RATE) / h**1.1 for h in (1, 2, 3, 4))
+    x += 0.11 * hum * (0.75 + 0.25 * np.sin(2 * np.pi * 9 * t)) * k.swell(n, 0.8, 1.3)
+    return k.room(x, 0.9, 0.16, 2800)
+
+
+@sound(-25)
+def Sigh(_):
+    """A long, happy sigh. In the scene it blows the leaves off his face."""
+    n = 2.4
+    t = k.time(n)
+    x = breath(n, 260, 900, 991, -1.1, 0.6) * k.swell(n, 0.22, 1.7)
+    f = np.interp(t / n, (0, 0.18, 1), (128, 146, 92))
+    phase = 2 * np.pi * np.cumsum(f) / k.RATE
+    hum = sum(np.sin(h * phase) / h**0.9 for h in range(1, 7))
+    x += 0.15 * k.band(hum, 90, 900) * k.swell(n, 0.35, 1.6)
+    return k.room(x, 1.1, 0.2, 3600)
+
+
+@sound(-27)
+def LeavesFly(_):
+    """Twelve big leaves whirl away."""
+    s = k.Score(3.0)
+    r = k.rng(1001)
+    for i in range(12):
+        n = r.uniform(0.35, 0.8)
+        flap = 0.45 + 0.55 * np.sin(2 * np.pi * r.uniform(8, 14) * k.time(n) + i) ** 2
+        s.add(rustling(n, 1002 + i, 700, 4200) * flap, 0.05 + 0.13 * i + r.uniform(0, 0.08), 0.5 * (1 - i / 18), side=-0.8 + 0.145 * i)
+    return k.room(s.x, 1.0, 0.18, 5500)
+
+
 # Verstecken und Fangen --------------------------------------------------------
 
 
@@ -917,6 +1165,44 @@ def GlideAir(_):
         wave = sum(np.sin(2 * np.pi * (f + d / n) * t + i) for d in (-1, 0, 1))
         s.x += k.pan(wave * (0.6 + 0.4 * np.sin(2 * np.pi * (i % 2 + 1) * t / n + i * 1.7)) * 0.03, np.sin(i * 1.7) * 0.6)
     return s.room(1.2, 0.2, 6000)
+
+
+@sound(-35, loop=True)
+def WoodAir(_):
+    """The Whispering Woods: slow leaves far up, a drop, a bird behind many trees"""
+    n = 36
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(150, 620, 1021, 0.22 * (1 + 0.45 * np.sin(2 * np.pi * 3 * t / n)))
+    s.air(1300, 4200, 1023, 0.075 * (1 + 0.7 * np.sin(2 * np.pi * 4 * t / n + 1.2)))
+    # The whisper: two gusts of leaves talk to each other from left and right.
+    for i, at in enumerate((2.0, 5.2, 12.8, 15.6, 23.5, 26.9)):
+        m = 2.8
+        gust = k.noise(m, 1700, 5200, 1031 + i) * k.swell(m, 1.1, 1.6) * (0.7 + 0.3 * np.sin(2 * np.pi * 5.5 * k.time(m)))
+        s.add(gust, at, 0.075, side=(-0.75, 0.75)[i % 2])
+    for at, note, side in ((8.4, 74, -0.6), (9.1, 70, -0.6), (20.1, 77, 0.7), (20.7, 74, 0.7), (21.3, 70, 0.7), (32.2, 74, 0.1), (32.9, 70, 0.1)):
+        s.add(k.flute(note, 0.55, 0.055), at, side=side)
+    r = k.rng(1041)
+    for i in range(13):
+        s.add(drop(r.uniform(700, 1500), 0.05), i * n / 13 + r.uniform(0, 2), 0.05, r.uniform(-0.8, 0.8))
+    return s.room(2.4, 0.5, 4200)
+
+
+@sound(-33, loop=True)
+def WindAir(_):
+    """The warm wind between the yellow and white flowers"""
+    n = 9
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(240, 760, 1051, 0.45 * (1 + 0.4 * np.sin(2 * np.pi * 3 * t / n)))
+    s.air(900, 2600, 1053, 0.16 * (1 + 0.6 * np.sin(2 * np.pi * 4 * t / n + 1)))
+    for i, note in enumerate((65, 69, 72, 77)):
+        f = round(k.pitch(note) * n) / n
+        wave = sum(np.sin(2 * np.pi * (f + d / n) * t + i) for d in (-2, 0, 2))
+        s.x += k.pan(wave * (0.5 + 0.5 * np.sin(2 * np.pi * (i % 3 + 1) * t / n + i * 2.1)) * 0.025, np.sin(i * 2.3) * 0.7)
+    for i, note in enumerate((84, 89, 81, 86, 77)):
+        s.add(k.bell(note, 1.6, 0.03), 0.6 + i * n / 5, side=(-1) ** i * 0.6)
+    return s.room(1.5, 0.3, 5500)
 
 
 def main():

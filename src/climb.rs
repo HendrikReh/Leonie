@@ -132,6 +132,14 @@ impl Climb {
     pub fn lifted(&self) -> bool {
         self.lift.is_some()
     }
+    /// The step she stands on, 0 is the first one above the grass.
+    pub fn step(&self) -> Option<usize> {
+        self.on.map(level)
+    }
+    /// How many blossoms have grown in the gaps to help her
+    pub fn helpers(&self) -> usize {
+        self.grown.iter().flatten().count()
+    }
     /// The blossom to reach next
     pub fn next(&self) -> Option<usize> {
         let next = self.last.map_or(0, |i| level(i) + 1);

@@ -2,6 +2,7 @@ use crate::{
     Journey, Menu, Profiles,
     controls::Page,
     glide::noise,
+    luna::Who,
     movement::{Goal, Interaction, MAX_BOUNCE},
     play::Toy,
 };
@@ -17,6 +18,10 @@ macro_rules! lines {
             const ALL: &[Self] = &[$(Self::$id,)+];
             pub fn text(self) -> &'static str {
                 match self { $(Self::$id => $text,)+ }
+            }
+            #[cfg(test)]
+            pub fn speaker(self) -> &'static str {
+                match self { $(Self::$id => stringify!($speaker),)+ }
             }
             fn personal_file(self) -> Option<&'static str> {
                 match self { $(Self::$id => (stringify!($speaker) == "Leonie").then_some(concat!(stringify!($id), ".wav")),)+ }
@@ -125,6 +130,29 @@ lines! {
     PetalReply, Guide, "Lu!";
     PetalHigh, Guide, "Li!";
     LoveToo, Ina, "Ich hab dich auch lieb!";
+    Missing, Ina, "Da fehlt ja eine Blüte!";
+    FipsHouse, Ina, "Fips, schau mal! Ein Haus für dich!";
+    SleepyBud, Ina, "Sie schläft wieder ein. Komm, wir umarmen uns!";
+    HillBreathes, Ina, "Leonie, der Hügel atmet!";
+    TalkToo, Leonie, "Du kannst ja auch sprechen!";
+    Hush, Leonie, "Psst! Er schläft.";
+    Yarn, Luna, "Ach, diese Wolle!";
+    Professor, Luna, "Natürlich. Ich bin Professor Luna.";
+    NotMe, Luna, "Das war ich nicht.";
+    SixBoughs, Luna, "Sechs Äste schlafen noch. Klettert hinauf!";
+    Somebody, Luna, "Die Blüte? Ich glaube, jemand braucht sie.";
+    GoldenWay, Luna, "Die goldene Blüte zeigt euch den Weg.";
+    TwiceFloat, Luna, "Zweimal springen, dann schweben!";
+    ClimbUp, Guide, "Klettert die Blüten hinauf!";
+    GlimmerBud, Guide, "Ganz oben! Da glimmt eine Knospe!";
+    WoodGate, Guide, "Das Tor zum Flüsterwald!";
+    IntoWood, Guide, "Hinein in den Flüsterwald!";
+    WarmWind, Guide, "Der warme Wind trägt euch zum Tor!";
+    Clearing, Guide, "Die Lichtung im Flüsterwald.";
+    WhatHill, Guide, "Was ist das für ein Hügel?";
+    WakeFlowers, Guide, "Weckt die Riesenblumen!";
+    AllAwake, Guide, "Alle Riesenblumen sind wach!";
+    WayBack, Guide, "Hier geht es zurück zum Herzbaum.";
     HideInvite, Ina, "Zähl bis fünf! Ich verstecke mich!";
     CountInvite, Ina, "Versteck dich, Leonie! Ich zähle bis fünf!";
     One, Leonie, "Eins!";
@@ -208,9 +236,19 @@ impl Cuddles {
 }
 
 impl Line {
-    /// Ticks a sentence of the games with Ina takes
+    /// Ticks a sentence takes that somebody says to somebody else
     pub fn lasts(self) -> u64 {
         match self {
+            Self::Missing | Self::TalkToo | Self::NotMe => 155,
+            Self::Yarn => 175,
+            Self::FipsHouse => 275,
+            Self::SleepyBud => 300,
+            Self::HillBreathes => 205,
+            Self::Hush => 198,
+            Self::Professor => 310,
+            Self::SixBoughs => 345,
+            Self::Somebody => 375,
+            Self::GoldenWay | Self::TwiceFloat => 240,
             Self::HideInvite | Self::WhereIs => 305,
             Self::CountInvite | Self::InaRuns => 335,
             Self::InaFound | Self::FoundInaToo => 260,
@@ -227,6 +265,11 @@ impl Line {
             return line;
         }
         if let Some(line) = game.game_line().or_else(|| game.task_line()) {
+            return line;
+        }
+        if game.goal != Goal::Hug
+            && let Some(line) = game.wood_line()
+        {
             return line;
         }
         if game.enchanted()
@@ -301,7 +344,7 @@ impl Line {
                 I::Return => Some(Self::Home),
                 I::Inspect => Some(Self::Touch),
                 I::BackGarden => Some(Self::BackGarden),
-                I::Wind => None, // Only written until the narrator has said it.
+                I::Wind => None, // The title above speaks of it.
                 I::Investigate => Some(Self::Peek),
                 I::Lift(_) => Some(Self::TakeBlock),
                 I::Set if game.bricks.on_top() => Some(Self::Stack),
@@ -400,7 +443,12 @@ struct Narration {
     hint: Option<Line>,
     due: u64,
     heard: std::collections::HashSet<Line>,
+    /// Luna's last tip. She does not repeat herself to somebody who runs in circles.
+    tip: Option<(u64, Line)>,
 }
+
+/// So long Luna waits until she says the same thing again.
+const AGAIN: u64 = 2500;
 
 impl Narration {
     fn next(&mut self, game: &Journey, tips: bool, busy: bool) -> Option<Line> {
@@ -415,10 +463,32 @@ impl Narration {
             self.hint = None;
             return cue;
         }
-        if game.acting() {
+        // Leonie, Ina and Luna talk to each other at the Heart Tree and in the wood.
+        if let Some((who, line)) = game.spoken() {
+            if self.main == Some(line) {
+                return None;
+            }
+            self.main = Some(line);
+            self.hint = None;
+            // The narrator does not say the same thing once more.
+            if line == Line::SixBoughs {
+                self.heard.insert(Line::ClimbUp);
+            }
+            if who == Who::Luna && !game.acting() {
+                if self.tip.is_some_and(|(t, l)| l == line && tick < t + AGAIN) {
+                    return None;
+                }
+                self.tip = Some((tick, line));
+            }
+            return Some(line);
+        }
+        let scene = game.opening().and_then(|_| game.gate_title());
+        if scene.is_none() && game.acting() {
             return None; // The narrator listens.
         }
-        let event = game.travel_line().or_else(|| game.game_line());
+        let event = scene
+            .or_else(|| game.travel_line())
+            .or_else(|| game.game_line());
         if let Some(line) = event.or_else(|| {
             if game.enchanted() && game.goal != Goal::Hug && !game.in_round() {
                 game.garden_reaction()
@@ -431,6 +501,9 @@ impl Narration {
             }
             self.main = Some(line);
             self.hint = None;
+            if scene.is_some() {
+                self.heard.insert(line);
+            }
             return Some(line);
         }
         let main = Line::main(game);
@@ -449,8 +522,14 @@ impl Narration {
         }
         if self.main != Some(main) {
             self.main = Some(main);
-            // Skip the pickup instruction if she immediately starts a hug.
-            self.main_due = tick + if game.goal == Goal::Carry { 40 } else { 0 };
+            self.main_due = tick
+                + match main {
+                    // First the flowers sing.
+                    Line::AllAwake => 310,
+                    // Skip the pickup instruction if she immediately starts a hug.
+                    _ if game.goal == Goal::Carry => 40,
+                    _ => 0,
+                };
         }
         // A child's own take can be longer than the hug animation.
         if game.goal == Goal::Follow && busy && self.main_due != u64::MAX {
@@ -458,9 +537,7 @@ impl Narration {
         }
         if tick >= self.main_due {
             self.main_due = u64::MAX;
-            // About the clearing nobody has said anything yet.
-            let known = !game.passage.glade;
-            if game.goal == Goal::Hug || known && self.heard.insert(main) {
+            if game.goal == Goal::Hug || self.heard.insert(main) {
                 return Some(main);
             }
         }
@@ -546,7 +623,12 @@ mod tests {
             .iter()
             .position(|l| *l == Line::HideInvite)
             .unwrap();
-        for &line in &Line::ALL[first..] {
+        let told = Line::ALL
+            .iter()
+            .filter(|l| l.speaker() == "Luna")
+            .chain(&[Line::Missing, Line::FipsHouse, Line::SleepyBud])
+            .chain(&[Line::HillBreathes, Line::TalkToo, Line::Hush]);
+        for &line in Line::ALL[first..].iter().chain(told) {
             let clip = line.clip();
             let sound = clip.decoder();
             let rate = f32::from(sound.channels().get()) * sound.sample_rate().get() as f32;
@@ -618,6 +700,122 @@ mod tests {
         assert_eq!(heard, crate::heart::CUES);
         j.wake();
         assert_eq!(voice.next(&j, false, false), Some(Line::Explore));
+    }
+
+    /// Everything somebody says until nobody is acting any more, and when
+    fn told(j: &mut Journey, voice: &mut Narration, step: impl Fn(&mut Journey)) -> Vec<Line> {
+        let mut heard: Vec<(u64, Line)> = Vec::new();
+        for _ in 0..3000 {
+            let busy = heard.last().is_some_and(|(t, l)| j.tick < t + l.lasts());
+            if let Some(line) = voice.next(j, false, busy) {
+                assert!(!busy, "{line:?} interrupts {:?}", heard.last());
+                heard.push((j.tick, line));
+            }
+            j.tick += 1;
+            step(j);
+        }
+        heard.into_iter().map(|(_, line)| line).collect()
+    }
+
+    #[test]
+    fn nobody_is_interrupted_at_the_trunk_and_the_narrator_does_not_repeat_luna() {
+        let mut j = Journey::checkpoint(true);
+        j.passage.island = true;
+        j.passage.bloomed = true;
+        j.feet = crate::portal::LAND;
+        j.stage_meeting(0);
+        let mut voice = Narration::default();
+        let heard = told(&mut j, &mut voice, |j| {
+            if let Some(t) = j.meeting() {
+                j.meet(t);
+            }
+        });
+        assert_eq!(heard, crate::luna::WORDS.map(|w| w.3));
+        // Up in the nest there is something new to talk about.
+        j.climb.best = crate::climb::TOP + 1;
+        assert_eq!(voice.next(&j, true, false), Some(Line::GlimmerBud));
+    }
+
+    #[test]
+    fn the_hug_ends_what_ina_says_about_the_bud() {
+        let mut j = Journey::checkpoint(true);
+        j.tick = 2000;
+        j.passage.island = true;
+        j.passage.bloomed = true;
+        j.passage.luna = true;
+        j.passage.home = true;
+        j.lumies.saved = 1;
+        j.feet = crate::climb::perch(crate::climb::TOP).at + Vec3::Y * 0.01;
+        j.arrive(crate::climb::TOP);
+        let mut voice = Narration::default();
+        let mut heard = vec![];
+        for t in 0..3000 {
+            match t {
+                400 => j.wave(false),
+                // Right into her sentence
+                700 => {
+                    j.goal = Goal::Hug;
+                    j.hug_start = j.tick;
+                    j.cuddles.line = Some(Line::Love);
+                }
+                _ => (),
+            }
+            heard.extend(voice.next(&j, false, false));
+            j.tick += 1;
+            match j.opening() {
+                Some(t) => j.open_gate(t),
+                None => j.try_gate(),
+            }
+        }
+        assert_eq!(heard.last(), Some(&Line::WoodGate), "{heard:?}");
+        for line in [Line::SleepyBud, Line::WoodGate] {
+            assert_eq!(heard.iter().filter(|l| **l == line).count(), 1, "{heard:?}");
+        }
+    }
+
+    #[test]
+    fn luna_repeats_a_tip_only_after_a_while() {
+        let mut j = Journey::checkpoint(true);
+        j.passage.island = true;
+        j.passage.bloomed = true;
+        j.passage.luna = true;
+        j.climb.best = crate::climb::TOP + 1;
+        let mut voice = Narration::default();
+        let mut visit = |j: &mut Journey, wait: u64| {
+            j.feet = crate::portal::LAND;
+            j.visit_luna();
+            voice.next(j, false, false);
+            j.tick += wait;
+            j.feet = crate::luna::HOME + vec3(1.1, 0.01, 1.2);
+            j.visit_luna();
+            assert_eq!(j.luna_says(), Some(Line::Somebody));
+            voice.next(j, false, false)
+        };
+        assert_eq!(visit(&mut j, 50), Some(Line::Somebody));
+        assert_eq!(visit(&mut j, 400), None);
+        assert_eq!(visit(&mut j, 400), None);
+        assert_eq!(visit(&mut j, AGAIN), Some(Line::Somebody));
+    }
+
+    #[test]
+    fn the_narrator_speaks_about_the_wood_once() {
+        let mut j = Journey::checkpoint(true);
+        j.tick += 1000;
+        j.passage.luna = true;
+        j.passage.bear = true;
+        j.stage_glade(crate::glade::CENTER + vec3(0., 0.01, 4.));
+        let mut voice = Narration::default();
+        assert_eq!(voice.next(&j, true, false), Some(Line::WakeFlowers));
+        let door = crate::glade::DOOR + vec3(0.7, 0.01, 0.5);
+        for _ in 0..3 {
+            for feet in [door, crate::glade::CENTER + vec3(0., 0.01, 4.)] {
+                j.feet = feet;
+                j.tick += 400;
+                let line = voice.next(&j, false, false);
+                assert!(line.is_none() || line == Some(Line::WayBack), "{line:?}");
+            }
+        }
+        assert!(voice.heard.contains(&Line::WayBack));
     }
 
     #[test]

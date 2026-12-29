@@ -12,6 +12,7 @@ use crate::{
     luna::{curve, toward},
     movement::Goal,
     portal::TREE,
+    voice::Line,
 };
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -23,11 +24,9 @@ pub const LENGTH: u64 = 960;
 const LET_GO: u64 = 130;
 pub const OPEN: u64 = 150;
 /// The narrator says it when the wood can be seen.
-pub const TITLE: (u64, u64, &str) = (580, 960, "Das Tor zum Flüsterwald!");
+pub const TITLE: (u64, u64, Line) = (580, 960, Line::WoodGate);
 /// Ina's sentence after the glow has faded: start and end after a wave
-pub const SLEEPY: (u64, u64, &str) = (190, 900, "Sie schläft wieder ein. Komm, wir umarmen uns!");
-/// Close to the open blossom, see glade.rs for the way through
-const ENTER: &str = "Hinein in den Flüsterwald!";
+pub const SLEEPY: (u64, u64, Line) = (205, 900, Line::SleepyBud);
 
 const fn by(x: f32, y: f32, z: f32) -> Vec3 {
     vec3(TREE.x + x, y, TREE.z + z)
@@ -240,14 +239,20 @@ impl Journey {
     }
 
     /// Ina's words after the wave, as long as they stay in the nest
-    pub(crate) fn sleepy(&self) -> Option<&'static str> {
+    pub(crate) fn sleepy(&self) -> Option<Line> {
         let (first, last) = self.bud.glow?;
         let shown = self.tick >= first + SLEEPY.0 && self.tick < last + SLEEPY.1;
-        (shown && self.under_the_bud() && !self.passage.gate && self.goal != Goal::Hug)
-            .then_some(SLEEPY.2)
+        let asleep = !self.passage.gate && self.opening().is_none();
+        (shown && self.under_the_bud() && asleep && self.goal != Goal::Hug).then_some(SLEEPY.2)
     }
-    /// What the narrator says about the gate, only written so far
-    pub fn gate_title(&self) -> Option<&'static str> {
+    /// She is saying it right now.
+    pub(crate) fn explains(&self) -> bool {
+        let start = self.bud.glow.map_or(0, |g| g.0 + SLEEPY.0);
+        self.sleepy()
+            .is_some_and(|line| self.tick < start + line.lasts())
+    }
+    /// What the narrator says about the gate. See glade.rs for the way through.
+    pub fn gate_title(&self) -> Option<Line> {
         if let Some(t) = self.opening() {
             return (TITLE.0..TITLE.1).contains(&t).then_some(TITLE.2);
         }
@@ -256,7 +261,28 @@ impl Journey {
             && self.climb.on == Some(TOP)
             && self.goal != Goal::Hug
             && !self.acting();
-        (close && self.feet.xz().distance(GATE.xz()) < 0.95).then_some(ENTER)
+        (close && self.feet.xz().distance(GATE.xz()) < 0.95).then_some(Line::IntoWood)
+    }
+    /// The goal at the tree since Luna is there, and what there is in the wood
+    pub(crate) fn wood_line(&self) -> Option<Line> {
+        self.gate_title()
+            .or_else(|| self.glade_title())
+            .or_else(|| {
+                let here = self.passage.island && self.passage.luna;
+                (here && !self.acting()).then(|| {
+                    if self.passage.gate {
+                        if self.climb.on == Some(TOP) {
+                            Line::WoodGate
+                        } else {
+                            Line::WarmWind
+                        }
+                    } else if self.climb.best > TOP {
+                        Line::GlimmerBud
+                    } else {
+                        Line::ClimbUp
+                    }
+                })
+            })
     }
     /// Leonie stands in the warm wind on the grass.
     pub fn in_the_wind(&self) -> bool {

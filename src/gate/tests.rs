@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     climb::{STEPS, perch},
+    luna::Who,
     movement::Interaction,
     portal::{CENTER, LAND},
 };
@@ -89,9 +90,10 @@ fn ina_explains_it_after_the_glow_and_only_up_there() {
         }
     }
     assert_eq!(j.sleepy(), Some(SLEEPY.2));
-    assert!(j.spoken().unwrap().starts_with("Ina: "));
+    assert_eq!(j.spoken(), Some((Who::Ina, SLEEPY.2)));
+    assert!(j.says(Who::Ina));
     // Long enough to read, and another wave does not take it away.
-    assert!(SLEEPY.1 - SLEEPY.0 >= SLEEPY.2.split(' ').count() as u64 * 40);
+    assert!(SLEEPY.1 - SLEEPY.0 >= SLEEPY.2.text().split(' ').count() as u64 * 40);
     j.wave(false);
     assert_eq!(j.sleepy(), Some(SLEEPY.2));
     j.climb.on = None;
@@ -141,7 +143,7 @@ fn hugs_elsewhere_leave_it_asleep() {
 #[test]
 fn the_title_can_be_read_and_everything_moves_smoothly() {
     let (from, to, words) = TITLE;
-    assert!(to <= LENGTH && to - from >= words.split(' ').count() as u64 * 40);
+    assert!(to <= LENGTH && to - from >= words.text().split(' ').count() as u64 * 40);
     let mut j = in_the_nest();
     j.goal = Goal::Hug;
     j.hug_start = j.tick;

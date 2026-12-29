@@ -752,7 +752,9 @@ fn display(
     let mouse = device == Device::Mouse;
     let text = profiles.prefs().text;
     let tips = text && profiles.prefs().tips && game.goal != Goal::Hug && !game.on_stage();
-    let spoken = game.spoken();
+    let spoken = game
+        .spoken()
+        .map(|(who, line)| format!("{}: „{}“", who.name(), line.text()));
     let mut icon = None;
     let play = menu.page == Page::Playing;
     let title = match menu.page {
@@ -760,10 +762,8 @@ fn display(
         Page::Options => "Einstellungen",
         Page::Pause => "Kleine Pause",
         Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
-        // Only written until Luna gets her voice.
         Page::Playing if let Some(words) = &spoken => words,
-        Page::Playing if let Some(words) = game.gate_title() => words,
-        Page::Playing if let Some(words) = game.glade_title() => words,
+        Page::Playing if let Some(line) = game.opening().and(game.gate_title()) => line.text(),
         Page::Playing if game.acting() && game.goal != Goal::Hug => "",
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
         Page::Playing if let Some(title) = round_title(&game) => title,
@@ -771,19 +771,6 @@ fn display(
             crate::home::room(game.feet.xz())
         }
         Page::Playing if game.at_playground() && game.goal != Goal::Hug => "Spielplatz",
-        Page::Playing if game.passage.luna && Line::main(&game) == Line::AtTree => {
-            if game.passage.gate {
-                if game.climb.on == Some(crate::climb::TOP) {
-                    "Das Tor zum Flüsterwald ist offen!"
-                } else {
-                    "Der warme Wind trägt euch zum Tor!"
-                }
-            } else if game.climb.best > crate::climb::TOP {
-                "Ganz oben! Da glimmt eine Knospe!"
-            } else {
-                "Klettert die Blüten hinauf!"
-            }
-        }
         Page::Playing => Line::main(&game).text(),
     };
     let cue = Line::hint(&game);

@@ -272,10 +272,7 @@ fn the_scene_plays_once_and_ends_where_it_should() {
         }
         assert_eq!(
             words,
-            [
-                "Ina: „Leonie, der Hügel atmet!“",
-                "Leonie: „Psst! Er schläft.“"
-            ]
+            [(Who::Ina, Line::HillBreathes), (Who::Leonie, Line::Hush)]
         );
         assert!(j.passage.bear && j.grounded);
         assert!((0..LEAF_COUNT).all(|i| j.leaf(i, 0.).is_none()));
@@ -293,8 +290,9 @@ fn the_scene_plays_once_and_ends_where_it_should() {
 
 #[test]
 fn words_stay_long_enough_and_do_not_overlap() {
-    for (from, to, _, text) in WORDS {
-        assert!(to - from >= 60 * text.split(' ').count() as u64);
+    for (from, to, who, line) in WORDS {
+        assert_eq!(line.speaker(), who.name());
+        assert!(to - from >= 60 * line.text().split(' ').count() as u64);
         assert!(to < LENGTH);
     }
     assert!(WORDS[0].1 < WORDS[1].0);
@@ -332,7 +330,7 @@ fn flowers_answer_the_wave_and_stay_awake() {
     }
     assert!(notes >= FLOWERS && j.bloomed() == FLOWERS);
     assert!(j.chorus(0.).is_some());
-    assert_eq!(j.glade_title(), Some("Alle Riesenblumen sind wach!"));
+    assert_eq!(j.glade_title(), Some(Line::AllAwake));
     // They sleep again on the next visit.
     j.stage_glade(by(0., 0.01, 4.));
     assert_eq!((j.bloomed(), j.chorus(0.)), (0, None));
@@ -359,9 +357,9 @@ fn the_wood_has_its_own_rules() {
     // Ina is always there for a hug, and no game begins here.
     assert_eq!(j.interaction(), Some(Interaction::Hug));
     assert!(j.pastimes().iter().flatten().next().is_none());
-    assert_eq!(j.glade_title(), Some("Was ist das für ein Hügel?"));
+    assert_eq!(j.glade_title(), Some(Line::WhatHill));
     j.passage.bear = true;
-    assert_eq!(j.glade_title(), Some("Weckt die Riesenblumen!"));
+    assert_eq!(j.glade_title(), Some(Line::WakeFlowers));
     // Far away from the island and the garden
     const { assert!(CENTER.x - TREE.x > 60. && CENTER.x - LAND.x > 60.) }
 }

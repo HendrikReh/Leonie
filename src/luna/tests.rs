@@ -41,15 +41,17 @@ fn from_trunk(p: Vec3) -> f32 {
 fn the_scene_is_short_and_every_sentence_can_be_read() {
     const { assert!(LENGTH <= 2500) };
     let mut end = 0;
-    for (i, (from, to, _, words)) in WORDS.into_iter().enumerate() {
+    for (i, (from, to, who, line)) in WORDS.into_iter().enumerate() {
+        let words = line.text();
+        assert_eq!(line.speaker(), who.name());
         assert!(from >= end && to < LENGTH, "{words}");
-        // Until real voices speak them, a child has to read them.
+        // With the voices switched off a child has to read them.
         let count = words.split(' ').count() as u64;
         let shown = WORDS.get(i + 1).map_or(to, |next| next.0) - from;
         assert!(shown >= count * 40, "{words}: {shown}");
         end = to;
     }
-    assert!(!WORDS.iter().any(|w| w.3.len() > 60));
+    assert!(!WORDS.iter().any(|w| w.3.text().len() > 60));
 }
 
 #[test]
@@ -214,7 +216,7 @@ fn luna_stays_at_the_tree_and_has_something_to_say() {
     assert_eq!(heard[0], LATER);
     assert!(TIPS.iter().all(|tip| heard.contains(tip)));
     assert_eq!(heard[0..3], heard[3..6]);
-    assert!(j.spoken().unwrap().starts_with("Luna: „"));
+    assert_eq!(j.spoken().unwrap().0, Who::Luna);
     // Those who have been in the nest need no tips.
     j.climb.best = TOP + 1;
     assert_eq!(j.luna_says(), Some(LATER));

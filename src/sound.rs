@@ -54,21 +54,26 @@ clips! {
     Star; Bud; Wave 1 2; BigWave; Charge; Slam;
     Flowers; Bubbles; Roots; Hats; Cups; Lumie; Finale;
     Portal; Dust; Bloom;
+    Petal 1 2 3; PetalLand 1 2; Unfold; Glimmer; GateOpen; Through; Updraft;
+    FusselPeek; FusselHappy; FusselFright; Patter 1 2 3; Pluck; Wool;
+    BreathIn; BreathOut; Sigh; LeavesFly;
     Frog 1 2; Purr; InaSniff 1 2 3; InaHappy 1 2 3;
     Rustle 1 2; Caught;
     Tick 1 2; Cuckoo; Lid 1 2;
     MenuMove; MenuOk; MenuBack;
-    RoomAir; HomeAir; GardenAir; PondAir; IslandAir; GlideAir;
+    RoomAir; HomeAir; GardenAir; PondAir; IslandAir; GlideAir; WoodAir; WindAir;
 }
 
 /// Seamless loops, present as long as Leonie is near enough
-const AIRS: [Clip; 6] = [
+const AIRS: [Clip; 8] = [
     Clip::RoomAir,
     Clip::HomeAir,
     Clip::GardenAir,
     Clip::PondAir,
     Clip::IslandAir,
     Clip::GlideAir,
+    Clip::WoodAir,
+    Clip::WindAir,
 ];
 
 /// Two takes of the same theme for every place, see tools/make_music.py
@@ -251,6 +256,10 @@ struct Seen {
     /// How brightly the bud glows, and whether the wind carries her up
     glimmer: f32,
     rising: bool,
+    lifted: bool,
+    /// The blossom below her feet, and how many grew to help her
+    step: Option<usize>,
+    helpers: usize,
     island: bool,
     glade: bool,
     swings: [Pendulum; 2],
@@ -305,6 +314,9 @@ impl Seen {
             bloom: game.passage.bloom_tick,
             glimmer: game.glimmer(0.),
             rising: game.rising(),
+            lifted: game.climb.lifted(),
+            step: game.climb.step().filter(|_| game.passage.island),
+            helpers: game.climb.helpers(),
             island: game.passage.island,
             glade: game.passage.glade,
             swings: game.playground.swings,
@@ -399,43 +411,34 @@ impl Ear {
         self.sniff = game.tick + 900;
     }
 
-    /// Fussel squeaks and pats, Luna purrs. Real voices follow later.
+    /// Fussel speaks no words, he squeaks. Luna purrs when she has settled down.
     fn meeting(&mut self, game: &Journey, t: u64) {
-        let squeak = |tone| Cue::new(Clip::Lumie).tone(tone).gain(0.55);
-        let pat = |n: u64| {
-            Cue::new(Clip::StepRug)
-                .tone(9 + (n % 2) as i32 * 2)
-                .gain(0.5)
-        };
         match t {
-            95 | 226 | 1005 => self.play(Cue::new(Clip::Rustle).gain(0.5)),
+            95 | 1005 => self.play(Cue::new(Clip::Rustle).gain(0.5)),
+            226 => self.play(Cue::new(Clip::Rustle).gain(0.35)),
+            118 => self.play(Cue::new(Clip::FusselPeek)),
+            250 => self.play(Cue::new(Clip::FusselPeek).tone(2).gain(0.8)),
             // Quick little feet on the way out and back
-            295..=380 if t.is_multiple_of(9) => self.play(pat(t / 9)),
-            725..=800 if t.is_multiple_of(7) => self.play(pat(t / 7)),
-            412 => self.play(Cue::new(Clip::AirJump).tone(5).gain(0.4)),
-            luna::PLUCK => self.play(Cue::new(Clip::Star).tone(5).gain(0.7)),
-            640 => self.play(Cue::new(Clip::StepSoft).gain(0.6)),
-            660 => self.play(squeak(7)),
-            706 => self.play(squeak(3).gain(0.6)),
-            luna::ROLL => self.play(Cue::new(Clip::Turn).tone(-3).gain(0.5)),
+            295..=380 if t.is_multiple_of(9) => self.play(Cue::new(Clip::Patter)),
+            725..=800 if t.is_multiple_of(7) => self.play(Cue::new(Clip::Patter).tone(2)),
+            412 => self.play(Cue::new(Clip::Petal).tone(7).gain(0.4)),
+            luna::PLUCK => self.play(Cue::new(Clip::Pluck)),
+            505 => self.play(Cue::new(Clip::FusselHappy)),
+            640 => self.play(Cue::new(Clip::Patter).tone(-4)),
+            660 => self.play(Cue::new(Clip::FusselFright)),
+            luna::ROLL => self.play(Cue::new(Clip::Wool)),
+            2250 => self.play(Cue::new(Clip::Purr).gain(0.8)),
             1100..=1190 if t.is_multiple_of(22) => {
                 self.play(Cue::new(Clip::StepGrass).tone(3).gain(0.7));
             }
             1282 => self.play(Cue::new(Clip::Turn).tone(6).gain(0.5)),
             luna::CALL => {
                 for i in 0..=crate::climb::TOP {
-                    let cue = Cue::new(Clip::Bud).tone(scale(i.min(7))).gain(0.4);
+                    let cue = Cue::new(Clip::Unfold).tone(scale(i)).gain(0.7);
                     self.later(game, 22 * i as u64 + 8, cue);
                 }
             }
             _ => {}
-        }
-        let begins = |who| luna::WORDS.iter().any(|w| w.0 == t && w.2 == who);
-        if begins(luna::Who::Luna) {
-            self.play(Cue::new(Clip::Purr).tone(2).gain(0.7));
-        }
-        if begins(luna::Who::Ina) {
-            self.play(Cue::new(Clip::InaSniff).gain(0.8));
         }
         self.sniff = game.tick + 900;
     }
@@ -452,17 +455,14 @@ impl Ear {
                     self.later(game, 18 + 16 * i as u64, chirp(tone).gain(0.7));
                 }
             }
-            _ if t == homes::WORDS.0 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
             _ => {}
         }
         self.sniff = game.tick + 900;
     }
-    /// The way through the blossoms, the giant flowers and the sleeping bear. The
-    /// wind, his breath and the voices follow later.
+    /// The way through the blossoms, the giant flowers and the sleeping bear
     fn wood(&mut self, game: &Journey) {
         if game.passing() == Some(20) {
-            self.play(Cue::new(Clip::Portal).tone(-2).gain(0.7));
-            self.later(game, 74, Cue::new(Clip::Rustle).tone(-3).gain(0.45));
+            self.play(Cue::new(Clip::Through));
         }
         if !game.passage.glade {
             return;
@@ -480,31 +480,34 @@ impl Ear {
             }
             self.later(game, 26 * 8 + 10, Cue::new(Clip::InaHappy).gain(0.8));
         }
-        let Some(t) = game.listening() else {
-            return;
-        };
-        match t {
-            _ if t == glade::WORDS[0].0 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
-            glade::BARE => self.play(Cue::new(Clip::Rustle).tone(-5).gain(0.8)),
-            _ => {}
+        let scene = game.listening();
+        if let Some(lungs) = game.lungs() {
+            let clip = match lungs {
+                glade::Lungs::In => Clip::BreathIn,
+                glade::Lungs::Out => Clip::BreathOut,
+                glade::Lungs::Sigh => Clip::Sigh,
+            };
+            // In the scene the camera is beside him.
+            let loud = if scene.is_some() {
+                1.
+            } else {
+                near(game, glade::HILL.xz(), 4.5)
+            };
+            self.play(Cue::new(clip).gain(loud));
         }
-        self.sniff = game.tick + 900;
+        if let Some(t) = scene {
+            if t == glade::BARE + 6 {
+                self.play(Cue::new(Clip::LeavesFly));
+            }
+            self.sniff = game.tick + 900;
+        }
     }
-    /// The bud feels the hug and opens, until its own sound is made.
+    /// The bud feels the hug and opens.
     fn gate(&mut self, game: &Journey, t: u64) {
         match t {
-            20 => self.play(Cue::new(Clip::Charge).tone(-5).gain(0.5)),
-            gate::OPEN => {
-                self.play(Cue::new(Clip::Bloom));
-                self.later(game, 60, Cue::new(Clip::Portal).tone(-3).gain(0.7));
-                for i in 0..8 {
-                    let cue = Cue::new(Clip::Bud).tone(scale(i)).gain(0.45);
-                    self.later(game, 55 + 20 * i as u64, cue);
-                }
-            }
-            420 => self.play(Cue::new(Clip::Rustle).tone(-4).gain(0.5)),
+            20 => self.play(Cue::new(Clip::Glimmer).gain(0.8)),
+            gate::OPEN => self.play(Cue::new(Clip::GateOpen)),
             480 => self.play(Cue::new(Clip::InaHappy)),
-            _ if t == gate::TITLE.0 => self.play(Cue::new(Clip::Star).gain(0.6)),
             _ => {}
         }
         self.sniff = game.tick + 900;
@@ -530,7 +533,10 @@ impl Ear {
                 Cue::new(Clip::Bounce).tone(scale(now.level as usize - 1))
             } else if now.air_used && !was.air_used {
                 Cue::new(Clip::AirJump)
-            } else if (game.magic.spring.is_some() || game.climb.on_the_way()) && was.grounded {
+            } else if let Some(step) = was.step.filter(|_| was.grounded) {
+                // Higher and higher around the tree
+                Cue::new(Clip::Petal).tone(scale(step / 2))
+            } else if game.magic.spring.is_some() && was.grounded {
                 Cue::new(Clip::Cap)
             } else {
                 Cue::new(Clip::Jump)
@@ -542,9 +548,20 @@ impl Ear {
         if now.impact != was.impact {
             self.play(Cue::new(Clip::Slam));
         } else if was.airborne && now.grounded && !was.travel {
-            let soft = ground(game) == Clip::StepSoft;
-            let clip = if soft { Clip::StepSoft } else { Clip::Land };
-            self.play(Cue::new(clip).gain((-was.fall / 6.5).clamp(0.3, 1.)));
+            let hard = (-was.fall / 6.5).clamp(0.3, 1.);
+            self.play(match (now.step, ground(game)) {
+                (Some(step), _) if step < crate::climb::TOP => {
+                    Cue::new(Clip::PetalLand).tone(scale(step / 2)).gain(hard)
+                }
+                (_, Clip::StepSoft) => Cue::new(Clip::StepSoft).gain(hard),
+                _ => Cue::new(Clip::Land).gain(hard),
+            });
+        }
+        if now.helpers > was.helpers {
+            self.play(Cue::new(Clip::Unfold));
+        }
+        if now.lifted && !was.lifted {
+            self.play(Cue::new(Clip::Updraft).tone(5).gain(0.6));
         }
     }
 
@@ -816,14 +833,10 @@ impl Ear {
         }
         let nest = game.climb.on == Some(crate::climb::TOP) && !game.passage.gate;
         if nest && now.glimmer > 0. && was.glimmer <= 0. {
-            // It wakes and goes back to sleep.
-            for (delay, tone) in [(8, 7), (30, 12), (120, 7), (150, 3)] {
-                self.later(game, delay, Cue::new(Clip::Bud).tone(tone).gain(0.5));
-            }
+            self.play(Cue::new(Clip::Glimmer));
         }
         if now.rising && !was.rising {
-            self.play(Cue::new(Clip::AirJump).tone(-5));
-            self.play(Cue::new(Clip::Portal).tone(7).gain(0.4));
+            self.play(Cue::new(Clip::Updraft));
         } else if was.rising && !now.rising {
             self.play(Cue::new(Clip::StepSoft));
         }
@@ -879,6 +892,11 @@ impl Ear {
     }
 }
 
+/// 0 on the grass of the island, 1 in the nest
+fn high(game: &Journey) -> f32 {
+    ((game.feet.y - 2.) / 4.).clamp(0., 1.)
+}
+
 /// How loud a loop should be here and now
 fn air(clip: Clip, game: &Journey) -> f32 {
     let place = Place::of(game);
@@ -897,9 +915,16 @@ fn air(clip: Clip, game: &Journey) -> f32 {
         }
         (Clip::PondAir, Place::Garden) => near(game, garden::POND.xz(), 2.8).powi(2),
         (Clip::IslandAir, Place::Island) => 1.,
-        (Clip::IslandAir, Place::Tunnel | Place::Glade) => 0.6,
-        // Birds far away behind the trees
-        (Clip::GardenAir, Place::Glade) => 0.45,
+        (Clip::IslandAir, Place::Tunnel) => 0.6,
+        (Clip::WoodAir, Place::Glade) => 1.,
+        // It can already be heard through the open gate.
+        (Clip::WoodAir, Place::Island) if game.passage.gate => {
+            0.7 * near(game, gate::GATE.xz(), 1.6).powi(2) * game.wood(0.) * high(game)
+        }
+        (Clip::WindAir, Place::Island) if game.rising() => 0.8,
+        (Clip::WindAir, Place::Island) if game.passage.gate => {
+            near(game, gate::WIND.xz(), 1.9).powi(2) * (1. - high(game))
+        }
         (Clip::GlideAir, _) if floating(game) => 1.,
         _ => 0.,
     }
@@ -1465,6 +1490,55 @@ mod tests {
         let far = ear.heard.pop().unwrap();
         assert_eq!(far.clip, Clip::DoorOpen);
         assert!(far.gain < 0.3 * close.gain);
+    }
+
+    #[test]
+    fn the_hill_is_heard_breathing_in_and_out() {
+        let mut game = Journey::checkpoint(true);
+        game.passage.bear = true;
+        game.stage_glade(glade::CENTER + vec3(0., 0.01, 4.));
+        let mut ear = attentive(&game);
+        let mut heard = vec![];
+        let mut was = game.breath(0.);
+        for _ in 0..1700 {
+            for clip in pass(&mut ear, &mut game) {
+                heard.push(clip);
+                // It is heard when it can be seen.
+                let grows = game.breath(20.) > was;
+                assert_eq!(clip == Clip::BreathIn, grows, "{clip:?}");
+            }
+            was = game.breath(0.);
+        }
+        let turns = [Clip::BreathIn, Clip::BreathOut];
+        assert!(heard.len() >= 5 && heard.windows(2).all(|w| w[0] != w[1]));
+        assert!(heard.iter().all(|c| turns.contains(c)), "{heard:?}");
+        // A wave lets him sigh, once.
+        game.wave(true);
+        let heard: Vec<_> = (0..330).flat_map(|_| pass(&mut ear, &mut game)).collect();
+        assert_eq!(heard.iter().filter(|c| **c == Clip::Sigh).count(), 1);
+        assert!(air(Clip::WoodAir, &game) == 1. && air(Clip::GardenAir, &game) == 0.);
+    }
+
+    #[test]
+    fn blossoms_sound_higher_on_the_way_up() {
+        let mut last = 0.;
+        for step in [0, 2, 4, 6, 8] {
+            let mut game = Journey::checkpoint(true);
+            game.passage.island = true;
+            game.passage.bloomed = true;
+            game.passage.luna = true;
+            game.feet = crate::climb::perch(step).at + Vec3::Y * 0.01;
+            game.arrive(step);
+            let mut ear = attentive(&game);
+            game.leap(Vec3::Y * 5.);
+            game.grounded = false;
+            game.tick += 1;
+            ear.listen(&game, true);
+            let cue = ear.heard.pop().unwrap();
+            assert_eq!(cue.clip, Clip::Petal);
+            assert!(cue.speed > last, "{step}: {}", cue.speed);
+            last = cue.speed;
+        }
     }
 
     #[test]

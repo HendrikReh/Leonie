@@ -36,10 +36,18 @@ STYLES = {
         "Kinderzimmer. Saubere Studioaufnahme.",
         217,
     ),
+    "Luna": (
+        "A witty old lady in her seventies, native German speaker, a beloved grandmotherly "
+        "professor in a children's audio play. Low, warm, slightly husky and weathered alto "
+        "voice, dry deadpan humour, lively and mischievous but kind. Clear standard German, "
+        "short pauses between sentences. Studio quality.",
+        1,
+    ),
 }
 # The model finds a slightly different voice for every text. These seeds hit the
 # one the speaker already has. Compare pitch and timbre before changing them.
-SEEDS = {"inaGarden": 51, "playChild": 235, "countIna": 63, "hideIna": 48, "foundIna": 48, "giggleIna": 43, "tagIna": 58, "tagInaTwo": 50}
+SEEDS = {"inaGarden": 51, "playChild": 235, "countIna": 63, "hideIna": 48, "foundIna": 48, "giggleIna": 43, "tagIna": 58, "tagInaTwo": 50,
+         "heartIna": 46, "missingIna": 51, "heartChild": 51, "heartGuide": 44, "woodGuide": 42}
 # Keep the introductory sentences as context in each take. Cut points are
 # seconds in the auditioned recordings. Listen again after regenerating.
 GROUPS = {
@@ -71,6 +79,16 @@ GROUPS = {
     "tagIna": (["CatchMe","CatchMeToo","Tired","InaCaught","InaRuns"], [0,1.65,3.58,5.5,7.66,10.72]),
     "tagInaTwo": (["Nearly","Safe","GotLeonie","TooFast","Again","AgainToo"], [0,1.08,2.88,4.65,6.7,8.2,9.76]),
     "playGuide": (["Find","Follow","SeekIna","HidePlace","CatchIna","RunAway"], [0,1.2,3.07,5.04,7.9,9.45,11.6]),
+    "missingIna": (["Missing","FipsHouse","SleepyBud","HillBreathes"], [0,1.36,4.94,7.44,9.28]),
+    "heartIna": (["Missing","FipsHouse","SleepyBud","HillBreathes"], [0,1.34,4.02,7.11,9.36]),
+    "heartChild": (["Love","TalkToo","Hush"], [0,1.0,2.5,4.56]),
+    "heartGuide": (["Find","Follow","ClimbUp","GlimmerBud","WoodGate","IntoWood","WarmWind"],
+                   [0,1.17,2.93,4.83,8.0,10.01,12.08,14.56]),
+    "woodGuide": (["Find","Follow","Clearing","WhatHill","WakeFlowers","AllAwake","WayBack"],
+                  [0,1.36,3.18,5.39,7.44,9.71,12.17,14.88]),
+    # All of Luna's sentences come from one take, so she always has the same voice.
+    "luna": (["Yarn","Professor","NotMe","SixBoughs","Somebody","GoldenWay","TwiceFloat"],
+             [0,2.03,5.73,7.41,11.31,15.54,18.6,21.28]),
     "leonie": (["Love", "Missed", "Higher", "Whee"], [0, 2.00, 3.80, 4.94, 5.76]),
     "guideA": (["Find", "Follow", "Bed", "Tent", "Choose", "PickUp", "Cuddle", "CuddleIna"],
                [0, 1.68, 3.8, 6.21, 8.52, 10.36, 11.86, 13.43, 15.04]),
@@ -79,6 +97,9 @@ GROUPS = {
     "guideC": (["Find", "Follow", "Bounce", "Slide", "Up", "Down", "Climb", "Garden"],
                [0, 1.26, 3.21, 4.52, 5.55, 6.74, 8, 10.15, 11.36]),
 }
+
+# A name in several groups belongs to the last one, except for these.
+BETTER = {"Missing": "missingIna"}
 
 
 def spoken_text(name, text):
@@ -95,7 +116,7 @@ def generate(model, text, speaker, group):
     mx.random.seed(SEEDS.get(group, seed))
     take = next(model.generate_voice_design(
         text=text, language="German", instruct=style, temperature=0.68,
-        max_tokens=290 if speaker != "Leonie" or group.startswith(("cuddle", "play", "count")) else 125, verbose=False,
+        max_tokens=420 if speaker == "Luna" else 290 if speaker != "Leonie" or group.startswith(("cuddle", "play", "count", "heart")) else 125, verbose=False,
     ))
     return np.asarray(take.audio).reshape(-1), take.sample_rate
 
@@ -106,6 +127,7 @@ def save(folder, name, text, samples, hz):
         raise ValueError(f"{name} has no audible samples")
     samples = samples[max(0, active[0] - hz // 25):active[-1] + hz // 9].copy()
     samples *= min(0.82 / abs(samples).max(), 0.112 / np.sqrt(np.mean(samples**2)))
+    samples[-(hz // 60):] *= np.linspace(1, 0, hz // 60)
     ogg = folder / f"{name}.ogg"
     sf.write(ogg, samples, hz, subtype="VORBIS")
     data, _ = sf.read(ogg)
@@ -121,10 +143,10 @@ def main():
     parser.add_argument("--only", nargs="+", choices=GROUPS, default=list(GROUPS), metavar="GROUP")
     args = parser.parse_args()
     source = (ROOT / "src" / "voice.rs").read_text()
-    lines = re.findall(r'^\s*(\w+), (Guide|Leonie|Ina), "([^"]+)";', source, re.M)
+    lines = re.findall(r'^\s*(\w+), (Guide|Leonie|Ina|Luna), "([^"]+)";', source, re.M)
     words = {name: text for name, _, text in lines}
     speakers = {name: speaker for name, speaker, _ in lines}
-    groups = {name: group for group, (names, _) in GROUPS.items() for name in names}
+    groups = {name: group for group, (names, _) in GROUPS.items() for name in names} | BETTER
     if not lines or len(words) != len(lines) or set(groups) != set(words):
         raise ValueError("Check the dialogue groups against src/voice.rs")
     if not args.model.is_dir():

@@ -154,7 +154,7 @@ Im Sternentunnel fliegt Leonie von selbst vorwärts. Mit <img src="assets/contro
 
 **Kapitel 1 – Der Herzbaum** beginnt auf einer schwebenden Insel. Lauft zum kahlen Baum und probiert die Herzwelle aus. Auf der linken Seite der Insel wartet ein roter Apfel. Mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder der Schaltfläche **Garten** geht es von dort zurück.
 
-Kurz nach der Blüte bekommt ihr am Stamm Besuch. Die Szene läuft von selbst, dauert höchstens 25 Sekunden und kommt einmal je Profil. Blüht der Baum in eurem Spielstand schon, schickt ihm noch eine Herzwelle. Wer mittendrin aufhört, sieht sie nach der nächsten Herzwelle von vorn. Danach sitzt Luna links neben dem Stamm. Stellt euch zu ihr, dann gibt sie euch einen Tipp. Im Garten liegt nur noch ihr Wollknäuel. Gesprochen wird in der Szene noch nicht, die Sätze stehen unten im Bild.
+Kurz nach der Blüte bekommt ihr am Stamm Besuch. Die Szene läuft von selbst, dauert höchstens 25 Sekunden und kommt einmal je Profil. Blüht der Baum in eurem Spielstand schon, schickt ihm noch eine Herzwelle. Wer mittendrin aufhört, sieht sie nach der nächsten Herzwelle von vorn. Danach sitzt Luna links neben dem Stamm. Stellt euch zu ihr, dann gibt sie euch einen Tipp. Im Garten liegt nur noch ihr Wollknäuel. Alle Sätze werden gesprochen und stehen zum Mitlesen unten im Bild.
 
 Wenn Luna euch hinaufschickt, öffnen sich rund um den Herzbaum große Blüten. Hüpft von einer zur nächsten einmal um den Baum bis in das Nest über der Krone. Die nächste Blüte leuchtet golden, und die Kamera wandert mit, sodass es meistens nach rechts weitergeht. Die Blüten federn, ein einfacher Sprung reicht fast immer. Nur zweimal braucht ihr den Zauberhut: noch einmal springen und zum Schweben gedrückt halten.
 
@@ -180,7 +180,7 @@ Lauft im Nest einfach in die offene Blüte hinein, eine Taste braucht ihr nicht.
 
 Der Hügel in der Mitte atmet. Kommt ihr zum ersten Mal näher, läuft eine Szene von etwa zehn Sekunden: Ein tiefer Atemzug pustet Blätter fort, und darunter schläft ein Bär aus Moos. Die Szene kommt einmal je Profil. Der Bär ist friedlich und wacht nicht auf. Eine Herzwelle neben ihm lässt ihn seufzen, dann öffnen sich kleine Blüten auf seinem Rücken. Wer auf den Hügel springt, rutscht sanft wieder herunter. Hinaufklettern geht hier noch nicht.
 
-Acht Riesenblumen stehen am Rand. Eine Herzwelle weckt alle in ihrer Nähe, und jede spielt ihren eigenen Ton. Sind alle wach, singen sie gemeinsam. Beim nächsten Besuch schlafen sie wieder. Es gibt hier keine Zeitgrenze und nichts zu verlieren. Gesprochen wird noch nicht, die Sätze stehen unten im Bild.
+Acht Riesenblumen stehen am Rand. Eine Herzwelle weckt alle in ihrer Nähe, und jede spielt ihren eigenen Ton. Sind alle wach, singen sie gemeinsam. Beim nächsten Besuch schlafen sie wieder. Es gibt hier keine Zeitgrenze und nichts zu verlieren.
 
 </details>
 
@@ -370,11 +370,11 @@ Doppelklicke auf **Stimmenstudio.command**. Beim ersten Start baut der Mac das k
 
 Mit **Anhören** kannst du die Probe prüfen und mit **Neu aufnehmen** noch einmal beginnen. Klicke vor dem Wechsel zu einem anderen Satz auf **Übernehmen**, wenn du die Probe behalten möchtest. Das Spiel verwendet sie beim nächsten Abspielen des Satzes automatisch. **Eigene Aufnahme entfernen** legt die gespeicherte Datei nach einer Rückfrage in den Papierkorb. Danach übernimmt wieder die Mädchenstimme.
 
-Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein, „Noch höher!“ und „Hui!“ aus den Spieltipps sowie das Zählen, Finden und Fangen in den Spielen mit Ina.
+Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein, „Noch höher!“ und „Hui!“ aus den Spieltipps das Zählen, Finden und Fangen in den Spielen mit Ina sowie „Du kannst ja auch sprechen!“ am Herzbaum und „Psst! Er schläft.“ auf der Lichtung.
 
 ### Mitgelieferte deutsche Stimmen
 
-Die Satzliste in `src/voice.rs` liefert die Texte und die Zuordnung zu den Clips in `assets/voices`. Bevy spielt sie direkt aus der ausführbaren Datei ab. Die Erzählerin, die Mädchenstimme und Inas Stimme wurden lokal aus Text mit [Qwen3-TTS VoiceDesign](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit) erzeugt. Das Modell bekommt keine persönlichen Aufnahmen. Das Spiel und das Studio funktionieren ohne das Modell.
+Die Satzliste in `src/voice.rs` liefert die Texte und die Zuordnung zu den Clips in `assets/voices`. Bevy spielt sie direkt aus der ausführbaren Datei ab. Die Erzählerin, die Mädchenstimme, Inas Stimme und Lunas Stimme wurden lokal aus Text mit [Qwen3-TTS VoiceDesign](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit) erzeugt. Das Modell bekommt keine persönlichen Aufnahmen. Das Spiel und das Studio funktionieren ohne das Modell.
 
 Nur zur Neuproduktion der synthetischen Stimmen auf Apple Silicon benötigt man die folgende Umgebung. Für das Herunterladen der Pakete und Modellgewichte wird Internet benötigt.
 
@@ -385,11 +385,11 @@ target/voice-lab/env/bin/hf download mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesi
 target/voice-lab/env/bin/python tools/make_voices.py
 ```
 
-Mit `--only cuddleSoft cuddleFun` entstehen nur diese Gruppen. Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Das Modell trifft eine Stimme nicht bei jedem Text gleich. Vergleiche Tonhöhe und Klang mit den vorhandenen Sätzen derselben Figur und trag einen passenden Startwert in `SEEDS` ein. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
+Mit `--only cuddleSoft cuddleFun` entstehen nur diese Gruppen. Höre die Ergebnisse in `target/voice-lab/review/` einzeln an. Bei geänderten Texten oder Sprechpausen müssen die Schnittpunkte in `GROUPS` an die neuen WAV-Dateien angepasst werden. Das Modell trifft eine Stimme nicht bei jedem Text gleich. Vergleiche Tonhöhe und Klang mit den vorhandenen Sätzen derselben Figur und trag einen passenden Startwert in `SEEDS` ein. Lunas Sätze stammen alle aus einer einzigen Aufnahme, neue Sätze für sie brauchen deshalb denselben Vergleich. Übernimm nur geprüfte OGG-Dateien nach `assets/voices/`. Mit `cargo test --release --locked voice::` lassen sich die Aufnahmen und Auslöser prüfen.
 
 ### Musik und Geräusche erzeugen
 
-Das gemeinsame Thema von Leonie und Ina steht als Noten in `tools/thema.py`. `tools/make_music.py` spielt es mit [ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5) (MIT-Lizenz) lokal in verschiedenen Klangfarben ein und misst, wie treu jede Aufnahme der Melodie folgt. `tools/make_sounds.py` berechnet alle Geräusche ohne Aufnahmen und ohne Modell. Das Spiel lädt die fertigen Dateien aus `assets/music/` und `assets/sounds/`. `src/sound.rs` entscheidet, wann etwas zu hören ist: Titel, Zimmer, Wohnung, Garten und Herzinsel haben je zwei Aufnahmen, zwischen den Stücken ist 20 bis 40 Sekunden Pause, und beim Sprechen wird alles andere leiser.
+Das gemeinsame Thema von Leonie und Ina steht als Noten in `tools/thema.py`. `tools/make_music.py` spielt es mit [ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5) (MIT-Lizenz) lokal in verschiedenen Klangfarben ein und misst, wie treu jede Aufnahme der Melodie folgt. `tools/make_sounds.py` berechnet alle Geräusche ohne Aufnahmen und ohne Modell. Das Spiel lädt die fertigen Dateien aus `assets/music/` und `assets/sounds/`. `src/sound.rs` entscheidet, wann etwas zu hören ist: Titel, Zimmer, Wohnung, Garten und Herzinsel haben je zwei Aufnahmen, zwischen den Stücken ist 20 bis 40 Sekunden Pause, und beim Sprechen wird alles andere leiser. Auf der Lichtung spielt vorerst die Musik der Insel.
 
 Nur für neue Aufnahmen auf Apple Silicon wird diese Umgebung gebraucht (rund 14 GB in `target/musik-labor`):
 

@@ -12,11 +12,12 @@ use crate::{
     portal::{TREE, island_floor},
     props::Mood,
     room::passage::tip,
+    voice::Line,
 };
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-pub const LENGTH: u64 = 2480;
+pub const LENGTH: u64 = 2500;
 /// The tree has bloomed by then, and Ina has said so.
 const WAIT: u64 = 230;
 /// Fussel holds the blossom, and runs away with it.
@@ -28,7 +29,7 @@ pub const ROLL: u64 = 1015;
 const ENTER: f32 = 1085.;
 const THERE: f32 = 1195.;
 /// The way up opens.
-pub const CALL: u64 = 2130;
+pub const CALL: u64 = 2175;
 const DT: f32 = 0.01;
 
 /// The blossom Fussel takes: number and size on the tree
@@ -41,7 +42,7 @@ pub enum Who {
     Luna,
 }
 impl Who {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Ina => "Ina",
             Self::Leonie => "Leonie",
@@ -50,26 +51,17 @@ impl Who {
     }
 }
 /// Start and end of every sentence. It stays on the screen until the next one.
-pub const WORDS: [(u64, u64, Who, &str); 6] = [
-    (815, 1015, Who::Ina, "Da fehlt ja eine Blüte!"),
-    (1185, 1385, Who::Luna, "Ach, diese Wolle!"),
-    (1395, 1600, Who::Leonie, "Du kannst ja auch sprechen!"),
-    (1610, 1850, Who::Luna, "Natürlich. Ich bin Professor Luna."),
-    (1860, 2030, Who::Luna, "Das war ich nicht."),
-    (
-        2040,
-        2440,
-        Who::Luna,
-        "Sechs Äste schlafen noch. Klettert hinauf!",
-    ),
+pub const WORDS: [(u64, u64, Who, Line); 6] = [
+    (815, 1015, Who::Ina, Line::Missing),
+    (1165, 1360, Who::Luna, Line::Yarn),
+    (1365, 1565, Who::Leonie, Line::TalkToo),
+    (1570, 1920, Who::Luna, Line::Professor),
+    (1925, 2080, Who::Luna, Line::NotMe),
+    (2085, 2470, Who::Luna, Line::SixBoughs),
 ];
-const WORDS_HOUSE: u64 = crate::homes::WORDS.0;
-const LATER: &str = "Die Blüte? Ich glaube, jemand braucht sie.";
+const LATER: Line = Line::Somebody;
 /// Short help for those who are still on their way up
-const TIPS: [&str; 2] = [
-    "Die goldene Blüte zeigt euch den Weg.",
-    "Zweimal springen, dann schweben!",
-];
+const TIPS: [Line; 2] = [Line::GoldenWay, Line::TwiceFloat];
 
 const fn by(x: f32, y: f32, z: f32) -> Vec3 {
     vec3(TREE.x + x, y, TREE.z + z)
@@ -273,14 +265,14 @@ fn rolled(t: f32) -> f32 {
 }
 /// How much of the thread lies on the grass: from here to there
 fn unwound(t: f32) -> (f32, f32) {
-    (0.97 * ease(t, 1620., 2020.), rolled(t))
+    (0.97 * ease(t, 1600., 2060.), rolled(t))
 }
 fn wool(t: f32) -> Option<Transform> {
     if t < ROLL as f32 {
         return None;
     }
     let way = [WOOL, by(-0.85, BALL, 2.35), WOOL_HOME];
-    let on = ease(t, 2075., 2190.);
+    let on = ease(t, 2120., 2235.);
     let (at, yaw, far) = if on > 0. {
         (curve(&way, on), heading(&way, on), 5.2 + 1.4 * on)
     } else {
@@ -311,42 +303,42 @@ fn professor(t: f32) -> Option<Pose> {
         pose.nod = 0.10 - 0.16 * hop;
         pose.mood.ears = -0.35;
         pose
-    } else if t < 2060. {
-        Pose::new(TALK, turn(to_wool, to_her, ease(t, 1392., 1425.)))
+    } else if t < 2105. {
+        Pose::new(TALK, turn(to_wool, to_her, ease(t, 1367., 1400.)))
     } else {
         let way = [TALK, by(-2.35, 0., 1.6), HOME];
-        let u = ease(t, 2075., 2180.);
-        let walk = while_(t, 2075., 2090., 2165., 2180.);
-        let step = ((t - 2075.) * 0.19).sin().abs();
+        let u = ease(t, 2120., 2225.);
+        let walk = while_(t, 2120., 2135., 2210., 2225.);
+        let step = ((t - 2120.) * 0.19).sin().abs();
         let mut pose = Pose::new(curve(&way, u) + Vec3::Y * 0.07 * step * walk, to_her);
-        pose.yaw = turn(to_her, heading(&way, u), ease(t, 2070., 2095.));
-        pose.yaw = turn(pose.yaw, 0.35, ease(t, 2160., 2200.));
+        pose.yaw = turn(to_her, heading(&way, u), ease(t, 2115., 2140.));
+        pose.yaw = turn(pose.yaw, 0.35, ease(t, 2205., 2245.));
         pose
     };
     // Down to the wool, and she shakes a loop off her ear.
-    let sulks = while_(t, THERE - 10., THERE + 15., 1375., 1395.);
+    let sulks = while_(t, THERE - 10., THERE + 15., 1350., 1370.);
     let shakes = while_(t, 1238., 1248., 1290., 1302.);
     pose.nod += 0.17 * sulks;
     pose.yaw += 0.24 * shakes * ((t - 1238.) * 0.34).sin();
     pose.mood.ears -= 0.55 * sulks;
     // Oh, somebody heard her.
-    let pricks = while_(t, 1390., 1398., 1600., 1625.);
+    let pricks = while_(t, 1365., 1373., 1565., 1590.);
     pose.mood.ears += pricks;
     pose.tall += 0.035 * pricks;
     // A professor introduces herself with a nod.
-    let proud = while_(t, 1610., 1640., 1835., 1860.);
-    pose.nod += -0.10 * proud + 0.26 * while_(t, 1745., 1768., 1778., 1800.);
+    let proud = while_(t, 1570., 1600., 1868., 1895.);
+    pose.nod += -0.10 * proud + 0.26 * while_(t, 1753., 1776., 1788., 1810.);
     pose.tall += 0.045 * proud;
     pose.mood.ears += 0.45 * proud;
-    pose.mood.shut += while_(t, 1640., 1655., 1690., 1706.) + while_(t, 1750., 1765., 1780., 1796.);
+    pose.mood.shut += while_(t, 1580., 1595., 1630., 1646.) + while_(t, 1758., 1773., 1790., 1806.);
     // It was not her. She looks away, and her tail tells how she feels.
-    let away = while_(t, 1862., 1885., 2005., 2040.);
+    let away = while_(t, 1927., 1950., 2050., 2085.);
     pose.yaw += -0.75 * away;
     pose.mood.ears -= 0.75 * away;
     pose.mood.tail += away;
-    pose.mood.shut += while_(t, 1900., 1912., 1935., 1948.);
+    pose.mood.shut += while_(t, 1965., 1977., 2000., 2013.);
     // Up there!
-    let up = while_(t, 2036., 2062., 2400., 2470.);
+    let up = while_(t, 2081., 2107., 2420., 2490.);
     pose.nod -= 0.24 * up;
     pose.mood.ears += 0.8 * up;
     Some(pose)
@@ -363,10 +355,10 @@ const SHOTS: [(f32, f32, Vec3, Vec3); 9] = [
     (1005., 75., by(-1.25, 0.72, 1.4), vec3(0.35, 0.65, 5.1)),
     // Luna and Leonie face to face
     (1190., 80., by(-0.85, 0.80, 2.2), vec3(0.05, 0.50, 4.2)),
-    (1605., 60., by(-1.02, 0.70, 2.1), vec3(0.42, 0.34, 3.5)),
+    (1565., 60., by(-1.02, 0.70, 2.1), vec3(0.42, 0.34, 3.5)),
     // The whole tree with its sleeping branches
-    (2052., 110., by(0., 4.35, 0.6), vec3(0., 1.9, 14.6)),
-    (2425., 55., by(-0.2, 2.6, 0.9), vec3(0., 3.9, 13.4)),
+    (2097., 110., by(0., 4.35, 0.6), vec3(0., 1.9, 14.6)),
+    (2440., 55., by(-0.2, 2.6, 0.9), vec3(0., 3.9, 13.4)),
 ];
 
 /// Nobody walks through a cat.
@@ -480,7 +472,7 @@ impl Journey {
             fussel(t).map_or(PEEK, |p| p.at)
         } else if t < ROLL as f32 {
             self.heart.companion
-        } else if t < 2075. {
+        } else if t < 2120. {
             professor(t).map_or(by(-1.6, 0., -0.4), |p| p.at)
         } else {
             TREE
@@ -515,7 +507,7 @@ impl Journey {
         };
         Some((at, toward(self.heart.companion, look)))
     }
-    pub(crate) fn meeting_words(&self) -> Option<(Who, &'static str)> {
+    pub(crate) fn meeting_words(&self) -> Option<(Who, Line)> {
         let t = self.meeting()?;
         let last = WORDS.iter().rfind(|w| w.0 <= t)?;
         (t < WORDS[WORDS.len() - 1].1).then_some((last.2, last.3))
@@ -523,36 +515,34 @@ impl Journey {
     /// This one is speaking right now.
     pub fn says(&self, who: Who) -> bool {
         // As long as it takes to say it, although it can be read for longer
+        let now = |t: u64, from: u64, line: Line| (from..from + line.lasts()).contains(&t);
         let house = self
             .moving()
-            .is_some_and(|t| (WORDS_HOUSE..WORDS_HOUSE + 260).contains(&t));
-        if who == Who::Ina && (house || self.sleepy().is_some()) {
+            .is_some_and(|t| now(t, crate::homes::WORDS.0, crate::homes::WORDS.2));
+        if who == Who::Ina && (house || self.explains()) {
             return true;
         }
         if let Some(t) = self.listening() {
             let words = crate::glade::WORDS;
-            return words
-                .iter()
-                .any(|w| w.2 == who && (w.0..w.0 + 170).contains(&t));
+            return words.iter().any(|w| w.2 == who && now(t, w.0, w.3));
         }
         self.meeting()
-            .is_some_and(|t| WORDS.iter().any(|w| w.2 == who && (w.0..w.1).contains(&t)))
+            .is_some_and(|t| WORDS.iter().any(|w| w.2 == who && now(t, w.0, w.3)))
     }
-    /// What is written on the screen, with the name in front of it
-    pub fn spoken(&self) -> Option<String> {
-        let (who, words) = if self.meeting().is_some() {
-            self.meeting_words()?
+    /// Who says what at the Heart Tree and in the wood
+    pub fn spoken(&self) -> Option<(Who, Line)> {
+        if self.meeting().is_some() {
+            self.meeting_words()
         } else if self.listening().is_some() {
-            self.hill_words()?
+            self.hill_words()
         } else if let Some(t) = self.moving() {
-            let (from, to, words) = crate::homes::WORDS;
-            (from..to).contains(&t).then_some((Who::Ina, words))?
-        } else if let Some(words) = self.sleepy() {
-            (Who::Ina, words)
+            let (from, to, line) = crate::homes::WORDS;
+            (from..to).contains(&t).then_some((Who::Ina, line))
+        } else if let Some(line) = self.sleepy() {
+            Some((Who::Ina, line))
         } else {
-            (Who::Luna, self.luna_says()?)
-        };
-        Some(format!("{}: „{words}“", who.name()))
+            self.luna_says().map(|line| (Who::Luna, line))
+        }
     }
     pub fn meeting_camera(&self, t: f32) -> (Vec3, Vec3) {
         SHOTS[1..]
@@ -573,7 +563,7 @@ impl Journey {
             self.luna.visits += 1;
         }
     }
-    pub fn luna_says(&self) -> Option<&'static str> {
+    pub fn luna_says(&self) -> Option<Line> {
         let quiet = !self.luna.beside || self.goal == Goal::Hug || self.travel_line().is_some();
         if quiet {
             return None;
