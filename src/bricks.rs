@@ -77,6 +77,26 @@ impl Kind {
     fn half(self) -> Vec3 {
         vec3(self.wide() as f32 * U, self.tall(), U) * 0.5
     }
+    /// Size in Leonie's hands and on her back
+    fn carried(self) -> f32 {
+        if self == Arch { 0.72 } else { 0.9 }
+    }
+    /// Where the middle of its underside rests while Leonie crawls, measured from
+    /// her feet, and how it lies there. Her back rises towards the neck, and the
+    /// high parts keep clear of the brim of the hat. A pillar would tip over and
+    /// an arch would hide her, so both lie on their side.
+    fn saddle(self) -> (Vec3, Quat) {
+        let (z, side) = match self {
+            Beam => (-0.04, Quat::IDENTITY),
+            Pillar => (-0.06, Quat::from_rotation_z(FRAC_PI_2)),
+            Arch => (
+                -0.19,
+                Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_y(PI),
+            ),
+            _ => (-0.06, Quat::IDENTITY),
+        };
+        (vec3(0., 0.426 + 0.2 * z, z), side)
+    }
 }
 
 pub const COUNT: usize = 24;
@@ -1119,11 +1139,24 @@ impl Journey {
             && self.feet.xz().distance(CHEST.xz()) < 1.42
             && self.friends.held.is_none()
     }
-    /// A part in Leonie's hands. Long ones are held across.
-    pub fn brick_in_hands(&self) -> Transform {
+    /// The part Leonie carries. Long ones are held across. While she crawls it
+    /// lies on her back and sways a little with her.
+    pub fn carried_brick(&self) -> Transform {
         let facing = Quat::from_rotation_y(self.yaw);
         let kind = self.bricks.carried.map_or(Cube, |i| SET[i]);
-        let size = if kind == Arch { 0.72 } else { 0.9 };
+        let size = kind.carried();
+        if self.crawling() {
+            let (seat, side) = kind.saddle();
+            let sway = facing
+                * Quat::from_rotation_z(self.step.sin() * 0.05)
+                * Quat::from_rotation_x(-0.2);
+            let part = lay(kind, Vec3::ZERO, side);
+            return Transform {
+                translation: self.feet + facing * seat + sway * part.translation * size,
+                rotation: sway * part.rotation,
+                scale: Vec3::splat(size),
+            };
+        }
         Transform {
             translation: self.feet + facing * vec3(0., 0.62 - kind.tall() * 0.32 * size, 0.42),
             rotation: facing,

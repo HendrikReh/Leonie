@@ -3054,6 +3054,23 @@ pub(crate) fn gallery(
                 }
             }
             "asleep" => {}
+            den if den.starts_with("den") => {
+                // "den/-3.85,-3.1,3.14" is Leonie crawling there with this turn,
+                // and "den-witch/…" the same in her witch clothes. A number at
+                // the end is the friend on her back, "b" and a number a brick.
+                *game = Journey::checkpoint(den.starts_with("den-witch"));
+                let (den, friend) = den.split_once('#').unwrap_or((den, ""));
+                if let Ok(i) = friend.parse::<usize>() {
+                    game.friends.held = Some(Toy::ALL[i]);
+                }
+                game.bricks.carried = friend.strip_prefix('b').and_then(|i| i.parse().ok());
+                let at = point(den.split_once('/').map_or("-3.85,-3.1,3.14", |d| d.1));
+                game.feet = vec3(at.x, 0.01, at.y);
+                game.yaw = at.z;
+                if view[1] == "-" {
+                    menu.open(Page::Playing);
+                }
+            }
             "bare" | "island" => {
                 game.passage.island = true;
                 game.passage.bloomed = place == "island";

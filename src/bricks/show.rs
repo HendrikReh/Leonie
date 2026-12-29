@@ -293,9 +293,9 @@ fn present(
         match *piece {
             Piece::Part(i) => {
                 if bricks.carried == Some(i) {
-                    *t = game.brick_in_hands();
+                    *t = game.carried_brick();
                     t.translation += step;
-                    if game.speed > 0.1 && game.grounded {
+                    if game.speed > 0.1 && game.grounded && !game.crawling() {
                         t.translation.y += game.step.sin().abs() * 0.03;
                     }
                 } else if let Some(pose) = bricks.pose(i, now) {

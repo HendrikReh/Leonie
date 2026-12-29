@@ -79,6 +79,17 @@ impl Toy {
             _ => 0.50,
         }
     }
+
+    /// Where it sits on Leonie's back while she crawls, measured from her feet,
+    /// and how far it leans back. The toys are made to sit, only Ina has to bend
+    /// her legs for it. The two round ones keep clear of the brim of the hat.
+    pub fn saddle(self) -> (Vec3, f32) {
+        match self {
+            Self::Ina => (Vec3::new(0., 0.43, 0.01), 0.05),
+            Self::Chick | Self::Cat => (Vec3::new(0., 0.39, -0.12), 0.17),
+            _ => (Vec3::new(0., 0.39, -0.05), 0.05),
+        }
+    }
 }
 
 #[derive(Default)]

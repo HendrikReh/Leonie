@@ -306,6 +306,10 @@ impl Journey {
     pub fn crawling(&self) -> bool {
         !self.outside() && self.feet.y < 0.25 && self.ride.is_none() && low_roof(self.feet.xz())
     }
+    /// Whether she carries a friend or a building brick, in the den on her back
+    pub fn loaded(&self) -> bool {
+        self.friends.held.is_some() || self.bricks.carried.is_some()
+    }
     pub fn inside(&self) -> bool {
         self.feet.xz().distance(TENT.xz()) < 1.78
     }
@@ -461,9 +465,9 @@ impl Journey {
         match action {
             Interaction::Chest => self.bricks.fetch(),
             Interaction::Lift(i) => self.bricks.take(i),
-            Interaction::Stow => self.bricks.stow(self.brick_in_hands(), self.tick),
+            Interaction::Stow => self.bricks.stow(self.carried_brick(), self.tick),
             Interaction::Set => {
-                self.bricks.set(self.brick_in_hands(), self.tick);
+                self.bricks.set(self.carried_brick(), self.tick);
             }
             Interaction::Pickup(toy) => {
                 self.friends.pickup(toy);

@@ -218,7 +218,7 @@ Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --p
 
 `src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
 
-Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
+Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
 ```sh
 mkdir -p "$PWD/target/blick"

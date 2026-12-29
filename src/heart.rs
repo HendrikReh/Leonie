@@ -1,6 +1,11 @@
 //! The story clock is the fixed simulation clock. Pausing freezes both actors,
 //! the dialogue and the flower effects, regardless of the rendering frame rate.
-use crate::{Journey, garden, movement::Goal, play::Toy, voice::Line};
+use crate::{
+    Journey, garden,
+    movement::{DEN, EDGE, Goal},
+    play::Toy,
+    voice::Line,
+};
 use bevy::prelude::*;
 
 pub const LENGTH: u64 = 4650;
@@ -105,6 +110,32 @@ impl Journey {
             self.heart.pulse = Some((self.tick, self.feet));
         }
     }
+    /// Awake Ina's place in the den while Leonie has something on her back. The
+    /// long bricks need the room where Ina is otherwise, so she comes after them.
+    /// Where a wall is in the way she goes beside Leonie or ahead of her.
+    fn behind_the_load(&self) -> Vec3 {
+        let facing = Quat::from_rotation_y(self.yaw);
+        let places = [
+            (0.45, -0.76),
+            (-0.45, -0.76),
+            (0.86, 0.3),
+            (-0.86, 0.3),
+            (0.6, 0.75),
+            (-0.6, 0.75),
+        ];
+        let mut places = places.map(|(x, z)| facing * vec3(x, 0., z)).into_iter();
+        let first = places.clone().next().unwrap_or_default();
+        places
+            .find(|way| {
+                let p = (self.feet + way).xz();
+                if p.y < EDGE - 0.2 {
+                    (-5.85..-1.85).contains(&p.x) && p.y > -3.95
+                } else {
+                    (p.x - DEN).abs() < 0.73
+                }
+            })
+            .unwrap_or(first)
+    }
     pub fn follow(&mut self) {
         if !self.awake() {
             return;
@@ -137,6 +168,8 @@ impl Journey {
         let gap = delta.xz().length();
         if self.goal == Goal::Hug && self.friends.held.is_none() {
             target += Vec3::new(0.17, 0.11, 0.41);
+        } else if self.crawling() && self.loaded() {
+            target += self.behind_the_load();
         } else if self.riding().is_some() || self.crawling() {
             target += Quat::from_rotation_y(self.yaw) * Vec3::new(0.27, 0.17, -0.36);
         } else {

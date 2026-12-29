@@ -251,7 +251,7 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     if g.goal == Goal::Hug {
         return ("Hug", (g.tick - g.hug_start) as f32 * 0.015);
     }
-    if g.friends.held.is_some() || g.bricks.carried.is_some() {
+    if g.loaded() {
         return ("Carry", t % 2.4);
     }
     if g.airborne() {
@@ -273,13 +273,10 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     }
 }
 
-/// She changes her clothes only once, never on the way into the den.
+/// She changes her clothes only once, never on the way into the den. The bow
+/// belongs to her everyday clothes.
 fn wears(g: &Journey, clothes: &str) -> bool {
-    match clothes {
-        "leonie.witch" => g.wears_hat(),
-        "leonie.bow" => !g.wears_hat() && !g.crawling(),
-        _ => !g.wears_hat(),
-    }
+    (clothes == "leonie.witch") == g.wears_hat()
 }
 
 fn animate(
@@ -330,11 +327,17 @@ fn adjust(
     let toy = g.play_pose().map_or(0., |p| p.share);
     let crawl = g.crawling();
     let track = sample(Actor::Leonie, &g).0;
+    let rider = g.friends.held.filter(|_| crawl);
     for (name, by, mut bone) in &mut joints {
+        let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
         if !rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie) {
+            if rider == Some(Toy::Ina)
+                && let Some(pose) = astride(joint, side)
+            {
+                bone.rotation = pose;
+            }
             continue;
         }
-        let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
         let swing = g.step.sin() * if side == "L" { 1. } else { -1. };
         if toy > 0. {
             if joint == "Root"
@@ -361,6 +364,8 @@ fn adjust(
             "Arm" if crawl => -1.2 + swing * 0.4,
             "Thigh" if crawl => -0.4 - swing * 0.3,
             "Shin" if crawl => 1.88,
+            // The friend or the building brick on her back rests on the cape.
+            "Cape" if crawl && g.loaded() => -0.3,
             "Arm" if climb => -1.88 + swing * 0.62,
             "Thigh" if climb => -0.55 - swing * 0.52,
             "Shin" if climb => 0.65 + swing * 0.55,
@@ -428,6 +433,16 @@ fn games(
         {
             bone.rotation = bone.rotation.slerp(pose, covers[i]);
         }
+    }
+}
+
+/// Ina's legs while she rides on Leonie's back
+fn astride(joint: &str, side: &str) -> Option<Quat> {
+    let s = if side == "L" { -1. } else { 1. };
+    match joint {
+        "Leg" => Some(Quat::from_rotation_y(s * 0.5) * Quat::from_rotation_x(-1.35)),
+        "Shin" => Some(Quat::from_rotation_x(0.3)),
+        _ => None,
     }
 }
 
@@ -579,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn a_witch_crawls_in_her_witch_clothes() {
+    fn she_crawls_in_the_clothes_she_wears() {
         for awake in [false, true] {
             let mut game = if awake {
                 Journey::checkpoint(true)
@@ -594,7 +609,7 @@ mod tests {
                 assert_eq!(game.crawling(), crawls);
                 assert_eq!(wears(&game, "leonie.witch"), awake);
                 assert_eq!(wears(&game, "leonie.day"), !awake);
-                assert_eq!(wears(&game, "leonie.bow"), !awake && !crawls);
+                assert_eq!(wears(&game, "leonie.bow"), !awake);
             }
         }
     }

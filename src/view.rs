@@ -412,9 +412,7 @@ fn present(
                 if game.friends.held == Some(id) {
                     // On the lap while she sits, else on her back
                     let toy = game.play_ride().map(|r| r.kind);
-                    let offset = if crawl {
-                        Vec3::new(0., 0.73, -0.29)
-                    } else if matches!(toy, Some(Play::Swing(_) | Play::Chute)) {
+                    let offset = if matches!(toy, Some(Play::Swing(_) | Play::Chute)) {
                         Vec3::new(0., 0.27, 0.19)
                     } else if toy.is_some() {
                         Vec3::new(0.13, 0.46, -0.25)
@@ -433,6 +431,14 @@ fn present(
                         * Quat::from_rotation_z(if hug { 0.23 } else { -0.17 + swing * 0.11 });
                     t.translation =
                         pos + facing * offset - t.rotation * Vec3::Y * (id.centre() * t.scale.y);
+                    if crawl {
+                        // A firm seat on her back, swaying a little with her
+                        let (seat, lean) = id.saddle();
+                        t.rotation = facing
+                            * Quat::from_rotation_z(swing * 0.05)
+                            * Quat::from_rotation_x(-lean);
+                        t.translation = pos + facing * seat;
+                    }
                 } else {
                     if let Some(spot) = game.friends.placed[id as usize] {
                         if (spot.y - BED).abs() < 0.02 || (spot.y - 0.07).abs() < 0.001 {
@@ -721,6 +727,43 @@ mod tests {
             assert!(at(58).translation.y > home.translation.y);
             assert_eq!(at(68), home);
             assert_eq!(at(164), at(24));
+        }
+    }
+
+    #[test]
+    fn every_friend_sits_firmly_on_her_back_while_she_crawls() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Time<Fixed>>()
+            .init_resource::<Journey>()
+            .init_resource::<Menu>()
+            .add_plugins(Presentation);
+        for toy in Toy::ALL {
+            let id = app
+                .world_mut()
+                .spawn((
+                    Part::Friend(toy, default()),
+                    Transform::default(),
+                    Visibility::Inherited,
+                ))
+                .id();
+            for (step, yaw) in [(0., 0.), (1.5, 0.), (4.6, 2.), (0.7, -2.6)] {
+                let mut j = app.world_mut().resource_mut::<Journey>();
+                j.feet = Vec3::new(crate::movement::DEN, 0.01, -3.1);
+                j.previous = j.feet;
+                j.friends.held = Some(toy);
+                (j.step, j.yaw, j.speed) = (step, yaw, 2.);
+                assert!(j.crawling());
+                let feet = j.feet;
+                app.update();
+                let t = app.world().get::<Transform>(id).unwrap();
+                let seat = Quat::from_rotation_y(-yaw) * (t.translation - feet);
+                assert!(seat.distance(toy.saddle().0) < 0.001, "{toy:?} at {seat}");
+                // Her back is between hip and neck, 38 to 45 cm above the floor.
+                assert!((0.38..0.45).contains(&seat.y) && (-0.13..0.12).contains(&seat.z));
+                assert!((t.rotation * Vec3::Y).y > 0.97, "{toy:?} tips over");
+            }
+            app.world_mut().despawn(id);
         }
     }
 
