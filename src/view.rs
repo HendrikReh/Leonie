@@ -172,6 +172,8 @@ fn present(
                     crate::title::camera(now)
                 } else if let Some(t) = game.travel_time() {
                     game.flight_camera(t)
+                } else if let Some(t) = game.meeting() {
+                    game.meeting_camera(t as f32)
                 } else if game.passage.island && !hug {
                     let center = crate::portal::CENTER;
                     let focus = center
@@ -370,6 +372,13 @@ fn present(
                 }
             }
             Part::Friend(Toy::Ina, _) if game.awake() => {
+                if let Some((_, yaw)) = game.ina_meets() {
+                    let bob = 0.014 * (now * 3.).sin();
+                    let k = 1. - (-8. * time.delta_secs()).exp();
+                    *t = Transform::from_translation(game.heart.companion + Vec3::Y * bob)
+                        .with_rotation(t.rotation.slerp(Quat::from_rotation_y(yaw), k));
+                    continue;
+                }
                 if game.in_round() {
                     *t = game.ina_plays_round(fixed.overstep_fraction());
                     continue;

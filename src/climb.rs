@@ -175,13 +175,23 @@ pub fn settle(perches: &[Perch], from: Vec3, next: Vec3, rise: f32) -> (Vec3, bo
 }
 
 impl Journey {
-    /// How far a blossom has opened. They follow the first bloom of the tree.
-    pub fn opened(&self, i: usize) -> f32 {
+    /// The grey branches rise when the tree blooms for the first time.
+    pub fn boughs(&self) -> f32 {
         if !self.passage.bloomed {
             return 0.;
         }
+        self.passage
+            .first_bloom
+            .map_or(1., |start| ease((self.tick - start) as f32, 130., 240.))
+    }
+    /// How far a blossom has opened. Luna shows them the way up, see luna.rs.
+    pub fn opened(&self, i: usize) -> f32 {
+        let called = self.luna.called;
+        if !self.passage.bloomed || !self.passage.luna && called.is_none() {
+            return 0.;
+        }
         let (start, wait) = if i < STEPS.len() {
-            (self.passage.first_bloom, 130. + 22. * i as f32)
+            (called, 22. * i as f32)
         } else {
             match self.climb.grown[i - STEPS.len()] {
                 None => return 0.,
@@ -274,9 +284,14 @@ impl Journey {
         let dir = self.homing(dir, &perches);
         self.heart.glide |= self.climb.soft;
         let flown = self.airborne();
+        let luna = self.passage.luna;
         let mut stood = None;
         self.advance(dir, jump, aids, dt, |feet, v| {
-            let (next, land) = settle(&perches, feet, feet + v * dt, v.y);
+            let mut next = feet + v * dt;
+            if luna {
+                next = crate::luna::around(next);
+            }
+            let (next, land) = settle(&perches, feet, next, v.y);
             stood = land.then_some(next);
             (next, land)
         });

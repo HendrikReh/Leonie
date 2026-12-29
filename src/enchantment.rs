@@ -200,7 +200,9 @@ impl Journey {
         }
         if self.passage.island
             && self.nearby(crate::portal::TREE, 3.)
-            && !self.passage.bloomed
+            // Whoever has not met Luna wakes the tree once more.
+            && !self.passage.luna
+            && self.passage.bloom_tick.is_none()
             && self.goal != Goal::Hug
             && self.friends.held.is_none()
         {

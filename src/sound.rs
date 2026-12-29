@@ -11,6 +11,7 @@ use crate::{
     glide::{floating, noise},
     home::{self, Door},
     lumies::{Lumie, TRIO},
+    luna,
     movement::{Goal, Interaction, MAX_BOUNCE},
     play::Toy,
     playground::{self, Fun, Pendulum, Play},
@@ -289,7 +290,8 @@ impl Seen {
             buds: game.garden.lit.iter().flatten().count(),
             frog: game.garden.frog_start,
             picnic: game.garden.picnic_start,
-            luna: game.nearby(garden::LUNA, 2.4),
+            luna: game.luna_says().is_some()
+                || !game.passage.luna && game.nearby(garden::LUNA, 2.4),
             pulse: game.heart.pulse.map(|p| p.0),
             impact: game.magic.impact.map(|p| p.0),
             travel: game.passage.start.is_some(),
@@ -356,6 +358,9 @@ impl Ear {
             self.playground(game, &was, &now);
             self.games(game, &was, &now);
             self.creatures(game, &was, &now, speaking);
+            if let Some(t) = game.meeting() {
+                self.meeting(game, t);
+            }
         }
         self.seen = Some(now);
     }
@@ -375,6 +380,47 @@ impl Ear {
             1250 => self.play(Cue::new(Clip::InaSniff).gain(0.8)),
             3650 => self.play(Cue::new(Clip::Hug)),
             _ => {}
+        }
+        self.sniff = game.tick + 900;
+    }
+
+    /// Fussel squeaks and pats, Luna purrs. Real voices follow later.
+    fn meeting(&mut self, game: &Journey, t: u64) {
+        let squeak = |tone| Cue::new(Clip::Lumie).tone(tone).gain(0.55);
+        let pat = |n: u64| {
+            Cue::new(Clip::StepRug)
+                .tone(9 + (n % 2) as i32 * 2)
+                .gain(0.5)
+        };
+        match t {
+            95 | 226 | 1005 => self.play(Cue::new(Clip::Rustle).gain(0.5)),
+            // Quick little feet on the way out and back
+            295..=380 if t.is_multiple_of(9) => self.play(pat(t / 9)),
+            725..=800 if t.is_multiple_of(7) => self.play(pat(t / 7)),
+            412 => self.play(Cue::new(Clip::AirJump).tone(5).gain(0.4)),
+            luna::PLUCK => self.play(Cue::new(Clip::Star).tone(5).gain(0.7)),
+            640 => self.play(Cue::new(Clip::StepSoft).gain(0.6)),
+            660 => self.play(squeak(7)),
+            706 => self.play(squeak(3).gain(0.6)),
+            luna::ROLL => self.play(Cue::new(Clip::Turn).tone(-3).gain(0.5)),
+            1100..=1190 if t.is_multiple_of(22) => {
+                self.play(Cue::new(Clip::StepGrass).tone(3).gain(0.7));
+            }
+            1282 => self.play(Cue::new(Clip::Turn).tone(6).gain(0.5)),
+            luna::CALL => {
+                for i in 0..=crate::climb::TOP {
+                    let cue = Cue::new(Clip::Bud).tone(scale(i.min(7))).gain(0.4);
+                    self.later(game, 22 * i as u64 + 8, cue);
+                }
+            }
+            _ => {}
+        }
+        let begins = |who| luna::WORDS.iter().any(|w| w.0 == t && w.2 == who);
+        if begins(luna::Who::Luna) {
+            self.play(Cue::new(Clip::Purr).tone(2).gain(0.7));
+        }
+        if begins(luna::Who::Ina) {
+            self.play(Cue::new(Clip::InaSniff).gain(0.8));
         }
         self.sniff = game.tick + 900;
     }
@@ -705,20 +751,22 @@ impl Ear {
                     self.play(Cue::new(Clip::Lid).gain(near(game, POT, 2.4)));
                 }
             }
-            Place::Garden => {
-                if now.frog.is_some() && now.frog != was.frog || tick.is_multiple_of(1300) {
-                    self.play(Cue::new(Clip::Frog).gain(near(game, garden::POND.xz(), 3.5)));
-                }
-                if now.luna
-                    && !was.luna
-                    && !now.travel
-                    && self.purred.is_none_or(|t| tick > t + 900)
-                {
-                    self.purred = Some(tick);
-                    self.play(Cue::new(Clip::Purr));
-                }
+            Place::Garden
+                if now.frog.is_some() && now.frog != was.frog || tick.is_multiple_of(1300) =>
+            {
+                self.play(Cue::new(Clip::Frog).gain(near(game, garden::POND.xz(), 3.5)));
             }
             _ => {}
+        }
+        // Luna, first in the garden and later beside the Heart Tree
+        if now.luna
+            && !was.luna
+            && !now.travel
+            && matches!(Place::of(game), Place::Garden | Place::Island)
+            && self.purred.is_none_or(|t| tick > t + 900)
+        {
+            self.purred = Some(tick);
+            self.play(Cue::new(Clip::Purr));
         }
         // Ina sniffs at the world now and then, but never into a sentence.
         let free = now.awake && !now.travel && !now.hug && !speaking;

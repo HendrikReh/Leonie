@@ -37,6 +37,7 @@ pub struct IslandSave {
     pub here: bool,
     pub dust: u8,
     pub bloomed: bool,
+    pub luna: bool,
 }
 
 #[derive(Default)]
@@ -47,6 +48,8 @@ pub struct Passage {
     pub bloomed: bool,
     pub bloom_tick: Option<u64>,
     pub first_bloom: Option<u64>,
+    /// They know Professor Luna. Since then she lives at the Heart Tree.
+    pub luna: bool,
     pub landed: Option<u64>,
     pub pickup: Option<u64>,
     pub returned: bool,

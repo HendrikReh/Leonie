@@ -3,6 +3,7 @@ pub mod blossoms;
 pub mod enchanted;
 pub mod home;
 pub mod lumies;
+pub mod luna;
 pub mod outdoors;
 pub mod passage;
 mod toys;
@@ -267,6 +268,7 @@ pub fn build(
     ));
     outdoors::build(&mut k);
     passage::build(&mut k);
+    luna::build(&mut k);
     blossoms::build(&mut k);
     k.parent = None;
     k.commands.spawn((

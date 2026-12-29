@@ -66,6 +66,22 @@ const INNER: [(f32, f32, f32, f32); 9] = [
     (3.30, 4.42, 0.08, 0.90),
 ];
 
+/// End of a branch, `side` −1 left. The same swing as in the model
+pub(crate) fn tip(side: f32, i: usize) -> Vec3 {
+    let (x, y) = TIPS[i];
+    vec3(x * side, y, 0.35 * (i as f32 * 2.1 + side).sin() * 1.47)
+}
+/// Model of the blossom with this number
+pub(super) fn blossom(i: usize) -> &'static str {
+    // Fussel is violet, so he carries a pink one and the blue one hangs beside it.
+    let i = match i {
+        crate::luna::MISSING => 7,
+        7 => crate::luna::MISSING,
+        i => i,
+    };
+    ["Herzblüte1", "Herzblüte2", "Herzblüte3"][(i * 2 + i / 5) % 3]
+}
+
 fn island(k: &mut Kit) {
     group(k, CENTER, IslandSet);
     for name in ["Inselboden", "Inselwiese", "Inselkristalle"] {
@@ -108,10 +124,8 @@ fn island(k: &mut Kit) {
     glow(k, core, glide::ROSE, 1.9, 0.36);
     let mut n = 0;
     for side in [-1., 1.] {
-        for (i, (x, y)) in TIPS.into_iter().enumerate() {
-            // The same swing as the branches in the model
-            let z = 0.35 * (i as f32 * 2.1 + side).sin() * 1.47;
-            flower(k, n, vec3(x * side, y, z), 1.12);
+        for i in 0..TIPS.len() {
+            flower(k, n, tip(side, i), 1.12);
             n += 1;
         }
         for (x, y, z, size) in INNER {
@@ -129,7 +143,7 @@ fn island(k: &mut Kit) {
 fn flower(k: &mut Kit, i: usize, at: Vec3, size: f32) {
     group(k, TREE + at, Flower(i, size));
     k.prop(
-        ["Herzblüte1", "Herzblüte2", "Herzblüte3"][(i * 2 + i / 5) % 3],
+        blossom(i),
         Transform::from_rotation(Quat::from_rotation_y(0.4 * (i as f32 * 2.3).sin())),
     );
 }
@@ -156,6 +170,8 @@ pub(crate) fn animate(
         let shown = match *fx {
             // The way back has no meaning on the start screen.
             Apple => island && !menu.at_title(),
+            // Somebody has taken this one along.
+            Flower(crate::luna::MISSING, _) => island && !game.blossom_gone(),
             IslandSet | Drift(..) | Core | Flower(..) => island,
             GardenScenery => (game.outside() || game.in_home()) && !tunnel && !island,
             Bedroom => !game.outside(),

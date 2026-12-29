@@ -264,7 +264,7 @@ impl Line {
 
     pub fn hint(game: &Journey) -> Option<Self> {
         use Interaction as I;
-        if game.scene().is_some() || game.passage.start.is_some() || game.in_round() {
+        if game.on_stage() || game.passage.start.is_some() || game.in_round() {
             return None;
         }
         if game.crawling() && game.interaction().is_none() {
@@ -410,6 +410,9 @@ impl Narration {
             self.main = cue;
             self.hint = None;
             return cue;
+        }
+        if game.meeting().is_some() {
+            return None; // The narrator listens.
         }
         let event = game.travel_line().or_else(|| game.game_line());
         if let Some(line) = event.or_else(|| {

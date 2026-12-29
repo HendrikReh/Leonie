@@ -750,7 +750,8 @@ fn display(
     let pad = device == Device::Controller;
     let mouse = device == Device::Mouse;
     let text = profiles.prefs().text;
-    let tips = text && profiles.prefs().tips && game.goal != Goal::Hug && game.scene().is_none();
+    let tips = text && profiles.prefs().tips && game.goal != Goal::Hug && !game.on_stage();
+    let spoken = game.spoken();
     let mut icon = None;
     let play = menu.page == Page::Playing;
     let title = match menu.page {
@@ -758,14 +759,16 @@ fn display(
         Page::Options => "Einstellungen",
         Page::Pause => "Kleine Pause",
         Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
+        // Only written until Luna gets her voice.
+        Page::Playing if let Some(words) = &spoken => words,
+        Page::Playing if game.meeting().is_some() => "",
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
         Page::Playing if let Some(title) = round_title(&game) => title,
         Page::Playing if game.in_home() && game.goal != Goal::Hug => {
             crate::home::room(game.feet.xz())
         }
         Page::Playing if game.at_playground() && game.goal != Goal::Hug => "Spielplatz",
-        // Only written until Luna says it.
-        Page::Playing if game.passage.bloomed && Line::main(&game) == Line::AtTree => {
+        Page::Playing if game.passage.luna && Line::main(&game) == Line::AtTree => {
             if game.climb.best > crate::climb::TOP {
                 "Ganz oben! Da glimmt eine Knospe!"
             } else {
@@ -1073,7 +1076,7 @@ fn display(
         )
     };
     let layout = Layout {
-        scene: game.scene().is_some(),
+        scene: game.on_stage(),
         mouse,
         tips,
         text,
@@ -1140,7 +1143,7 @@ fn display(
         if menu.page == Page::Title {
             cover(ui, &face, &pictures, &layout);
         } else if play {
-            if game.scene().is_some() {
+            if game.on_stage() {
                 if text && !layout.title.is_empty() {
                     ui.spawn((
                         Node {

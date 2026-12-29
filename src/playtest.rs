@@ -70,6 +70,7 @@ impl MouseDriver<'_, '_> {
             KeyE => self.click(Click::Action),
             KeyF => self.click(Click::Place),
             KeyC => self.click(Click::Slam),
+            Escape => self.click(Click::Pause),
             _ => {
                 let direction = match key {
                     KeyW => Vec2::NEG_Y,
@@ -2630,7 +2631,36 @@ fn climb_route(
             r.wait = 170;
             next = true;
         }
+        // The scene at the trunk with a break in the middle
+        2 if !game.passage.luna => match game.meeting() {
+            Some(t) if menu.page == Page::Pause => {
+                assert_eq!(r.pause_at, Some(t), "The scene went on during the break");
+                shoot("szene-pause");
+                if mouse {
+                    menu.open(Page::Playing);
+                } else {
+                    press = Some(Start);
+                }
+                r.wait = 5;
+                r.shot = true;
+                println!("Break at {t} ticks");
+            }
+            Some(t) if t >= 1230 && r.pause_at.is_none() => {
+                press = Some(Start);
+                r.pause_at = Some(t);
+                r.wait = 40;
+            }
+            Some(t) => {
+                stick = Vec2::X; // The stick rests during a scene.
+                if t / 160 >= r.film_frame {
+                    shoot(&format!("szene{:02}", t / 160));
+                    r.film_frame = t / 160 + 1;
+                }
+            }
+            None => {}
+        },
         2 | 3 => {
+            assert!(std::mem::take(&mut r.shot) || r.step == 3, "No break");
             shoot(if r.step == 2 { "blueten" } else { "weg" });
             r.wait = 120;
             next = true;
@@ -2917,6 +2947,7 @@ fn key_for(button: GamepadButton) -> KeyCode {
         GamepadButton::East => KeyCode::KeyC,
         GamepadButton::LeftTrigger => KeyCode::KeyQ,
         GamepadButton::RightTrigger => KeyCode::KeyR,
+        GamepadButton::Start => KeyCode::Escape,
         _ => KeyCode::KeyF,
     }
 }
@@ -3257,12 +3288,31 @@ pub(crate) fn gallery(
                 game.passage.bloomed = place == "island";
                 game.feet = crate::portal::LAND;
             }
+            // The garden after Luna has moved to the Heart Tree
+            "luna-fort" => game.passage.luna = true,
+            scene if scene.starts_with("luna") => {
+                // "luna-700" is the scene at the trunk after so many ticks, "luna"
+                // the time after it with Leonie beside her.
+                game.passage.island = true;
+                game.passage.bloomed = true;
+                game.lumies.saved = 7;
+                game.feet = crate::portal::CENTER + vec3(0.3, 0.01, 1.2);
+                game.heart.companion = game.feet + vec3(0.9, 0.59, 0.);
+                if let Some((_, ticks)) = scene.split_once('-') {
+                    game.stage_meeting(ticks.parse().unwrap());
+                } else {
+                    game.passage.luna = true;
+                    game.feet = crate::luna::HOME + vec3(1.1, 0.01, 1.2);
+                }
+                menu.open(Page::Playing);
+            }
             step if step.starts_with("klettern") => {
                 // "klettern-5" is the resting place, counted from 0 at the bottom,
                 // "klettern-gras/2,-3" a place on the grass around it. The third
                 // field may turn the view: "1.5,0.2,0".
                 game.passage.island = true;
                 game.passage.bloomed = true;
+                game.passage.luna = true;
                 let (_, at) = step.split_once('-').unwrap();
                 game.feet = match at.parse::<usize>() {
                     Ok(i) => crate::climb::perch(i).at + Vec3::Y * 0.02,
@@ -3379,7 +3429,7 @@ pub(crate) fn gallery(
             game.tick += crate::portal::FLY + 240;
         }
         game.previous = game.feet;
-        if game.play_ride().is_none() && !game.in_round() {
+        if game.play_ride().is_none() && !game.in_round() && game.meeting().is_none() {
             game.heart.companion = game.feet + vec3(0.92, 0.59, 0.04);
         }
     }

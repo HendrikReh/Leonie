@@ -242,6 +242,7 @@ impl Profiles {
                 let saved = self.islands[self.active];
                 j.passage.dust = saved.dust;
                 j.passage.bloomed = saved.bloomed;
+                j.passage.luna = saved.luna;
                 if saved.here && j.lumies.portal_ready() {
                     j.passage.island = true;
                     j.feet = crate::portal::LAND;
@@ -262,6 +263,7 @@ impl Profiles {
         }
         saved.dust |= passage.dust;
         saved.bloomed |= passage.bloomed;
+        saved.luna |= passage.luna;
         let combined = self.hearts[slot] | hearts;
         let rescued = self.lumies[slot] | lumies;
         if self.progress[slot] != Progress::Awake
@@ -403,21 +405,24 @@ mod tests {
         j.passage.island = true;
         j.passage.dust = 4;
         j.passage.bloomed = true;
+        j.passage.luna = true;
         p.remember_garden(0, 1, &j.passage);
         p.remember_garden(0, 0, &default());
         let mut p = Profiles::read(path.clone());
         let mut j = p.resume();
         assert_eq!(j.feet, crate::portal::LAND);
         assert!(j.lumies.portal_ready() && j.passage.island && j.passage.bloomed);
+        // Luna sits at the tree and has left the garden.
+        assert!(j.passage.luna && j.professor(0.).is_some());
         assert_eq!(j.passage.dust, 6);
         assert_eq!(j.travel_line(), None);
         p.active = 1;
-        assert!(!p.resume().passage.island);
+        assert!(!p.resume().passage.island && !p.resume().passage.luna);
         p.active = 0;
         j.return_to_garden();
         p.remember_garden(0, 1, &j.passage);
         let back = Profiles::read(path).resume();
-        assert!(back.enchanted() && back.passage.bloomed);
+        assert!(back.enchanted() && back.passage.bloomed && back.passage.luna);
         assert_eq!(back.passage.dust, 6);
         fs::remove_dir_all(dir).unwrap();
     }

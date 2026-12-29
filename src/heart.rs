@@ -147,6 +147,13 @@ impl Journey {
         if self.in_round() {
             return; // The game leads her.
         }
+        if let Some((goal, _)) = self.ina_meets() {
+            let way = (goal - self.heart.companion) * 0.055;
+            let step = way.clamp_length_max(0.062);
+            self.heart.companion += step;
+            self.heart.step += step.length() * 4.6;
+            return;
+        }
         if let Some((p, _, _)) = self.performance() {
             self.heart.companion = p;
             return;

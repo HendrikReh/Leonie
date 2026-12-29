@@ -7,6 +7,7 @@ fn arrived() -> Journey {
     let mut j = Journey::checkpoint(true);
     j.passage.island = true;
     j.passage.bloomed = true;
+    j.passage.luna = true;
     put(&mut j, crate::portal::LAND);
     j
 }
@@ -236,14 +237,18 @@ fn a_missed_jump_from_the_resting_place_returns_but_the_way_down_is_free() {
 }
 
 #[test]
-fn nothing_grows_before_the_tree_blooms_and_then_one_after_another() {
+fn nothing_grows_before_luna_says_so_and_then_one_after_another() {
     let mut j = arrived();
     j.passage.bloomed = false;
+    j.passage.luna = false;
     assert!(j.perches().is_empty());
     put(&mut j, crate::portal::CENTER);
     j.wave(false);
     assert!(j.passage.bloomed && j.perches().is_empty());
-    j.tick += 200;
+    j.tick += 400;
+    assert!(j.perches().is_empty() && j.boughs() == 1.);
+    j.luna.called = Some(j.tick);
+    j.tick += 70;
     let some = j.perches().len();
     assert!((1..STEPS.len()).contains(&some), "{some}");
     j.tick += 300;

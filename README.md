@@ -154,7 +154,9 @@ Im Sternentunnel fliegt Leonie von selbst vorwärts. Mit <img src="assets/contro
 
 **Kapitel 1 – Der Herzbaum** beginnt auf einer schwebenden Insel. Lauft zum kahlen Baum und probiert die Herzwelle aus. Auf der linken Seite der Insel wartet ein roter Apfel. Mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder der Schaltfläche **Garten** geht es von dort zurück.
 
-Sobald der Herzbaum blüht, öffnen sich rund um ihn große Blüten. Hüpft von einer zur nächsten einmal um den Baum bis in das Nest über der Krone. Die nächste Blüte leuchtet golden, und die Kamera wandert mit, sodass es meistens nach rechts weitergeht. Die Blüten federn, ein einfacher Sprung reicht fast immer. Nur zweimal braucht ihr den Zauberhut: noch einmal springen und zum Schweben gedrückt halten.
+Kurz nach der Blüte bekommt ihr am Stamm Besuch. Die Szene läuft von selbst, dauert höchstens 25 Sekunden und kommt einmal je Profil. Blüht der Baum in eurem Spielstand schon, schickt ihm noch eine Herzwelle. Wer mittendrin aufhört, sieht sie nach der nächsten Herzwelle von vorn. Danach sitzt Luna links neben dem Stamm. Stellt euch zu ihr, dann gibt sie euch einen Tipp. Im Garten liegt nur noch ihr Wollknäuel. Gesprochen wird in der Szene noch nicht, die Sätze stehen unten im Bild.
+
+Wenn Luna euch hinaufschickt, öffnen sich rund um den Herzbaum große Blüten. Hüpft von einer zur nächsten einmal um den Baum bis in das Nest über der Krone. Die nächste Blüte leuchtet golden, und die Kamera wandert mit, sodass es meistens nach rechts weitergeht. Die Blüten federn, ein einfacher Sprung reicht fast immer. Nur zweimal braucht ihr den Zauberhut: noch einmal springen und zum Schweben gedrückt halten.
 
 Hinunterfallen macht nichts, Leonie schwebt weich ins Gras. Ab der großen türkisen Blüte auf halber Höhe trägt der Wind sie dorthin zurück. Nach drei Stürzen fliegt Ina voraus und zeigt die nächste Blüte, nach fünf wächst in der Lücke eine zusätzliche. Vom Nest und vom Rastplatz könnt ihr jederzeit wieder hinunterspringen. Die Blüten, das Nest und die grauen Äste sind noch einfache Formen zum Ausprobieren.
 
@@ -217,10 +219,13 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel und Herzbaum-Insel teilen sich eine
 | `assets/titel/Titel.glb` | Buchstaben des Startbildschirms | `art/titel/build.py` |
 | `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
 | `assets/freunde/Freunde.glb` | Kuscheltiere, Lumies und Gartentiere | `art/freunde/build.py` mit `garten.py` |
+| `assets/schatten/Schattenlinge.glb` | Fussel und Lunas Wollknäuel | `art/schatten/build.py` |
 
 Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --python-exit-code 1 --python …` und überschreibt die Szene und den Export. `art/welt/werkzeug.py` enthält die gemeinsamen Werkzeuge in Spielkoordinaten.
 
 `src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
+
+`src/luna.rs` enthält die Szene am Stamm: Sätze, Wege, Gesten und Kamera stehen dort mit ihren Zeiten in Hundertstelsekunden. `src/room/luna.rs` zeigt sie an.
 
 Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
@@ -326,7 +331,7 @@ Mit `LEONIE_GLIDE_TEST=1` schwebt Leonie einmal auf der Stelle und einmal in ein
 
 Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
 
-Mit `LEONIE_KLETTER_TEST=1` weckt Leonie den Herzbaum und klettert bis ins Nest. Unterwegs fällt sie fünfmal, damit beide Hilfen kommen, und lässt sich einmal vom Wind zum Rastplatz tragen. Oben kuschelt sie mit Ina, springt hinunter und reist in den Garten zurück. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Für einzelne Bilder zeigt `LEONIE_VIEWS="rast@-@-@klettern-5"` die Kamera auf der sechsten Blüte, gezählt wird ab 0. Wartet dabei mit `LEONIE_HOLD=200`, bis die Kamera herumgefahren ist.
+Mit `LEONIE_KLETTER_TEST=1` weckt Leonie den Herzbaum, erlebt die Szene mit Luna samt einer Pause und klettert bis ins Nest. Unterwegs fällt sie fünfmal, damit beide Hilfen kommen, und lässt sich einmal vom Wind zum Rastplatz tragen. Oben kuschelt sie mit Ina, springt hinunter und reist in den Garten zurück. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Für einzelne Bilder zeigt `LEONIE_VIEWS="rast@-@-@klettern-5"` die Kamera auf der sechsten Blüte, gezählt wird ab 0. Wartet dabei mit `LEONIE_HOLD=200`, bis die Kamera herumgefahren ist. `LEONIE_VIEWS="szene@-@-@luna-1300"` zeigt die Szene am Stamm nach 1300 Hundertstelsekunden, `luna` die Zeit danach und `luna-fort` den Garten ohne Luna.
 
 Mit `LEONIE_TITLE_TEST="1,8,20" LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1` entstehen Bilder des Startbildschirms nach diesen Sekunden, dazu das volle Menü, die Einstellungen und der Übergang ins Zimmer.
 

@@ -107,7 +107,13 @@ impl Journey {
 
     pub fn orbit(&self, pos: Vec3, focus: Vec3, offset: Vec3) -> (Vec3, Vec3) {
         if self.guided_view() || (self.look.yaw == 0. && self.look.tilt == 0.) {
-            return (focus, Quat::from_rotation_y(self.look.base) * offset);
+            // The scene at the trunk has its own pictures.
+            let base = if self.meeting().is_some() {
+                0.
+            } else {
+                self.look.base
+            };
+            return (focus, Quat::from_rotation_y(base) * offset);
         }
         let tight = self.crawling() || self.inside();
         let blend = (vec2(self.look.yaw, self.look.tilt).length() / 0.45).min(1.);

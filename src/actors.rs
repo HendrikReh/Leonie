@@ -3,6 +3,7 @@
 use crate::{
     Journey,
     glide::Flight,
+    luna::Who,
     movement::{Goal, Interaction},
     play::Toy,
     playground::Play,
@@ -218,7 +219,8 @@ fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
         if matches!(
             g.travel_line(),
             Some(Line::Invite | Line::Island | Line::Bud)
-        ) || (g.enchanted() && g.garden_reaction().is_some_and(|line| line != Line::Trio))
+        ) || g.says(Who::Ina)
+            || (g.enchanted() && g.garden_reaction().is_some_and(|line| line != Line::Trio))
         {
             return ("Talk", t % 2.);
         }
@@ -395,6 +397,15 @@ fn adjust(
     }
     if g.in_round() {
         games(&g, &rigs, &mut joints);
+    }
+    if g.says(Who::Leonie) {
+        // Until she has a voice here, only her mouth moves.
+        let open = 0.05 + 0.11 * (g.tick as f32 * 0.17).sin().abs();
+        for (name, by, mut bone) in &mut joints {
+            if name.as_str() == "Jaw" && rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie) {
+                bone.rotation = Quat::from_rotation_x(open);
+            }
+        }
     }
     if flight.on > 0. {
         for (name, by, mut bone) in &mut joints {

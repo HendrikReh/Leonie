@@ -81,10 +81,17 @@ impl Flock {
 
 impl Journey {
     fn blubbi_home(&self) -> Vec3 {
+        if self.meeting().is_some() {
+            // Out of the picture's middle they watch as well.
+            return self.feet + vec3(1.75, 1.35, 0.15);
+        }
         let side = self.look.on_screen(vec2(-1.28, -0.34));
         self.feet + vec3(side.x, 1.26, side.y)
     }
     fn button_home(&self) -> Vec3 {
+        if self.meeting().is_some() {
+            return self.feet + vec3(1.15, 1.75, -0.35);
+        }
         let side = self.look.on_screen(vec2(1.22, -0.20));
         self.feet + vec3(side.x, 1.40, side.y)
     }
@@ -147,7 +154,7 @@ impl Journey {
         let wave = 0.19 * (t * 1.31).sin() + 0.06 * (t * 2.9).sin();
         let mut goal = home + vec3(bow.x, wave, bow.y);
         let (feet, tick) = (self.feet, self.tick);
-        let steady = self.travel_time().is_none();
+        let steady = self.travel_time().is_none() && self.meeting().is_none();
         let flock = &mut self.flock;
         let fish = &mut flock.blubbi;
         if fish.at.distance(home) > LOST {
@@ -180,7 +187,7 @@ impl Journey {
             self.flock.button.appear(home);
             self.flock.leaves = 0;
         }
-        if self.travel_time().is_some() {
+        if self.travel_time().is_some() || self.meeting().is_some() {
             let t = tick as f32 * DT;
             let goal = home + vec3(0.21 * (t * 2.3).sin(), 0.24 * (t * 3.7 + 1.).sin(), 0.);
             self.flock.leaves = 0;

@@ -150,7 +150,7 @@ pub(crate) fn animate(
     for (bloom, mut t, mut visible, halo) in &mut items {
         let open = match *bloom {
             Bloom::Step(i) => game.opened(i),
-            Bloom::Bough | Bloom::Bud => game.opened(TOP),
+            Bloom::Bough | Bloom::Bud => game.boughs(),
         };
         let shown = here && open > 0.001;
         visible.set_if_neq(if shown {
@@ -167,7 +167,7 @@ pub(crate) fn animate(
                 t.translation = perch(i).at + Vec3::Y * game.dip(i);
                 t.scale = Vec3::splat((open * pop).max(0.001));
                 if let Some(mut halo) = halo {
-                    let calls = next == Some(i) && game.passage.island;
+                    let calls = next == Some(i) && game.passage.island && game.meeting().is_none();
                     // Close by, the light would cover her face.
                     let near = ease(game.feet.distance(perch(i).at), 1., 2.6);
                     let goal = if calls {

@@ -12,6 +12,7 @@ mod home;
 mod jump;
 mod look;
 mod lumies;
+mod luna;
 mod motes;
 mod movement;
 mod play;
@@ -80,6 +81,7 @@ fn main() {
             room::enchanted::animate,
             room::passage::animate,
             room::blossoms::animate,
+            room::luna::animate,
             room::lumies::doze,
         ),
     );

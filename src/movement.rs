@@ -185,6 +185,7 @@ pub struct Journey {
     pub games: Games,
     pub cuddles: crate::voice::Cuddles,
     pub climb: crate::climb::Climb,
+    pub luna: crate::luna::Meeting,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -223,6 +224,7 @@ impl Default for Journey {
             games: default(),
             cuddles: default(),
             climb: default(),
+            luna: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -329,8 +331,7 @@ impl Journey {
         self.usual_interaction().filter(|a| self.allowed(*a))
     }
     fn usual_interaction(&self) -> Option<Interaction> {
-        if self.scene().is_some() || self.ride.is_some() || !self.grounded || self.goal == Goal::Hug
-        {
+        if self.on_stage() || self.ride.is_some() || !self.grounded || self.goal == Goal::Hug {
             return None;
         }
         if self.passage.start.is_some() {
@@ -937,6 +938,12 @@ fn simulate(
         game.drift_back();
         return;
     }
+    game.try_meeting();
+    if let Some(t) = game.meeting() {
+        game.meet(t);
+        return;
+    }
+    game.visit_luna();
     game.heart.glide = input.glide;
     if slam && game.can_stomp() {
         game.magic.slamming = true;

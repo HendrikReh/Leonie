@@ -17,8 +17,9 @@ impl Plugin for Props {
     }
 }
 
-const FILES: [&str; 6] = [
+const FILES: [&str; 7] = [
     "freunde/Freunde.glb",
+    "schatten/Schattenlinge.glb",
     "requisiten/Requisiten.glb",
     "insel/Herzinsel.glb",
     "titel/Titel.glb",
@@ -54,6 +55,7 @@ enum Kind {
     /// Wing of a butterfly that folds upwards
     Flutter,
     Eyes,
+    Arm,
 }
 impl Limb {
     fn new(name: &str, rest: Transform) -> Option<Self> {
@@ -64,6 +66,7 @@ impl Limb {
             "Flügel" => Kind::Wing,
             "Falter" => Kind::Flutter,
             "Augen" => Kind::Eyes,
+            "Arm" => Kind::Arm,
             _ => return None,
         };
         Some(Self {
@@ -86,6 +89,19 @@ impl Limb {
 struct Alive {
     rest: Transform,
     phase: f32,
+}
+
+/// What a living prop feels, on top of the small movements it makes by itself
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq)]
+pub struct Mood {
+    /// 1 pricked up, −1 laid back
+    pub ears: f32,
+    /// 1 with closed eyes
+    pub shut: f32,
+    /// 1 with both arms above the head
+    pub arms: f32,
+    /// 1 with a restless tail
+    pub tail: f32,
 }
 
 /// Keeps the eyes of a living prop closed.
@@ -227,9 +243,17 @@ fn now_and_then(now: f32, phase: f32, pause: f32, length: f32) -> f32 {
     }
 }
 
+/// Ears stand up straight or lie flat to the side and back.
+fn laid_back(ears: f32, side: f32) -> Quat {
+    let ears = ears.clamp(-1., 1.);
+    let flat = (-ears).max(0.);
+    Quat::from_rotation_z(side * (0.10 * ears.max(0.) - 0.62 * flat))
+        * Quat::from_rotation_x(-0.45 * flat)
+}
+
 fn swing(
     game: Res<Journey>,
-    owners: Query<(&Alive, &GlobalTransform, Has<Asleep>)>,
+    owners: Query<(&Alive, &GlobalTransform, Has<Asleep>, Option<&Mood>)>,
     mut limbs: Query<(&mut Limb, &mut Transform, &ChildOf), Without<Alive>>,
     mut last: Local<u64>,
 ) {
@@ -237,9 +261,10 @@ fn swing(
     *last = game.tick;
     let now = game.tick as f32 * 0.01;
     for (mut limb, mut t, parent) in &mut limbs {
-        let Ok((alive, place, asleep)) = owners.get(parent.0) else {
+        let Ok((alive, place, asleep, mood)) = owners.get(parent.0) else {
             continue;
         };
+        let mood = mood.copied().unwrap_or_default();
         let spot = place.translation();
         let before = limb.seen.replace(spot).unwrap_or(spot);
         if ticks > 0 {
@@ -263,10 +288,12 @@ fn swing(
                 Quat::from_rotation_z(
                     side * (0.05 * (now * 1.9 + phase).sin() - 0.30 * flick) + drag.x * 0.10,
                 ) * Quat::from_rotation_x(-drag.z * 0.10 + drag.y * 0.07)
+                    * laid_back(mood.ears, side)
             }
             Kind::Tail => {
                 let beat = now * (2.1 + drag.length() * 0.6) + phase;
-                Quat::from_rotation_y(0.24 * beat.sin() + drag.x * 0.12)
+                let lash = mood.tail * 0.34 * (now * 9.).sin();
+                Quat::from_rotation_y(0.24 * beat.sin() + drag.x * 0.12 + lash)
                     * Quat::from_rotation_z(0.07 * (beat * 0.8 + 1.).sin())
                     * Quat::from_rotation_x(0.08 * (beat * 1.3).cos() + drag.y * 0.10)
             }
@@ -281,11 +308,14 @@ fn swing(
                 let beat = 0.5 + 0.5 * (now * 13. + phase * 3.).sin();
                 Quat::from_rotation_y(-side * (0.12 + 1.15 * beat * (1. - glide)))
             }
+            Kind::Arm => {
+                Quat::from_rotation_z(side * (2.55 * mood.arms + 0.05 * (now * 2.3 + phase).sin()))
+            }
             Kind::Eyes => {
                 let shut = if asleep {
                     1.
                 } else {
-                    now_and_then(now, phase, 3.4, 0.17)
+                    now_and_then(now, phase, 3.4, 0.17).max(mood.shut.clamp(0., 1.))
                 };
                 t.scale = limb.rest.scale * Vec3::new(1., 1. - 0.90 * shut, 1.);
                 continue;

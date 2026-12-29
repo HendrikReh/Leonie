@@ -133,6 +133,8 @@ pub(crate) fn animate(
                 );
                 t.rotation = Quat::from_euler(EulerRot::XYZ, now + a, now, now * 1.6 + a);
             }
+            // She has moved to the Heart Tree.
+            Motion::Cat if game.passage.luna => *vis = Visibility::Hidden,
             Motion::Cat => {
                 let f = (age(g.cat_start) / 3.3).min(1.);
                 t.translation = LUNA
