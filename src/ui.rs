@@ -203,6 +203,7 @@ struct Overlay;
 
 #[derive(PartialEq)]
 struct Layout {
+    notice: Option<&'static str>,
     scene: bool,
     page: Page,
     cursor: usize,
@@ -419,7 +420,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
     if game.scene().is_some() || game.passage.start.is_some() || game.led().is_some() {
         return vec![(Click::Pause, "Pause")];
     }
-    if game.can_stomp() && (game.enchanted() || near_tower(game)) {
+    if game.can_stomp() {
         buttons.push((Click::Slam, "Stampfen"));
     }
     let choice = game.interaction();
@@ -884,8 +885,6 @@ fn display(
         } else {
             cue.map_or("", Line::text).into()
         }
-    } else if profiles.warning {
-        "Speichern fehlgeschlagen".into()
     } else if menu.missing_pad(&profiles) {
         "Controller fehlt. Die Tastatur ist aktiv.".into()
     } else {
@@ -1072,6 +1071,7 @@ fn display(
         )
     };
     let layout = Layout {
+        notice: profiles.notice(),
         scene: game.on_stage(),
         mouse,
         tips,
@@ -1136,6 +1136,20 @@ fn display(
         },
     ));
     root.with_children(|ui| {
+        if let Some(message) = layout.notice {
+            ui.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(if play { 82. } else { 6. }),
+                    right: px(12),
+                    max_width: percent(90),
+                    ..panel()
+                },
+                GlobalZIndex(5),
+                BackgroundColor(INK),
+                children![face.label(message, 17., CREAM)],
+            ));
+        }
         if menu.page == Page::Title {
             cover(ui, &face, &pictures, &layout);
         } else if play {
@@ -1366,4 +1380,28 @@ fn display(
         }
     });
     *cache = Some(layout);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mouse_stomp_before_awakening_is_available_only_in_the_playground_outdoors() {
+        let mut game = Journey::checkpoint(false);
+        game.grounded = false;
+        game.friends.held = None;
+        for (feet, expected) in [
+            (crate::garden::POND + Vec3::Y, false),
+            (crate::garden::at(18.9, 1., 3.6), true),
+        ] {
+            game.feet = feet;
+            assert_eq!(game.can_stomp(), expected);
+            assert_eq!(
+                mouse_actions(&game, false)
+                    .iter()
+                    .any(|(c, _)| *c == Click::Slam),
+                expected
+            );
+        }
+    }
 }

@@ -240,7 +240,7 @@ pub(crate) fn animate(
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility, Option<&mut Halo>)>,
 ) {
     let here = game.passage.glade && !menu.at_title();
-    let ahead = if menu.page == crate::controls::Page::Playing {
+    let ahead = if !menu.at_title() {
         fixed.overstep_fraction()
     } else {
         0.
@@ -337,7 +337,7 @@ pub(crate) fn veil(
     fixed: Res<Time<Fixed>>,
     mut sheet: Single<(&mut BackgroundColor, &mut Visibility), With<Veil>>,
 ) {
-    let ahead = if menu.page == crate::controls::Page::Playing {
+    let ahead = if !menu.at_title() {
         fixed.overstep_fraction()
     } else {
         0.

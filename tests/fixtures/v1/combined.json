@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "active": 0,
+  "slots": [{"late":true,"early":false},{"late":false,"early":true}],
+  "progress": ["Awake","Stone"],
+  "hearts": [127,0],
+  "lumies": [7,0],
+  "islands": [{"here":true,"dust":37,"bloomed":true,"luna":true,"home":true,"gate":true,"bear":true},{}],
+  "bricks": [{"places":[{"x":2,"z":3,"y":0.0,"turn":0}],"toys":[[2,[2.2,0.04,1.4]]],"stars":2},null],
+  "sand": [{"cakes":[[2,1,0.0,0.0]],"found":3},{}],
+  "preferences": [{"speech":false,"text":true,"tips":false},{"speech":true,"text":false}]
+}

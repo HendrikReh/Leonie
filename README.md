@@ -34,7 +34,7 @@ Im Zelt kommt es zurück an seinen Platz. Wenn in deiner Nähe kein Platz frei i
 
 Lauf gegen die Holzkatze neben der Rutsche, um sie zu verschieben.
 
-Probier aus, was die Katze mit ihrem Schwanz macht und wie die beiden Kissen auf dem Bett nachgeben. Beim Neustart steht die Katze wieder an ihrem Platz. Was du gebaut hast, bleibt stehen.
+Schau der Holzkatze in die Augen. Ihre Pupillen folgen dir und werden beim Schieben größer. Probier auch aus, wie die beiden Kissen auf dem Bett nachgeben. Beim Neustart steht die Katze wieder an ihrem Platz. Was du gebaut hast, bleibt stehen.
 
 ### Bauen mit den Bausteinen
 
@@ -78,7 +78,7 @@ Hinter dem Teich führt rechts ein Rosenbogen auf den Spielplatz. Er ist schon b
 
 **Spielturm:** Hinauf geht es über die Leiter, das Kletternetz oder die Rutsche. Hinunter kommst du auf denselben Wegen, an der Rutschstange oder über die Hangelstangen. Lauf einfach auf Leiter oder Netz zu, oben genügt ein Schritt in Richtung Kante. An den Hangelstangen geht es zur Seite, auch vom Boden zurück auf den Turm. Mit <img src="assets/controls/cross.png" width="28" alt="Kreuz"> lässt Leonie überall los.
 
-**Sandkasten:** Mit <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> oder **Q** / **R** suchst du die Schaufel oder eines von sechs Förmchen aus. Der Lichtring zeigt, wo du arbeitest. <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** backt einen Kuchen. Vor einem fertigen Kuchen schmückt dieselbe Taste ihn mit Fähnchen, Muscheln, Blüten oder Kerze. Wo der Sand glitzert, liegt etwas vergraben: Es gibt **sechs Schätze**. Sie sammeln sich in der Schale am Rand und lassen sich dort wieder verstecken, wenn alle gefunden sind. Spring hoch und stampfe mit <img src="assets/controls/circle.png" width="28" alt="Kreis"> oder **C**, um Kuchen platt zu machen. Ein Kuscheltier musst du zum Backen und Graben vorher absetzen.
+**Sandkasten:** Mit <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> oder **Q** / **R** suchst du die Schaufel oder eines von sechs Förmchen aus. Der Lichtring zeigt, wo du arbeitest. <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** backt einen Kuchen. Vor einem fertigen Kuchen schmückt dieselbe Taste ihn mit Fähnchen, Muscheln, Blüten oder Kerze. Wo der Sand glitzert, liegt etwas vergraben: Es gibt **sechs Schätze**. Sie sammeln sich in der Schale am Rand und lassen sich dort wieder verstecken, wenn alle gefunden sind. Spring hoch und stampfe mit <img src="assets/controls/circle.png" width="28" alt="Kreis">, **C** oder einem Klick auf **Stampfen**, um Kuchen platt zu machen. Das geht schon, wenn Ina noch schläft. Ein Kuscheltier musst du zum Backen und Graben vorher absetzen.
 
 Schläft Ina noch, schaukelt und rutscht sie in Leonies Armen mit. Ist sie wach, nimmt sie den zweiten Sitz, rutscht hinterher und backt in ihrer Ecke einen Igelkuchen. Kuchen und Schätze werden für jedes Profil gespeichert.
 
@@ -94,7 +94,7 @@ Mit freien Händen löst du mit <img src="assets/controls/square.png" width="28"
 
 Zwischen den zwei goldenen Kugeln auf der Terrasse kannst du ins Zimmer zurückkehren. Die wache Ina kommt mit. Du kannst weiter mit allen anderen Kuscheltieren spielen.
 
-**Weiter im Garten** steht zur Verfügung, sobald alle drei Blüten offen sind. Nach der ersten Umarmung geht es dort mit der wachen Ina weiter. **Von Anfang an** oder **Neu starten** beginnt eine neue Spielrunde auf dem Bett. Der freigeschaltete Garten bleibt im Startmenü erhalten. Bauwerke, Kuscheltiere im Haus und die Sterne der Bildkarten bleiben ebenfalls stehen.
+**Weiter im Garten** steht zur Verfügung, sobald alle drei Blüten offen sind. Nach der ersten Umarmung geht es dort mit der wachen Ina weiter. Mit **Von Anfang an** im Startmenü, **Neu starten** in der Pause oder **F5** beim Spielen beginnst du die Geschichte wieder auf dem Bett. Ina schläft in dieser Runde zunächst wieder. Über **Weiter** kommst du zurück zum freigeschalteten Abschnitt. Deine Bauwerke, die Plätze der anderen Kuscheltiere im Haus, Bildkartensterne, Sandkuchen und Schätze bleiben erhalten.
 
 ### Verstecken und Fangen mit Ina
 
@@ -219,23 +219,52 @@ Beide Sprunghilfen sind anfangs aktiv und lassen sich einzeln ein- und ausschalt
 - **Später abspringen** gibt dir noch 150 ms Zeit, wenn du über eine Kante gelaufen bist.
 - **Sprung vormerken** merkt sich einen bis zu 180 ms vor der Landung gedrückten Sprung für die nächste Bodenberührung.
 
-Im Startmenü wechselt **Profil** zwischen Leonie und Test. Die Einstellungen und der erreichte Gartenabschnitt bleiben pro Profil unter `~/Library/Application Support/Leonie/Prototype-0.1/settings.json` erhalten.
+Im Startmenü wechselt **Profil** zwischen Leonie und Test. Beim ersten Start übernimmt das Spiel beide Spielstände aus `~/Library/Application Support/Leonie/Prototype-0.1/settings.json`. Es lässt die alten Dateien unverändert. Neue Fortschritte liegen im selben Spielordner unter `Profiles-v2`. Beide Profile und die Auswahl im Startmenü werden getrennt gespeichert. Die alte Spielversion sieht spätere Änderungen nicht. Wechselt nach dem Umstieg bitte nicht zwischen den Versionen.
+
+**Weiter** führt zum sicheren Einstiegspunkt zurück. Mit **Von Anfang an**, **Neu starten** oder **F5** könnt ihr die Geschichte noch einmal erleben. Eure Entdeckungen, Rettungen, Sternenstaub und Bauwerke bleiben erhalten. Was ihr beim erneuten Spielen baut oder im Sand verändert, bleibt ebenfalls gespeichert. Eine angefangene Szene kann beim nächsten Besuch wieder von vorn beginnen.
+
+### Wenn Speichern nicht klappt
+
+**Noch nicht gespeichert** bedeutet, dass Änderungen noch im geöffneten Spiel liegen. Lasst das Fenster offen und prüft Speicherplatz und Zugriffsrechte. Das Spiel versucht es auch in der Pause nach zwei Sekunden erneut. Beim Beenden folgt ein letzter Versuch. Solange die Meldung sichtbar ist, können die letzten Änderungen beim Schließen verloren gehen.
+
+Bei **Spiel schon geöffnet** schließt das zweite Fenster. Nur das erste Fenster speichert. Lasst die Sperrdateien mit der Endung `.lock` liegen. Bei **Andere Spielversion** verwendet bitte die Version, die den Spielstand geschrieben hat. Bei **Kein Zugriff** prüft zuerst den Ordner und die Rechte.
+
+### Profilverwaltung für Erwachsene
+
+Beendet das Spiel und öffnet **Profilverwaltung.command** per Doppelklick. Wählt **1** für Leonie, **2** für Test oder **3** für die Profilwahl. Die Eingabetaste ohne Text bricht ab. Die Verwaltung ist vom Spiel getrennt. Nur Erwachsene sollen Änderungen bestätigen.
+
+- **R** prüft den aktuellen Stand und bis zu drei Sicherungen. Bei **Sicherung geladen** zeigt das Spiel den neuesten lesbaren Ersatz zunächst schreibgeschützt. Erst mit **REPARIEREN** übernehmt ihr ihn. Ein lesbarer Hauptstand bleibt erhalten. Beschädigte Dateien werden aufbewahrt. Fehlt jede lesbare Kopie, nutzt gegebenenfalls das Archiv oder holt Hilfe.
+- **L** leert das gewählte Profil einschließlich Bauwerken und Einstellungen. Erst die vollständig eingegebene Bestätigung, etwa **ERWACHSEN LÖSCHEN Test**, führt die Änderung aus. Für eine neue Spielrunde genügt **Von Anfang an**.
+- **A** zeigt die wiederherstellbaren Stände im Archiv an. Wählt die Nummer und bestätigt mit dem angezeigten Text. Der bisherige lesbare Stand wandert seinerseits ins Archiv. Bei einem beschädigten Stand bleiben die Originale separat erhalten.
+- Ein Archiv ist **30 Tage** verfügbar. Abgelaufene Spielstände werden beim nächsten Öffnen des Spiels oder der betreffenden Profilverwaltung aufgeräumt. Unlesbare Dateien, beschädigte Originale und fremde Dateien können zur Prüfung liegen bleiben. Die V1-Originale und freigegebenen Stimmen bleiben von der Profilverwaltung unberührt.
+
+Falls die Übernahme aus **V1** selbst scheitert, gibt es noch keinen nutzbaren neuen Spielstand. Beendet alle Spiele und öffnet im Finder über **Gehe zu → Gehe zum Ordner** den Ordner `~/Library/Application Support/Leonie/Prototype-0.1/`. Kopiert die vorhandenen Dateien `settings.json` und `settings.bak` an einen sicheren privaten Ort und prüft beide Kopien. Nur wenn das Spiel die alte Sicherung lesbar angezeigt hat und ihr diesen älteren Stand für **beide** Profile übernehmen wollt, benennt die beschädigte `settings.json` eindeutig um und legt ein Duplikat von `settings.bak` als `settings.json` an. Prüft beide Profile nach dem Neustart. Bei einer Warnung über eine andere Version oder einen nicht zugänglichen Ordner lasst die Dateien unverändert.
+
+### Lokale Diagnose
+
+**Diagnose.command** schreibt erst nach Eingabe von **ERWACHSEN EXPORT** eine `Diagnose.txt` in den Spielordner. Die Datei enthält ausschließlich Zähler für Starts, Schreibschutz, Schreibfehler und erfolgreiche Wiederholungen aus den letzten 64 technischen Ereignissen. Die Datei bleibt auf dem Mac. Es gibt keinen automatischen Versand. Eine vorhandene Exportdatei wird nicht überschrieben.
 
 ## Entwicklung auf dem Mac
 
-Getestet auf Apple Silicon mit Rust 1.100.1, Bevy 0.20.1 und Avian3D 0.8.0. Benötigt werden Cargo, die Xcode Command Line Tools und beim ersten Build Zugang zu den Abhängigkeiten. Im Projektverzeichnis ausführen.
+Getestet auf Apple Silicon mit Rust 1.100.1, Bevy 0.20.1 und Avian3D 0.8.0. Benötigt werden Cargo, die Xcode Command Line Tools und beim ersten Build Zugang zu den Abhängigkeiten. Für die folgenden Befehle zusätzlich just und Python ab 3.11 installieren, für die Bildprüfung auch ImageMagick 7. Im Projektverzeichnis ausführen.
 
 ```sh
-export CARGO_TARGET_DIR="$PWD/target"
-cargo run --release --locked
+just --list
+just paths
+just run-local
+just verify-local
 ```
 
-Prüfungen im selben Terminal ausführen.
+`just run-local` und `just playtest-local` legen für jeden Aufruf ein eigenes Testprofil an. Der Doppelklick auf **Mein Kinderzimmer.command** verwendet weiter den normalen Spielstand. Die Programme liegen getrennt unter `target/interactive`, `target/playtest`, `target/checks`, `target/benchmark` und `target/package` im jeweiligen Arbeitsverzeichnis. Die [Anleitung zu R0](docs/r0.md) beschreibt den Vergleichsstand und die Messungen.
+
+Mit `just preview-r2` startet ihr für [R2](docs/r2.md) eine eigene Kopie des Profils Test. Wählt **Weiter im Garten**, solange Ina noch schläft. Jeder Aufruf beginnt mit einem frischen Teststand.
+
+`just test-profiles` prüft die Migration und die Befehle für Erwachsene an Testkopien. `just test-studio` verwendet ausschließlich künstliche Töne. Die [Speicherregeln](docs/profiles.md) beschreiben den Ablauf. `just test-paths` prüft die Trennung der Spielstände mit einem künstlichen Benutzerordner. `just test-stomp` backt und zerdrückt Kuchen mit allen drei Eingabegeräten, vor und nach Inas Erwachen, mit und ohne Tipps. Beide Tests öffnen das Spiel mit einer eigenen Testkamera. Für wiederverwendbare Testdaten ein eigenes Verzeichnis unter `target/fixtures/` anlegen und dessen absoluten Pfad dem Testprogramm direkt als `LEONIE_DATA_DIR` übergeben. Testläufe können beide Profile ändern. Verwendet ausschließlich künstliche Daten ohne Verknüpfungen und ohne persönliche Aufnahmen.
+
+Für einzelne Rust-Tests im selben Terminal gilt
 
 ```sh
-cargo fmt --check
-cargo test --release --locked
-cargo clippy --release --locked --all-targets --all-features -- -D warnings
+export CARGO_TARGET_DIR="$PWD/target/checks"
 ```
 
 ### Oberflächen, Licht und Luft der Orte
@@ -269,8 +298,7 @@ Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --p
 Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
 ```sh
-mkdir -p "$PWD/target/blick"
-LEONIE_DATA_DIR="$PWD/target/blick" LEONIE_OFFSCREEN=1 LEONIE_VIEWS="zelt@4,3.8,5.2@4,0.8,1@room;teich@44,4,8@43,0.5,0@garden" cargo run --release --locked --features playtest
+LEONIE_OFFSCREEN=1 LEONIE_VIEWS="zelt@4,3.8,5.2@4,0.8,-1.95@room;teich@2,4,-6.5@0,0.5,-11.6@garden" just playtest-local
 ```
 
 `LEONIE_SIZE=2560x1600` ändert die Bildgröße. `LEONIE_HOLD` legt fest, wie viele Bilder jede Ansicht stehen bleibt (sonst 40). Zwei Läufe mit verschiedenen Werten zeigen die echte Zeit je Bild: Zeitunterschied geteilt durch den Unterschied der Bilder. Teuer sind vor allem Dreiecke, denn jede Schattenstufe zeichnet sie erneut. Flor, Halme, Decken und Putz werfen deshalb keinen eigenen Schatten, und die feinen Haarspitzen der Kuscheltiere verschwinden ab sieben Metern.
@@ -288,10 +316,8 @@ Mit Blender 5.3.1 lässt sich der Raum neu erzeugen. Der erste Befehl überschre
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/zimmer/build.py
 cargo test --release --locked room_tests
-mkdir -p target/zimmer-review
-LEONIE_DATA_DIR="$PWD/target/zimmer-review" LEONIE_OFFSCREEN=1 LEONIE_ROOM_TEST=1 cargo run --release --locked --features playtest
+LEONIE_OFFSCREEN=1 LEONIE_ROOM_TEST=1 just playtest-local
 /Applications/Blender.app/Contents/MacOS/Blender -b art/zimmer/Kinderzimmer.blend --python-exit-code 1 --python art/zimmer/still.py
-cargo build --release --locked
 ```
 
 Der Grafiktest speichert Ansichten im Tageslicht und bei gedämpftem Abendlicht. Die Abendbeleuchtung ist eine Materialprobe. Die separate Cycles-Studie in `target/Kuschelmoment.png` zeigt die Umarmung auf dem Bett für den Lichtvergleich. Die erste erwiderte Umarmung findet im Spiel weiterhin am Apfelbaum statt.
@@ -346,10 +372,8 @@ Das Schweben liegt in `src/glide.rs`. Dort entstehen Haltung, Schräglage, Pirou
 Der grafische Test braucht eine aktive macOS-Sitzung. Er steuert die Tastatur- und Gamepad-Eingaben innerhalb von Bevy, prüft die Höhle, die Leiter und die Rutsche, folgt dem Schmetterling bis zum Herzstein, prüft Inas Erwachen, den Zauber und eine weitere Umarmung und gibt die Bildzeiten aus. Die Controller-Route testet zusätzlich die Abstecher im Garten. Der zweite Aufruf testet die Maus mit Klicks auf die angezeigten Schaltflächen und simuliert das Ziehen bei gedrückter Maustaste. Ein virtuelles Gamepad übernimmt, wenn kein Gerät angeschlossen ist. Die tatsächliche Tastenbelegung am Gerät muss separat geprüft werden.
 
 ```sh
-mkdir -p "$PWD/target/playtest" "$PWD/target/mouse-check"
-LEONIE_DATA_DIR="$PWD/target/playtest" cargo run --release --locked --features playtest
-LEONIE_MOUSE_TEST=1 LEONIE_DATA_DIR="$PWD/target/mouse-check" cargo run --release --locked --features playtest
-cargo build --release --locked
+just playtest-local
+LEONIE_MOUSE_TEST=1 just playtest-local
 ```
 
 Mit `LEONIE_SLIDE_TEST=1` und `LEONIE_PAD_TEST=1` läuft Leonie auf die Rutsche, bleibt stehen, rutscht, läuft wieder hinauf und rutscht noch einmal. Der Test bricht ab, sobald sie dabei den Boden verliert.
@@ -362,7 +386,7 @@ Mit `LEONIE_RUNDEN_TEST=room`, `home` oder `garden` spielt Leonie dort Verstecke
 
 Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
-Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Verwende dafür ebenfalls ein eigenes `LEONIE_DATA_DIR`.
+Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Mit `just playtest-local` erhält der Film einen eigenen Testordner.
 
 Mit `LEONIE_MAGIC_TEST=1` startet der Test nach Inas Erwachen und setzt Leonie nacheinander an die sieben Orte. Er prüft die tatsächlichen Tasten und Mausschaltflächen sowie die freigeschalteten Herzen. `LEONIE_OFFSCREEN=1` rendert die Testkamera direkt in eine Bildtextur bei simulierten 60 Hz. Die Zeitwerte dieses Modus sind keine Leistungsmessung. Nutze für jeden Lauf ein eigenes Testverzeichnis.
 
@@ -378,7 +402,7 @@ Mit `LEONIE_TITLE_TEST="1,8,20" LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1` entsteh
 
 Mit `LEONIE_LUMIES_TEST=1` prüft der Test die drei Rettungen, den Hinweis am Baum nach Fips allein, das Laden und einen Abstecher ins Zimmer. Für diese Route wird Leonie jeweils an den Spielort gesetzt. Die Aktionen laufen über die gewählte Eingabesteuerung.
 
-Mit `LEONIE_LOOK_TEST=1 LEONIE_PAD_TEST=1 LEONIE_OFFSCREEN=1` prüft der Test Kamerafahrt, Rückansichten, R3 und das Speichern von Empfindlichkeit und Y-Umkehr. Mit `LEONIE_TOYS_TEST=1` prüft der Test gezielt die Kuscheltiere und den Turm, mit `LEONIE_SCENE_TEST=1` startet er direkt am gelösten Baum. `LEONIE_PAD_TEST=1` wählt den Controller. Für Bildschirmfotos zusätzlich `LEONIE_SCREENSHOTS=1` vor den Testbefehl setzen. Der letzte Build stellt die interaktive Version unter `target/release/leonie` wieder her.
+Mit `LEONIE_LOOK_TEST=1 LEONIE_PAD_TEST=1 LEONIE_OFFSCREEN=1` prüft der Test Kamerafahrt, Rückansichten, R3 und das Speichern von Empfindlichkeit und Y-Umkehr. Mit `LEONIE_TOYS_TEST=1` prüft der Test gezielt die Kuscheltiere und den Turm, mit `LEONIE_SCENE_TEST=1` startet er direkt am gelösten Baum. `LEONIE_PAD_TEST=1` wählt den Controller. Für Bildschirmfotos zusätzlich `LEONIE_SCREENSHOTS=1` vor den Testbefehl setzen. Das interaktive Programm unter `target/interactive/release/leonie` bleibt dabei unverändert.
 
 ### Leonies eigene Stimme
 
@@ -386,7 +410,7 @@ Doppelklicke auf **Stimmenstudio.command**. Beim ersten Start baut der Mac das k
 
 Mit **Anhören** kannst du die Probe prüfen und mit **Neu aufnehmen** noch einmal beginnen. Klicke vor dem Wechsel zu einem anderen Satz auf **Übernehmen**, wenn du die Probe behalten möchtest. Das Spiel verwendet sie beim nächsten Abspielen des Satzes automatisch. **Eigene Aufnahme entfernen** legt die gespeicherte Datei nach einer Rückfrage in den Papierkorb. Danach übernimmt wieder die Mädchenstimme.
 
-Beide Spielprofile desselben Mac-Benutzers verwenden die Aufnahmen in `~/Library/Application Support/Leonie/Prototype-0.1/Stimmen/`. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein, „Noch höher!“ und „Hui!“ aus den Spieltipps das Zählen, Finden und Fangen in den Spielen mit Ina sowie „Du kannst ja auch sprechen!“ am Herzbaum und „Psst! Er schläft.“ auf der Lichtung.
+Beide Spielprofile desselben Mac-Benutzers verwenden die freigegebenen Aufnahmen in `~/Library/Application Support/Leonie/Stimmen/`. Bereits freigegebene Aufnahmen unter `Prototype-0.1/Stimmen/` bleiben verfügbar. Entfernt ihr eine neue Fassung, spielt das Spiel wieder die mitgelieferte Stimme. Die frühere Fassung wird dabei nicht erneut aktiviert. Proben liegen getrennt unter `Leonie/Entwuerfe/`. Beim Start räumt das Studio liegen gebliebene eigene Proben auf, die mindestens eine Minute alt sind. Nur das Studio braucht das Mikrofon. Es speichert die freigegebenen Sätze als einzelne WAV-Dateien außerhalb des Projekts. Spiel und Studio laden keine Aufnahmen hoch. Aufnehmen lassen sich die neun Kuschelsätze, zwei Sätze aus der Szene am Herzstein, „Noch höher!“ und „Hui!“ aus den Spieltipps das Zählen, Finden und Fangen in den Spielen mit Ina sowie „Du kannst ja auch sprechen!“ am Herzbaum und „Psst! Er schläft.“ auf der Lichtung.
 
 ### Mitgelieferte deutsche Stimmen
 

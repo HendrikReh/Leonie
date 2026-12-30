@@ -874,7 +874,7 @@ impl Journey {
             self.flutter();
         }
     }
-    #[cfg(feature = "playtest")]
+    #[cfg(any(test, feature = "playtest"))]
     pub fn stage_hill(&mut self, ticks: u64) {
         self.stage_glade(MARK + vec3(-0.9, 0., 0.3));
         self.clearing.scene = Some(self.tick);

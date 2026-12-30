@@ -63,7 +63,7 @@ pub(crate) fn animate(
     mut parts: Query<(&Cast, &mut Transform, &mut Visibility)>,
     mut faces: Query<(&Face, &mut Mood)>,
 ) {
-    let ahead = if menu.page == crate::controls::Page::Playing {
+    let ahead = if !menu.at_title() {
         fixed.overstep_fraction()
     } else {
         0.

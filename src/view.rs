@@ -142,6 +142,9 @@ fn present(
     mut selection: Local<Option<(Toy, u64)>>,
     mut flight: ResMut<Flight>,
 ) {
+    if menu.paused() {
+        return;
+    }
     flight.step(&game);
     let pos = game.previous.lerp(game.feet, fixed.overstep_fraction());
     let facing = Quat::from_rotation_y(game.yaw);
@@ -693,6 +696,71 @@ fn present(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_jump_holds_the_rendered_frame_until_resume() {
+        use crate::controls::Page;
+        use bevy::time::{TimePlugin, TimeUpdateStrategy};
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(Time::<Fixed>::from_hz(100.))
+            .init_resource::<Menu>()
+            .init_resource::<Flight>()
+            .add_systems(PreUpdate, crate::controls::pause_clock)
+            .add_systems(Update, present);
+        let mut game = Journey::checkpoint(true);
+        game.leap(Vec3::Y * 4.);
+        assert!(game.airborne());
+        game.previous.y = 0.6;
+        game.feet.y = 0.65;
+        app.insert_resource(game);
+        let parts = [
+            Part::Player,
+            Part::Friend(Toy::Ina, default()),
+            Part::Camera,
+            Part::WallWing(1.),
+        ]
+        .map(|part| {
+            app.world_mut()
+                .spawn((part, Transform::default(), Visibility::Inherited))
+                .id()
+        });
+        let mut sample = |page, from_pause, millis| {
+            let mut menu = app.world_mut().resource_mut::<Menu>();
+            menu.open(page);
+            menu.from_pause = from_pause;
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                millis,
+            )));
+            app.update();
+            let world = app.world();
+            (
+                parts.map(|id| *world.get::<Transform>(id).unwrap()),
+                world.resource::<Journey>().tick,
+                world.resource::<Time<Fixed>>().overstep(),
+                [crate::actors::Actor::Leonie, crate::actors::Actor::Ina]
+                    .map(|actor| crate::actors::sample(actor, world.resource::<Journey>())),
+            )
+        };
+        sample(Page::Playing, false, 0);
+        let held = sample(Page::Playing, false, 16);
+        assert_eq!(held.2, Duration::from_millis(6));
+        for ms in [5, 27, 16, 113, 250] {
+            assert_eq!(sample(Page::Pause, false, ms), held);
+            assert_eq!(sample(Page::Options, true, ms), held);
+        }
+        let resumed = sample(Page::Playing, true, 80);
+        assert_eq!((resumed.1, resumed.2, resumed.3), (held.1, held.2, held.3));
+        for (now, before) in resumed.0.into_iter().zip(held.0) {
+            assert_eq!(now.translation, before.translation);
+            // Interpolation with weight zero may renormalize the quaternion.
+            assert!(now.rotation.abs_diff_eq(before.rotation, 1e-6));
+        }
+        assert_ne!(sample(Page::Playing, true, 3).0, held.0);
+        assert_ne!(sample(Page::Title, false, 13).2, held.2);
+        assert_ne!(sample(Page::Options, false, 15).2, held.2);
+    }
 
     #[test]
     fn only_friends_on_the_same_cushion_bounce_and_return_to_their_places() {

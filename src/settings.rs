@@ -1,6 +1,13 @@
+mod diagnostics;
+mod manage;
+mod migration;
+mod paths;
+mod record;
+mod storage;
+mod writer;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::PathBuf};
+use std::{io, path::PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -154,7 +161,7 @@ pub struct Profiles {
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
-    pub warning: bool,
+    storage: storage::Storage,
 }
 impl Default for Profiles {
     fn default() -> Self {
@@ -170,40 +177,32 @@ impl Default for Profiles {
             sand: default(),
             preferences: default(),
             path: PathBuf::new(),
-            warning: false,
+            storage: storage::Storage::default(),
         }
     }
 }
 impl Profiles {
-    pub fn load() -> Self {
-        let dir = std::env::var_os("LEONIE_DATA_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                    .join("Library/Application Support/Leonie/Prototype-0.1")
-            });
-        Self::read(dir.join("settings.json"))
+    pub fn load() -> io::Result<Self> {
+        Ok(Self::open(paths::directory()?.join("settings.json")))
     }
-    fn read(path: PathBuf) -> Self {
-        let parse = |file: &std::path::Path| -> Option<Self> {
-            let profile: Self = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
-            (profile.version == 1 && profile.active < profile.slots.len()).then_some(profile)
-        };
-        let mut p = parse(&path)
-            .or_else(|| parse(&path.with_extension("bak")))
-            .unwrap_or_default();
-        p.path = path;
-        p
+    #[cfg(feature = "playtest")]
+    pub fn directory(&self) -> String {
+        self.path.parent().unwrap().display().to_string()
     }
     pub fn aids(&self) -> Aids {
         self.slots[self.active]
     }
-    pub fn voice_dir(&self) -> PathBuf {
-        self.path.with_file_name("Stimmen")
+    pub fn voice_root(&self) -> Option<&std::path::Path> {
+        if cfg!(feature = "playtest") || std::env::var_os("LEONIE_DATA_DIR").is_some() {
+            return None;
+        }
+        self.path.parent()?.parent()
     }
     /// The story from the start. Buildings, toys and stars on the cards stay.
     pub fn start_over(&self) -> crate::Journey {
-        self.furnish(default())
+        let mut game = self.furnish(default());
+        game.passage.replaying = self.progress[self.active] == Progress::Awake;
+        game
     }
     fn furnish(&self, mut j: crate::Journey) -> crate::Journey {
         if let Some(save) = &self.bricks[self.active] {
@@ -263,7 +262,7 @@ impl Profiles {
         // A replay of the bedroom never replaces a more advanced checkpoint.
         // Whoever stops on the clearing goes on at the Heart Tree.
         let away = passage.island || passage.glade;
-        if away || passage.returned {
+        if !passage.replaying && (away || passage.returned) {
             saved.here = away;
         }
         saved.dust |= passage.dust;
@@ -296,26 +295,230 @@ impl Profiles {
     pub fn prefs(&self) -> Preferences {
         self.preferences[self.active]
     }
-    pub fn save(&mut self) {
-        self.warning = self.write().map_err(|e| error!("Settings: {e}")).is_err();
-    }
-    fn write(&self) -> io::Result<()> {
-        fs::create_dir_all(self.path.parent().unwrap())?;
-        let temp = self.path.with_extension("tmp");
-        fs::write(&temp, serde_json::to_vec_pretty(self)?)?;
-        if let Ok(bytes) = fs::read(&self.path)
-            && let Ok(old) = serde_json::from_slice::<Profiles>(&bytes)
-            && old.active < old.slots.len()
-            && old.version == 1
-        {
-            fs::write(self.path.with_extension("bak"), bytes)?;
-        }
-        fs::rename(temp, &self.path)
+}
+pub fn drain_saves(mut profiles: ResMut<Profiles>, mut exit: MessageReader<AppExit>) {
+    if exit.read().next().is_some() {
+        profiles.storage.shutdown();
     }
 }
+
+pub fn manage_profiles() -> io::Result<()> {
+    manage::menu(&paths::directory()?.join("settings.json"))
+        .map_err(|issue| io::Error::other(issue.message()))
+}
+
+pub fn export_diagnostics() -> io::Result<()> {
+    println!(
+        "Für Erwachsene. Nur technische Zähler lokal als Diagnose.txt im Spielordner speichern? Kein Versand. Zum Bestätigen ERWACHSEN EXPORT eingeben."
+    );
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    if diagnostics::export(&paths::directory()?, answer.trim())? {
+        println!("Diagnose.txt liegt in ~/Library/Application Support/Leonie/Prototype-0.1/.");
+    } else {
+        println!("Abgebrochen.")
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn failed_checkpoint_and_building_retry_while_idle() {
+        let dir = std::env::temp_dir().join(format!("leonie-retry-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut p = Profiles::open(path.clone());
+        let built: Profiles =
+            serde_json::from_slice(include_bytes!("../tests/fixtures/v1/combined.json")).unwrap();
+        let offline = dir.with_extension("offline");
+        for checkpoint in [true, false] {
+            fs::rename(&dir, &offline).unwrap();
+            let start = Instant::now();
+            if checkpoint {
+                p.remember_garden(1, 0, &default())
+            } else {
+                p.remember_bricks(&built.resume())
+            }
+            p.storage.wait();
+            assert!(p.notice().is_some());
+            for n in 0..410 {
+                p.preferences[0].tips = n % 2 == 0;
+                p.save();
+            }
+            fs::rename(&offline, &dir).unwrap();
+            while p.notice().is_some() {
+                assert!(start.elapsed() < Duration::from_secs(30));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(start.elapsed() >= Duration::from_secs(2));
+            let disk = p.reload();
+            assert!(!disk.prefs().tips);
+            assert!(disk.resume().awake());
+            assert_eq!(disk.bricks, p.bricks);
+            assert_eq!(disk.resume().bricks.stars, if checkpoint { 0 } else { 2 });
+        }
+        fs::rename(&dir, &offline).unwrap();
+        p.active = 1;
+        p.save();
+        p.storage.wait();
+        fs::rename(offline, &dir).unwrap();
+        let mut app = App::new();
+        app.insert_resource(p).add_systems(Last, drain_saves);
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        assert_eq!(app.world().resource::<Profiles>().reload().active, 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn v1_fixtures_restore_both_slots_and_independent_aids() {
+        let dir = std::env::temp_dir().join(format!("leonie-v1-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, include_bytes!("../tests/fixtures/v1/minimal.json")).unwrap();
+        let old = storage::decode(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(old.active, 1);
+        assert!(old.aids().early && !old.aids().late);
+        assert_eq!(old.prefs(), Preferences::default());
+        assert_eq!(old.progress, [Progress::Bedroom; 2]);
+
+        fs::write(&path, include_bytes!("../tests/fixtures/v1/combined.json")).unwrap();
+        let mut p = Profiles::open(path.clone());
+        assert_eq!(p.active, 0);
+        assert!(p.aids().late && !p.aids().early);
+        assert!(!p.prefs().tips && !p.prefs().speech && p.prefs().text);
+        let island = p.resume();
+        assert!(island.awake() && island.passage.island && island.passage.bear);
+        assert_eq!(
+            (
+                island.magic.hearts,
+                island.lumies.saved,
+                island.passage.dust
+            ),
+            (127, 7, 37)
+        );
+        assert!(island.bricks.any());
+        assert_eq!(island.bricks.stars, 2);
+        assert_eq!(island.friends.placed[2], Some(vec3(2.2, 0.04, 1.4)));
+        assert_eq!(island.playground.sand.save(), p.sand[0]);
+        assert_eq!(island.playground.sand.cakes.len(), 1);
+        p.active = 1;
+        assert!(p.prefs().tips && p.prefs().speech && !p.prefs().text);
+        let stone = p.resume();
+        assert_eq!(
+            stone.interaction(),
+            Some(crate::movement::Interaction::Inspect)
+        );
+        assert!(!stone.awake() && stone.playground.sand.cakes.is_empty());
+
+        for slot in 0..2 {
+            p.active = slot;
+            for late in [true, false] {
+                for early in [true, false] {
+                    p.slots[slot] = Aids { late, early };
+                    p.save();
+                    let loaded = p.reload();
+                    assert_eq!(loaded.active, slot);
+                    assert_eq!(loaded.slots, p.slots);
+                    assert_eq!(loaded.preferences, p.preferences);
+                    assert_eq!(loaded.progress, [Progress::Awake, Progress::Stone]);
+                    assert_eq!(loaded.bricks, p.bricks);
+                    assert_eq!(loaded.sand, p.sand);
+                    assert_eq!(loaded.islands, p.islands);
+                }
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn returning_before_bloom_preserves_the_garden_during_replay() {
+        for dust in [0, 1] {
+            let mut p = Profiles::default();
+            let mut game = crate::Journey::checkpoint(true);
+            game.passage.island = true;
+            game.passage.dust = dust;
+            p.remember_garden(0, 7, &game.passage);
+            game.return_to_garden();
+            p.remember_garden(0, 7, &game.passage);
+            let mut replay = p.start_over();
+            replay.passage.island = true;
+            p.remember_garden(0, 7, &replay.passage);
+            assert!(p.resume().awake() && !p.resume().at_tree());
+            assert_eq!(p.resume().passage.dust, dust);
+        }
+    }
+
+    #[test]
+    fn completed_route_replays_without_moving_continue_or_rewarding_twice() {
+        use super::record::IDS;
+        let dir = std::env::temp_dir().join(format!("leonie-replay-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, include_bytes!("../tests/fixtures/v1/combined.json")).unwrap();
+        let original = Profiles::open(path.clone());
+        let state = IDS.map(|id| original.snapshot(id));
+        let disk = || {
+            IDS.map(|id| {
+                fs::read(migration::root(&path).join(id.name()).join("current.json")).unwrap()
+            })
+        };
+        let before = disk();
+        drop(original);
+        for stage in 0..3 {
+            let mut profiles = Profiles::open(path.clone());
+            assert_eq!(IDS.map(|id| profiles.snapshot(id)), state);
+            let mut j = profiles.start_over();
+            assert!(j.passage.replaying && !j.awake() && !j.passage.bear);
+            assert!(j.bricks.any() && j.bricks.stars == 2 && j.playground.sand.cakes.len() == 1);
+            let stone = crate::Journey::checkpoint(false);
+            j.garden = stone.garden;
+            j.guide = stone.guide;
+            j.feet = stone.feet;
+            j.tick = stone.tick;
+            j.start_scene();
+            j.tick += 150;
+            assert_eq!(j.scene(), Some(150));
+            profiles.remember(Progress::Stone);
+            if stage == 0 {
+                continue;
+            }
+            j.wake();
+            j.passage.dust = 37;
+            j.passage.gate = true;
+            j.stage_hill(if stage == 1 { 50 } else { crate::glade::LENGTH });
+            assert_eq!(j.passage.bear, stage == 2);
+            profiles.remember_garden(127, 7, &j.passage);
+            if stage == 1 {
+                continue;
+            }
+            j.return_to_garden();
+            profiles.remember_garden(127, 7, &j.passage);
+            profiles.remember_garden(127, 7, &j.passage);
+        }
+        let mut p = Profiles::open(path.clone());
+        assert_eq!(disk(), before);
+        assert!(p.resume().at_tree() && p.resume().passage.bear);
+        assert_eq!(state, IDS.map(|id| p.snapshot(id)));
+        let mut j = p.start_over();
+        j.playground.sand.cakes.clear();
+        p.remember_sand(&j);
+        j.passage.dust = 128;
+        p.remember_garden(127, 7, &j.passage);
+        let disk = p.reload();
+        assert_eq!(disk.resume().passage.dust, 165);
+        assert!(disk.resume().playground.sand.cakes.is_empty());
+        assert_eq!(disk.snapshot(IDS[1]), state[1]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn switching_profiles_clears_queued_jump_and_input() {
         use crate::{Actions, Journey, Menu, controls::read_input};
@@ -323,7 +526,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("leonie-switch-{}", std::process::id()));
         let path = dir.join("prefs.json");
         let mut app = App::new();
-        app.insert_resource(Profiles::read(path.clone()))
+        app.insert_resource(Profiles::open(path.clone()))
             .init_resource::<Actions>()
             .init_resource::<crate::controls::MouseInput>()
             .init_resource::<Menu>()
@@ -341,7 +544,7 @@ mod tests {
             .press(KeyCode::Enter);
         app.update();
 
-        assert_eq!(Profiles::read(path).active, 1);
+        assert_eq!(app.world().resource::<Profiles>().reload().active, 1);
         assert!(app.world().resource::<Actions>().jump.is_none());
         assert!(
             !app.world_mut()
@@ -384,15 +587,15 @@ mod tests {
     fn awakening_is_per_profile_and_never_rolled_back_by_replay() {
         let dir = std::env::temp_dir().join(format!("ina-save-{}", std::process::id()));
         let path = dir.join("story.json");
-        let mut p = Profiles::read(path.clone());
+        let mut p = Profiles::open(path.clone());
         p.remember(Progress::Stone);
-        let mut j = Profiles::read(path.clone()).resume();
+        let mut j = p.reload().resume();
         assert_eq!(j.interaction(), Some(crate::movement::Interaction::Inspect));
         j.start_scene();
         assert!(j.scene().is_some());
         p.remember(Progress::Awake);
         p.remember(Progress::Stone);
-        let mut loaded = Profiles::read(path).resume();
+        let mut loaded = p.reload().resume();
         assert!(loaded.awake() && loaded.garden.complete(loaded.tick));
         loaded.start_scene();
         assert!(loaded.scene().is_none());
@@ -404,34 +607,35 @@ mod tests {
     fn travel_checkpoint_survives_reload_replay_and_an_explicit_return() {
         let dir = std::env::temp_dir().join(format!("leonie-portal-{}", std::process::id()));
         let path = dir.join("story.json");
-        let mut p = Profiles::read(path.clone());
+        let mut p = Profiles::open(path.clone());
         let mut j = crate::Journey::checkpoint(true);
         j.lumies.saved = 1;
         j.passage.dust = 2;
         p.remember_garden(0, 1, &j.passage);
-        assert!(Profiles::read(path.clone()).resume().enchanted());
+        assert!(p.reload().resume().enchanted());
         j.passage.island = true;
         j.passage.dust = 4;
         j.passage.bloomed = true;
         j.passage.luna = true;
         p.remember_garden(0, 1, &j.passage);
-        let r = Profiles::read(path.clone()).resume();
+        let r = p.reload().resume();
         assert!(!r.passage.home && !r.passage.gate);
         // Fips has moved in and the gate is open, and both stay that way.
         j.passage.home = true;
         p.remember_garden(0, 1, &j.passage);
-        let r = Profiles::read(path.clone()).resume();
+        let r = p.reload().resume();
         assert!(r.passage.home && !r.passage.gate);
         j.passage.gate = true;
         p.remember_garden(0, 1, &j.passage);
-        assert!(!Profiles::read(path.clone()).resume().passage.bear);
+        assert!(!p.reload().resume().passage.bear);
         // Whoever stops on the clearing goes on at the Heart Tree.
         j.passage.island = false;
         j.passage.glade = true;
         j.passage.bear = true;
         p.remember_garden(0, 1, &j.passage);
         p.remember_garden(0, 0, &default());
-        let mut p = Profiles::read(path.clone());
+        drop(p);
+        let mut p = Profiles::open(path.clone());
         let mut j = p.resume();
         assert_eq!(j.feet, crate::portal::LAND);
         assert!(j.lumies.portal_ready() && j.passage.island && j.passage.bloomed);
@@ -449,7 +653,7 @@ mod tests {
         p.active = 0;
         j.return_to_garden();
         p.remember_garden(0, 1, &j.passage);
-        let back = Profiles::read(path).resume();
+        let back = p.reload().resume();
         assert!(back.enchanted() && back.passage.bloomed && back.passage.luna);
         assert!(back.passage.home && back.passage.gate);
         assert_eq!(back.passage.dust, 6);
@@ -471,16 +675,18 @@ mod tests {
     fn garden_hearts_merge_between_visits_and_stay_in_their_profile() {
         let dir = std::env::temp_dir().join(format!("leonie-hearts-{}", std::process::id()));
         let path = dir.join("story.json");
-        let mut p = Profiles::read(path.clone());
+        let mut p = Profiles::open(path.clone());
         p.remember_garden(0b0001001, 2, &default());
         p.remember_garden(0b0011000, 4, &default());
-        let mut p = Profiles::read(path.clone());
+        drop(p);
+        let mut p = Profiles::open(path.clone());
         let j = p.resume();
         assert!(j.enchanted() && j.performance().is_none());
         assert_eq!(j.magic.hearts, 0b0011001);
         p.active = 1;
         p.remember_garden(0b1000000, 1, &default());
-        let mut p = Profiles::read(path);
+        drop(p);
+        let mut p = Profiles::open(path);
         assert_eq!(p.resume().magic.hearts, 0b1000000);
         assert_eq!(p.resume().lumies.saved, 1);
         assert_eq!(p.resume().garden_reaction(), None);
@@ -494,7 +700,7 @@ mod tests {
     fn separate_profiles_relaunch_and_recovery() {
         let dir = std::env::temp_dir().join(format!("leonie-settings-{}", std::process::id()));
         let path = dir.join("prefs.json");
-        let mut p = Profiles::read(path.clone());
+        let mut p = Profiles::open(path.clone());
         p.slots[0].early = false;
         p.preferences[0].device = Device::Mouse;
         p.preferences[1].tips = false;
@@ -504,15 +710,16 @@ mod tests {
         p.preferences[1].text = false;
         p.active = 1;
         p.slots[1].late = false;
-        p.write().unwrap();
-        let other = Profiles::read(path.clone());
+        p.save();
+        let other = p.reload();
         assert_eq!(other.active, 1);
         assert_eq!(other.slots, p.slots);
         assert_eq!(other.preferences, p.preferences);
         p.active = 0;
-        p.write().unwrap();
-        fs::write(&path, "{").unwrap();
-        assert_eq!(Profiles::read(path).active, 1);
+        p.save();
+        p.storage.wait();
+        fs::write(migration::root(&path).join("global/current.json"), "{").unwrap();
+        assert_eq!(p.reload().active, 1);
         fs::remove_dir_all(dir).unwrap();
     }
 

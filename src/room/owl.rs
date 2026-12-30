@@ -62,7 +62,7 @@ pub(crate) fn animate(
 ) {
     // The start screen shows the room before the story.
     let here = !menu.at_title();
-    let ahead = if menu.page == crate::controls::Page::Playing {
+    let ahead = if !menu.at_title() {
         fixed.overstep_fraction()
     } else {
         0.
@@ -105,5 +105,48 @@ pub(crate) fn animate(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{Page, pause_clock};
+    use bevy::time::{TimePlugin, TimeUpdateStrategy};
+    use std::time::Duration;
+
+    #[test]
+    fn pause_mid_blink_keeps_fractional_pose() {
+        let mut game = Journey::checkpoint(true);
+        game.feet = crate::movement::SPAWN;
+        game.live_owl();
+        game.tick += crate::owl::BLINK + 3;
+        assert_ne!(game.paper_blink(0.), game.paper_blink(0.6));
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(game)
+            .init_resource::<crate::Menu>()
+            .insert_resource(Time::<Fixed>::from_hz(100.))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                16,
+            )))
+            .add_systems(PreUpdate, pause_clock)
+            .add_systems(Update, animate);
+        let lids = app
+            .world_mut()
+            .spawn((Plume::Lids, Transform::default(), Visibility::Inherited))
+            .id();
+        let mut frame = |page| {
+            let mut menu = app.world_mut().resource_mut::<crate::Menu>();
+            menu.open(page);
+            menu.from_pause = true;
+            app.update();
+            *app.world().get::<Transform>(lids).unwrap()
+        };
+        frame(Page::Playing);
+        let held = frame(Page::Playing);
+        assert_eq!(frame(Page::Pause), held);
+        assert_eq!(frame(Page::Options), held);
+        assert_eq!(frame(Page::Playing), held);
     }
 }

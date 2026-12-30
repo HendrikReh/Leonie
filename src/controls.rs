@@ -11,7 +11,9 @@ impl Plugin for Controls {
     fn build(&self, app: &mut App) {
         app.init_resource::<MouseInput>().add_systems(
             PreUpdate,
-            (read_mouse, read_input).chain().after(InputSystems),
+            (read_mouse, read_input, pause_clock)
+                .chain()
+                .after(InputSystems),
         );
     }
 }
@@ -54,7 +56,21 @@ pub struct Menu {
     connected: bool,
 }
 
+// First has already advanced virtual time when input opens the menu. Discard
+// that frame's delta before Bevy adds it to the fixed-step remainder.
+pub(crate) fn pause_clock(menu: Res<Menu>, mut clock: ResMut<Time<Virtual>>) {
+    if menu.paused() {
+        clock.pause();
+        clock.advance_by(std::time::Duration::ZERO);
+    } else if clock.is_paused() {
+        clock.unpause();
+    }
+}
+
 impl Menu {
+    pub fn paused(&self) -> bool {
+        self.page == Page::Pause || self.page == Page::Options && self.from_pause
+    }
     pub fn device(&self, profiles: &Profiles) -> Device {
         match profiles.prefs().device {
             Device::Auto => self.active,
@@ -296,7 +312,7 @@ pub(crate) fn read_mouse(
 
 pub(crate) fn read_input(
     inputs: (Res<ButtonInput<KeyCode>>, Res<MouseInput>),
-    pads: Query<(&Gamepad, Option<&Name>)>,
+    pads: Query<&Gamepad>,
     mut menu: ResMut<Menu>,
     mut actions: ResMut<Actions>,
     mut game: ResMut<Journey>,
@@ -307,17 +323,10 @@ pub(crate) fn read_input(
     let kb = keyboard(&keys);
     let mut controller = Buttons::default();
     let mut source = None;
-    if let Some((pad, name)) = pads.iter().next() {
+    if let Some(pad) = pads.iter().next() {
         controller = gamepad(pad);
-        if !menu.connected {
-            info!(
-                "Controller connected: {name:?} vendor={:?} product={:?}",
-                pad.vendor_id(),
-                pad.product_id()
-            );
-            if menu.active == Device::Auto {
-                menu.active = Device::Controller;
-            }
+        if !menu.connected && menu.active == Device::Auto {
+            menu.active = Device::Controller;
         }
         menu.connected = true;
         if controller.axis != Vec2::ZERO

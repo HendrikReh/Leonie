@@ -197,7 +197,7 @@ pub fn paired(game: &Journey) -> Option<f32> {
         .then(|| 36.4 + (game.tick - game.hug_start) as f32 * 0.022)
 }
 
-fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
+pub(crate) fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     if let Some(s) = paired(g) {
         return ("Story", s);
     }

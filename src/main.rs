@@ -42,6 +42,26 @@ use movement::Journey;
 use settings::Profiles;
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--diagnose")) {
+        if settings::export_diagnostics().is_err() {
+            eprintln!(
+                "Export fehlgeschlagen. Prüft den Ordner und verschiebt eine vorhandene Diagnose.txt."
+            );
+            std::process::exit(2)
+        }
+        return;
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--profile")) {
+        if let Err(e) = settings::manage_profiles() {
+            eprintln!("Profilverwaltung: {e}");
+            std::process::exit(2)
+        }
+        return;
+    }
+    let profiles = Profiles::load().unwrap_or_else(|e| {
+        eprintln!("Spielstand oder Testordner nicht verfügbar: {e}");
+        std::process::exit(2)
+    });
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -53,7 +73,8 @@ fn main() {
     }))
     .add_plugins(PhysicsPlugins::default())
     .insert_resource(Time::<Fixed>::from_hz(100.0))
-    .insert_resource(Profiles::load())
+    .insert_resource(profiles)
+    .add_systems(Last, settings::drain_saves)
     .init_resource::<Journey>()
     .init_resource::<Menu>()
     .init_resource::<Actions>()

@@ -898,11 +898,13 @@ fn companion(
     game.flutter();
     game.live_owl();
     game.build(input.charge);
-    if std::mem::take(&mut game.bricks.dirty) {
+    if game.bricks.dirty {
         profiles.remember_bricks(&game);
+        game.bricks.dirty = false;
     }
-    if std::mem::take(&mut game.playground.sand.dirty) {
+    if game.playground.sand.dirty {
         profiles.remember_sand(&game);
+        game.playground.sand.dirty = false;
     }
     if game.awake() {
         profiles.remember_garden(game.magic.hearts, game.lumies.saved, &game.passage);

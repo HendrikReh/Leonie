@@ -46,6 +46,10 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Local verification
+
+See the [R0 guide](docs/r0.md), [R1 profile restrictions](docs/r1.md) and [R2 storage](docs/profiles.md). Use one worktree per change and keep the interactive build separate from playtests. Run `just verify-local` for standard checks. Use disposable profiles for captures and benchmarks. Keep recordings, saves and raw reports outside Git. Record gaps in Beads and wait for milestone acceptance before advancing.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:cdcea925 -->
 ## Beads Issue Tracker
 

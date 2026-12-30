@@ -413,8 +413,30 @@ impl Plugin for Voices {
 
 // A take is local to this Mac. Only Leonie's lines may be overridden.
 // Read on cue so a freshly approved take works without restarting the game.
+fn approved_take(line: Line, root: &std::path::Path) -> Option<AudioSource> {
+    let file = line.personal_file()?;
+    let approved = root.join("Stimmen");
+    if approved.is_symlink() || root.is_symlink() {
+        return None;
+    }
+    if approved.join(file).try_exists().ok()? {
+        return personal_take(line, &approved);
+    }
+    if approved.join(format!("{file}.retired")).try_exists().ok()? {
+        return None;
+    }
+    let old = root.join("Prototype-0.1");
+    if old.is_symlink() {
+        return None;
+    }
+    personal_take(line, &old.join("Stimmen"))
+}
+
 fn personal_take(line: Line, folder: &std::path::Path) -> Option<AudioSource> {
     use std::{fs, io::Cursor};
+    if folder.is_symlink() {
+        return None;
+    }
     let path = folder.join(line.personal_file()?);
     let meta = fs::symlink_metadata(&path).ok()?;
     if !meta.is_file() || meta.len() > 512_000 {
@@ -560,7 +582,7 @@ fn speak(
     mut state: Local<Narration>,
 ) {
     let prefs = profiles.prefs();
-    let paused = menu.page == Page::Pause || (menu.page == Page::Options && menu.from_pause);
+    let paused = menu.paused();
     let reset = !prefs.speech || (!paused && menu.page != Page::Playing) || game.tick < state.tick;
     if reset {
         *state = default();
@@ -586,7 +608,9 @@ fn speak(
         }
     }
     if let Some(line) = next {
-        let personal = personal_take(line, &profiles.voice_dir());
+        let personal = profiles
+            .voice_root()
+            .and_then(|root| approved_take(line, root));
         #[cfg(feature = "playtest")]
         println!(
             "Speech: {line:?} personal={} {}",
@@ -908,6 +932,22 @@ mod recording_tests {
             6_000
         );
         assert!(personal_take(Line::Missed, &dir).is_none());
+        let approved = dir.join("Stimmen");
+        let legacy = dir.join("Prototype-0.1/Stimmen");
+        let drafts = dir.join("Entwuerfe");
+        for folder in [&approved, &legacy, &drafts] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::copy(&path, drafts.join("Love.wav")).unwrap();
+        assert!(approved_take(Line::Love, &dir).is_none());
+        fs::copy(&path, legacy.join("Love.wav")).unwrap();
+        assert!(approved_take(Line::Love, &dir).is_some());
+        fs::write(approved.join("Love.wav.retired"), []).unwrap();
+        assert!(approved_take(Line::Love, &dir).is_none());
+        fs::copy(&path, approved.join("Love.wav")).unwrap();
+        assert!(approved_take(Line::Love, &dir).is_some());
+        fs::remove_file(approved.join("Love.wav")).unwrap();
+        assert!(approved_take(Line::Love, &dir).is_none());
         fs::copy(&path, dir.join("Find.wav")).unwrap();
         assert!(personal_take(Line::Find, &dir).is_none());
         fs::remove_dir_all(&dir).unwrap();

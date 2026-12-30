@@ -4,7 +4,7 @@ import AVFoundation
 // The microphone is never used by the game. Only approved takes go into Stimmen/.
 let files = FileManager.default
 let library = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-let home = library.appendingPathComponent("Leonie/Prototype-0.1/Stimmen", isDirectory: true)
+let takes = Takes(root: library.appendingPathComponent("Leonie", isDirectory: true))
 let script = try String(contentsOf: Bundle.main.url(forResource: "lines", withExtension: "tsv")!, encoding: .utf8)
 let lines = script.split(separator: "\n").map { $0.components(separatedBy: "\t") }
 
@@ -42,6 +42,103 @@ func cleanTake(_ url: URL) throws -> Data {
     return wav
 }
 
+// Only explicit approval publishes an exact line filename. The game has
+// no path to the drafts folder. Never enumerate recordings to build logs.
+struct Takes {
+    let root: URL
+    var approved: URL { root.appendingPathComponent("Stimmen") }
+    var legacy: URL { root.appendingPathComponent("Prototype-0.1/Stimmen") }
+    var drafts: URL { root.appendingPathComponent("Entwuerfe") }
+    private func prepare(_ dir: URL) throws {
+        try files.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let attrs = try files.attributesOfItem(atPath: dir.path)
+        guard attrs[.type] as? FileAttributeType == .typeDirectory else { throw BadTake() }
+    }
+
+    private func regular(_ url: URL) -> Bool {
+        guard let attrs = try? files.attributesOfItem(atPath: url.path) else { return false }
+        return attrs[.type] as? FileAttributeType == .typeRegular
+    }
+    func active(_ file: String) -> URL? {
+        let saved = approved.appendingPathComponent(file)
+        if regular(saved) { return saved }
+        let old = legacy.appendingPathComponent(file)
+        return !files.fileExists(atPath: saved.path + ".retired") && regular(old) ? old : nil
+    }
+    func publish(_ bytes: Data, _ file: String) throws {
+        try prepare(approved)
+        let saved = approved.appendingPathComponent(file)
+        try bytes.write(to: saved, options: .atomic)
+    }
+    func remove(_ file: String, trash: (URL) throws -> Void) throws {
+        guard let current = active(file) else { return }
+        // Removing a replacement must never reactivate a retained V1 take.
+        if current.deletingLastPathComponent().path == approved.path {
+            try Data().write(to: approved.appendingPathComponent(file + ".retired"), options: .atomic)
+        }
+        try trash(current)
+    }
+    func start() throws -> URL {
+        try prepare(drafts)
+        return drafts.appendingPathComponent(".probe-\(UUID().uuidString).wav")
+    }
+    func cleanAbandoned(now: Date = Date()) {
+        // The studio limits takes to seven seconds. Leave recent files alone
+        // in case another Studio process is still recording or trimming.
+        for dir in [drafts, legacy] {
+            guard let attrs = try? files.attributesOfItem(atPath: dir.path),
+                  attrs[.type] as? FileAttributeType == .typeDirectory,
+                  let entries = try? files.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+            for url in entries {
+                let name = url.lastPathComponent
+                guard name.hasPrefix(".probe-"), name.hasSuffix(".wav"),
+                      let id = UUID(uuidString: String(name.dropFirst(7).dropLast(4))),
+                      name == ".probe-\(id.uuidString).wav", regular(url),
+                      let attrs = try? files.attributesOfItem(atPath: url.path),
+                      let modified = attrs[.modificationDate] as? Date,
+                      now.timeIntervalSince(modified) >= 60 else { continue }
+                try? files.removeItem(at: url)
+            }
+        }
+    }
+}
+
+func checkTakes() throws {
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let store = Takes(root: root)
+    let file = "Love.wav"
+    let raw = try store.start()
+    let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
+    let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 6000)!
+    buffer.frameLength = 6000
+    for i in 0..<6000 { buffer.floatChannelData![0][i] = Float(i % 64 - 32) / 100 }
+    do {
+        let output = try AVAudioFile(forWriting: raw, settings: [AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 24000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16])
+        try output.write(from: buffer)
+    }
+    precondition(store.active(file) == nil)
+    let bytes = try cleanTake(raw)
+    try files.createDirectory(at: store.legacy, withIntermediateDirectories: true)
+    let old = store.legacy.appendingPathComponent(file)
+    try bytes.write(to: old)
+    precondition(store.active(file)?.path == old.path)
+    let stray = store.drafts.appendingPathComponent(".probe-not-a-recording.wav")
+    try bytes.write(to: stray)
+    store.cleanAbandoned()
+    precondition(files.fileExists(atPath: raw.path))
+    store.cleanAbandoned(now: Date().addingTimeInterval(120))
+    precondition(!files.fileExists(atPath: raw.path) && files.fileExists(atPath: stray.path))
+    try store.publish(bytes, file)
+    let read = try Data(contentsOf: store.active(file)!)
+    precondition(bytes == read)
+    try store.remove(file) { try files.moveItem(at: $0, to: root.appendingPathComponent("private-trash")) }
+    precondition(store.active(file) == nil && files.fileExists(atPath: old.path))
+    print("Synthetic Studio checks passed")
+}
+
 final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 596, height: 384),
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -55,10 +152,11 @@ final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
     var player: AVAudioPlayer?
     var draft: Data?
     var scratch: URL?
-    var saved: URL { home.appendingPathComponent(lines[choices.indexOfSelectedItem][0] + ".wav") }
-    var exists: Bool { files.fileExists(atPath: saved.path) }
+    var file: String { lines[choices.indexOfSelectedItem][0] + ".wav" }
+    var exists: Bool { !CommandLine.arguments.contains("--preview") && takes.active(file) != nil }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if !CommandLine.arguments.contains("--preview") { takes.cleanAbandoned() }
         window.title = "Leonies Stimmenstudio"
         window.isReleasedWhenClosed = false
         let box = window.contentView!
@@ -154,8 +252,7 @@ final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
 
     func start() {
         do {
-            try files.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let url = home.appendingPathComponent(".probe-\(UUID().uuidString).wav")
+            let url = try takes.start()
             scratch = url
             let mic = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 24000,
@@ -191,7 +288,7 @@ final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
     @objc func preview() {
         player?.stop()
         do {
-            let audio = try draft ?? Data(contentsOf: saved)
+            guard let audio = try draft ?? takes.active(file).map({ try Data(contentsOf: $0) }) else { throw BadTake() }
             player = try AVAudioPlayer(data: audio)
             if player?.play() != true { throw BadTake() }
         } catch { sync("Die Aufnahme konnte nicht abgespielt werden.") }
@@ -209,7 +306,7 @@ final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
     @objc func approve() {
         guard let draft, !exists || confirm("Bisherige Aufnahme ersetzen?", "Ersetzen") else { return }
         do {
-            try draft.write(to: saved, options: .atomic)
+            try takes.publish(draft, file)
             self.draft = nil
             sync("Gespeichert! Beim nächsten Mal hörst du diesen Satz mit deiner Stimme.")
         } catch { sync("Die Aufnahme konnte nicht gespeichert werden.") }
@@ -218,7 +315,7 @@ final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
     @objc func remove() {
         guard confirm("Aufnahme in den Papierkorb legen und die Spielstimme verwenden?", "In den Papierkorb") else { return }
         do {
-            try files.trashItem(at: saved, resultingItemURL: nil)
+            try takes.remove(file) { try files.trashItem(at: $0, resultingItemURL: nil) }
             selectLine()
         } catch { sync("Die Aufnahme konnte nicht entfernt werden.") }
     }
@@ -230,7 +327,9 @@ final class Studio: NSObject, NSApplicationDelegate, AVAudioRecorderDelegate {
     }
 }
 
-if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--check" {
+if CommandLine.arguments.dropFirst().first == "--self-test" {
+    try checkTakes()
+} else if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--check" {
     let wav = try cleanTake(URL(fileURLWithPath: CommandLine.arguments[2]))
     let preview = try AVAudioPlayer(data: wav)
     print("Clips: \(lines.count), duration: \(preview.duration)")

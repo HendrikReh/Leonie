@@ -1071,10 +1071,6 @@ impl Plugin for Sounds {
     }
 }
 
-fn paused(menu: &Menu) -> bool {
-    menu.page == Page::Pause || menu.page == Page::Options && menu.from_pause
-}
-
 fn hear(game: Res<Journey>, menu: Res<Menu>, mut ear: ResMut<Ear>, lines: Query<&Line>) {
     if menu.page == Page::Playing {
         ear.listen(&game, !lines.is_empty());
@@ -1111,7 +1107,7 @@ fn effects(
     mut playing: Query<(Entity, &mut Effect, Option<&mut AudioSink>)>,
 ) {
     let level = profiles.prefs().sounds.gain() * duck.sounds;
-    let paused = paused(&menu);
+    let paused = menu.paused();
     for (entity, mut effect, sink) in &mut playing {
         if !paused && menu.page != Page::Playing || level == 0. {
             commands.entity(entity).despawn();
@@ -1288,8 +1284,8 @@ fn music(
     let level = profiles.prefs().music.gain();
     // In the pause it can only be heard while its loudness is being chosen.
     let trying = menu.page == Page::Options && menu.cursor == OPTION_MUSIC;
-    let on = level > 0. && (!paused(&menu) || trying);
-    if !paused(&menu) {
+    let on = level > 0. && (!menu.paused() || trying);
+    if !menu.paused() {
         band.follow(tune(&menu, &game), dt);
     }
     if band.now.is_none() {
@@ -1303,7 +1299,7 @@ fn music(
         let mine = band.now == Some(*tune);
         present[*tune as usize] = true;
         let goal = if mine && on { 1. } else { 0. };
-        let seconds = if paused(&menu) { 0.25 } else { 1.6 };
+        let seconds = if menu.paused() { 0.25 } else { 1.6 };
         gain.0 = fade(gain.0, goal, seconds, dt);
         alone &= mine || gain.0 < 0.1;
         if band.now.is_none() && gain.0 == 0. {

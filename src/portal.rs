@@ -45,6 +45,8 @@ pub struct IslandSave {
 
 #[derive(Default)]
 pub struct Passage {
+    /// A replay of an already reached destination cannot move Continue.
+    pub replaying: bool,
     pub start: Option<u64>,
     pub island: bool,
     pub dust: u8,

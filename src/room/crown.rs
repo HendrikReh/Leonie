@@ -137,7 +137,7 @@ pub(crate) fn animate(
 ) {
     // The start screen gives nothing away.
     let here = game.at_tree() && !menu.at_title();
-    let ahead = if menu.page == crate::controls::Page::Playing {
+    let ahead = if !menu.at_title() {
         fixed.overstep_fraction()
     } else {
         0.

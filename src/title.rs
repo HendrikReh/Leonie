@@ -460,6 +460,34 @@ mod tests {
     use crate::portal::TREE;
 
     #[test]
+    fn title_keeps_moving_after_pause_and_in_its_settings() {
+        use crate::controls::{Page, pause_clock};
+        use bevy::time::{TimePlugin, TimeUpdateStrategy};
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .init_resource::<Menu>()
+            .init_resource::<Journey>()
+            .insert_resource(Ready(true))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(40),
+            ))
+            .add_systems(PreUpdate, pause_clock)
+            .add_systems(FixedUpdate, perform);
+        app.world_mut().resource_mut::<Menu>().open(Page::Pause);
+        app.update();
+        app.world_mut().resource_mut::<Menu>().open(Page::Title);
+        app.update();
+        app.update();
+        let start = app.world().resource::<Journey>().feet;
+        app.update();
+        let next = app.world().resource::<Journey>().feet;
+        assert_ne!(start, next);
+        app.world_mut().resource_mut::<Menu>().open(Page::Options);
+        app.update();
+        assert_ne!(next, app.world().resource::<Journey>().feet);
+    }
+
+    #[test]
     fn the_flight_is_smooth_closed_and_never_touches_the_tree() {
         let mut last = path(0.);
         let mut speed = path(0.01) - last;

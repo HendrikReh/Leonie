@@ -102,11 +102,20 @@ pub(crate) fn prepare_capture(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     camera: Single<Entity, With<Camera3d>>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     use bevy::{
         camera::RenderTarget,
         render::render_resource::{TextureFormat, TextureUsages},
     };
+    if windowed_timing() {
+        println!(
+            "R0_WINDOW {}x{} scale={}",
+            window.physical_width(),
+            window.physical_height(),
+            window.scale_factor()
+        );
+    }
     if std::env::var_os("LEONIE_OFFSCREEN").is_none() {
         return;
     }
@@ -163,6 +172,10 @@ fn capture(commands: &mut Commands, path: String, retries: u8, image: Option<Han
         );
 }
 
+fn windowed_timing() -> bool {
+    std::env::var_os("LEONIE_R0_TIMING").is_some() && std::env::var_os("LEONIE_OFFSCREEN").is_none()
+}
+
 pub(crate) fn drive(
     mut pointer: MouseDriver,
     mut run: Local<Run>,
@@ -172,8 +185,7 @@ pub(crate) fn drive(
     mut commands: Commands,
     (mut exit, pending): (MessageWriter<AppExit>, Query<(), With<Screenshot>>),
 ) {
-    let output =
-        std::env::var("LEONIE_DATA_DIR").expect("Use a scratch LEONIE_DATA_DIR for playtest");
+    let output = pointer.profiles.directory();
     if std::env::var_os("LEONIE_ROOM_TEST").is_some() || std::env::var_os("LEONIE_VIEWS").is_some()
     {
         return;
@@ -185,6 +197,13 @@ pub(crate) fn drive(
     r.frame += 1;
     if r.frame > 80 {
         r.samples.push(time.delta_secs() * 1000.);
+        if windowed_timing() {
+            if menu.page == Page::Title && std::env::var_os("LEONIE_TITLE_TEST").is_some() {
+                println!("R0_FRAME title {}", time.delta().as_nanos());
+            } else if menu.page == Page::Playing && game.scene().is_some() {
+                println!("R0_FRAME awakening {}", time.delta().as_nanos());
+            }
+        }
     }
     assert!(
         r.frame < 20000,
@@ -275,17 +294,18 @@ pub(crate) fn drive(
             r.step = 65;
             r.wait = 20;
         }
-        println!(
-            "Gamepad VID/PID {:?} / {:?}",
-            pad.vendor_id(),
-            pad.product_id()
-        );
     }
     pad.digital_mut().reset_all();
     pad.analog_mut().set(GamepadAxis::LeftStickX, 0.);
     pad.analog_mut().set(GamepadAxis::LeftStickY, 0.);
     keys.reset_all();
-    let mouse = std::env::var_os("LEONIE_MOUSE_TEST").is_some();
+    let stomp = std::env::var_os("LEONIE_STOMP_TEST").is_some();
+    let mouse = if stomp {
+        r.pad = r.browsed / 4 == 2;
+        r.browsed / 4 == 0
+    } else {
+        std::env::var_os("LEONIE_MOUSE_TEST").is_some()
+    };
     *pointer.dragging &= pointer.buttons.pressed(MouseButton::Left) && r.wait == 0;
     pointer.buttons.reset_all();
     if let Some(key) = r.holding {
@@ -389,7 +409,8 @@ pub(crate) fn drive(
     let rounds = std::env::var("LEONIE_RUNDEN_TEST").ok();
     let climb = std::env::var_os("LEONIE_KLETTER_TEST").is_some();
     let owl = std::env::var_os("LEONIE_EULE_TEST").is_some();
-    if climb || owl || rounds.is_some() || std::env::var_os("LEONIE_SPIEL_TEST").is_some() {
+    if stomp || climb || owl || rounds.is_some() || std::env::var_os("LEONIE_SPIEL_TEST").is_some()
+    {
         let slot = pointer.profiles.active;
         pointer.profiles.preferences[slot].device = if mouse {
             Device::Mouse
@@ -398,7 +419,11 @@ pub(crate) fn drive(
         } else {
             Device::Keyboard
         };
+        if stomp {
+            pointer.profiles.preferences[slot].tips = r.browsed.is_multiple_of(2);
+        }
         let (stick, press) = match rounds {
+            _ if stomp => stomp_route(r, &mut game, &mut menu, &mut shoot),
             _ if climb => climb_route(r, &mut game, &mut menu, mouse, &mut shoot),
             _ if owl => owl_route(r, &mut game, &mut menu, mouse, &mut shoot),
             Some(area) => games_route(r, &area, &mut game, &mut menu, &mut shoot),
@@ -521,7 +546,7 @@ pub(crate) fn drive(
             }
             839 => pad.digital_mut().press(GamepadButton::South),
             850 => {
-                let saved = Profiles::load().prefs();
+                let saved = pointer.profiles.reload().prefs();
                 assert!(saved.invert_y && saved.speed_percent() == 75);
                 shoot("camera-options");
             }
@@ -541,7 +566,7 @@ pub(crate) fn drive(
             954 => keys.press(KeyCode::ArrowDown),
             958 => keys.press(KeyCode::Enter),
             965 => {
-                let saved = Profiles::load().prefs();
+                let saved = pointer.profiles.reload().prefs();
                 assert!(!saved.invert_y && saved.speed_percent() == 100);
                 println!(
                     "Look passed: orbit, hold, walk, R3, tilt, reverse, speed and invert via pad and keyboard"
@@ -774,7 +799,7 @@ pub(crate) fn drive(
                 25..=54 => press(KeyW, DPadUp),
                 55 => {
                     assert!(z > gate.z + U * 0.5 + 0.2, "walked into the pillar: {feet}");
-                    let next_visit = Profiles::load().start_over();
+                    let next_visit = pointer.profiles.reload().start_over();
                     assert!(next_visit.bricks.any(), "nothing saved");
                     assert_eq!(next_visit.bricks.stars, game.bricks.stars);
                     // A friend sits on the arch and has to come down unharmed.
@@ -914,7 +939,7 @@ pub(crate) fn drive(
                         panda.distance(vec3(6.5 * U, U + 0.04, gate.z)) < 0.02,
                         "{panda}"
                     );
-                    let next_visit = Profiles::load().start_over();
+                    let next_visit = pointer.profiles.reload().start_over();
                     assert_eq!(next_visit.bricks.place(0), Some(cube));
                     shoot("bau-geschoben");
                     r.wait = 12;
@@ -2161,10 +2186,17 @@ pub(crate) fn drive(
             }
             assert!(game.awake() && game.friends.held.is_none());
             assert!(pointer.profiles.resume().awake());
-            let mut restored = Profiles::load().resume();
+            let mut restored = pointer.profiles.reload().resume();
             assert!(restored.awake());
             restored.start_scene();
             assert!(restored.scene().is_none() && restored.heart.release.is_none());
+            // The benchmark ends with the persisted awakening. The regular
+            // route continues through a separate magic pulse and another hug.
+            if windowed_timing() && std::env::var_os("LEONIE_SCENE_TEST").is_some() {
+                println!("R0_AWAKENING_COMPLETE");
+                r.finished = true;
+                return;
+            }
             r.wait = 100;
         }
         68 => {
@@ -2293,6 +2325,65 @@ fn slide_route(
 }
 
 /// Every toy behind the rose arch, from the first step through it to a cake.
+// Four visits per input device, alternating tips on and off. Reuse the
+// normal route to select a mould, bake, decorate and jump on the cake.
+fn stomp_route(
+    r: &mut Run,
+    game: &mut Journey,
+    menu: &mut Menu,
+    shoot: &mut impl FnMut(&str),
+) -> (Vec2, Option<GamepadButton>) {
+    let awake = r.browsed % 4 >= 2;
+    match r.step {
+        0 => {
+            menu.open(Page::Playing);
+            *game = Journey::checkpoint(awake);
+            game.feet = crate::garden::at(18.9, 0.01, 2.95);
+            game.previous = game.feet;
+            if !awake {
+                game.friends.put_down(
+                    game.feet,
+                    std::f32::consts::PI,
+                    game.cat.position,
+                    &game.bricks,
+                );
+                assert!(game.friends.held.is_none());
+            }
+            r.wait = 35;
+            r.step = 56;
+            return (Vec2::ZERO, None);
+        }
+        67 => r.step = 78,
+        79 => {
+            assert_eq!(game.awake(), awake);
+            assert!(game.can_stomp());
+            if r.browsed == 0 {
+                shoot("stampfen");
+            }
+        }
+        80 => {
+            assert!(game.grounded && game.magic.impact.is_some());
+            assert!(game.playground.sand.cakes.iter().all(|c| c.mould != 2));
+            println!(
+                "Stomp passed: {} awake={awake} tips={}",
+                ["mouse", "keys", "pad"][r.browsed / 4],
+                r.browsed.is_multiple_of(2)
+            );
+            r.browsed += 1;
+            r.finished = r.browsed == 12;
+            r.step = 0;
+            return (Vec2::ZERO, None);
+        }
+        _ => {}
+    }
+    let first = r.browsed == 0;
+    playground_route(r, game, menu, &mut |name| {
+        if first {
+            shoot(name);
+        }
+    })
+}
+
 fn playground_route(
     r: &mut Run,
     game: &mut Journey,
@@ -3358,6 +3449,7 @@ pub fn check_hug(
 // Art review uses a scratch profile, never a new camera or light in normal play.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn inspect_room(
+    profiles: Res<Profiles>,
     mut commands: Commands,
     mut game: ResMut<Journey>,
     mut frame: Local<usize>,
@@ -3512,7 +3604,7 @@ pub(crate) fn inspect_room(
                 "missing texture on {key}"
             );
         }
-        let output = std::env::var("LEONIE_DATA_DIR").unwrap();
+        let output = profiles.directory();
         capture(
             &mut commands,
             format!("{output}/{name}.png"),
@@ -3530,6 +3622,7 @@ pub(crate) fn inspect_room(
 /// points are her feet and yaw, tilt and a glass door (1 is open).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gallery(
+    profiles: Res<Profiles>,
     mut commands: Commands,
     mut game: ResMut<Journey>,
     mut frame: Local<usize>,
@@ -3567,6 +3660,22 @@ pub(crate) fn gallery(
         return;
     };
     commands.insert_resource(GlobalVolume::new(bevy::audio::Volume::SILENT));
+    // The flight lasts a fixed number of ticks, not a fixed number of
+    // rendered frames. On a busy host the camera can outlive the tunnel.
+    let timing = windowed_timing();
+    let flight = timing && view.get(3) == Some(&"tunnel");
+    let offset = age % hold;
+    let capture_at = if flight { 108 } else { hold - 12 };
+    if timing {
+        if age == 0 {
+            menu.open(Page::Playing);
+        }
+        let warmup = if flight { 24 } else { 60 };
+        if (warmup..capture_at.saturating_sub(4)).contains(&offset) && (!flight || game.in_tunnel())
+        {
+            println!("R0_FRAME {} {}", view[0], time.delta().as_nanos());
+        }
+    }
     let point = |s: &str| {
         let v: Vec<f32> = s.split(',').map(|n| n.trim().parse().unwrap()).collect();
         vec3(v[0], v[1], v[2])
@@ -3897,7 +4006,7 @@ pub(crate) fn gallery(
             _ => game.feet = crate::garden::at(-0.4, 0.01, 3.),
         }
         if place == "tunnel" {
-            game.tick += crate::portal::FLY + 240;
+            game.tick += crate::portal::FLY + if flight { 0 } else { 240 };
         }
         game.previous = game.feet;
         if game.play_ride().is_none()
@@ -3912,8 +4021,12 @@ pub(crate) fn gallery(
     if view.get(3) != Some(&"walk") && view[1] != "-" {
         **camera = Transform::from_translation(point(view[1])).looking_at(point(view[2]), Vec3::Y);
     }
-    if *frame > 120 && age % hold == hold - 12 {
-        let output = std::env::var("LEONIE_DATA_DIR").unwrap();
+    if *frame > 120 && offset == capture_at {
+        if flight {
+            assert!(game.in_tunnel(), "Timed portal view outlasted the flight");
+            println!("R0_TUNNEL_CAPTURE {}", game.travel_time().unwrap());
+        }
+        let output = profiles.directory();
         capture(
             &mut commands,
             format!("{output}/{}.png", view[0]),
