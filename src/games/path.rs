@@ -148,6 +148,7 @@ fn part(p: Vec2) -> u8 {
         Room::Hall | Room::Lounge | Room::Kitchen => 1,
         Room::Pantry | Room::Entry => 2,
         Room::Garden | Room::Playground => 3,
+        Room::Parents => 4,
     }
 }
 

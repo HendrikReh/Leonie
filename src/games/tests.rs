@@ -13,6 +13,7 @@ fn start(room: Room) -> Journey {
         Room::Kitchen => vec3(-9.7, 0.01, 6.2),
         Room::Pantry => vec3(-9.6, 0.01, 14.),
         Room::Entry => vec3(-14.2, 0.01, 14.4),
+        Room::Parents => vec3(-1.9, 0.01, 10.2),
         Room::Garden => at(-1.6, 0.01, 3.4),
         Room::Playground => at(12., 0.01, 1.),
     };
@@ -196,15 +197,15 @@ fn pictures_offer_only_what_is_possible() {
 fn every_room_has_its_turn_and_never_twice_in_a_row() {
     let mut g = start(Room::Lounge);
     let mut rooms = vec![];
-    for n in 0..40 {
+    for n in 0..5 * Room::ALL.len() as u64 {
         g.tick += 211 * n;
         g.games.played[0] = 0;
         g.begin_round(Sport::Hide);
         rooms.push(spots::ALL[g.games.round.as_ref().unwrap().place].room());
     }
     assert!(rooms.windows(2).all(|r| r[0] != r[1]), "{rooms:?}");
-    for eight in rooms.chunks(Room::ALL.len()) {
-        assert!(Room::ALL.iter().all(|r| eight.contains(r)), "{eight:?}");
+    for turn in rooms.as_chunks::<{ Room::ALL.len() }>().0 {
+        assert!(Room::ALL.iter().all(|r| turn.contains(r)), "{turn:?}");
     }
 }
 
@@ -270,8 +271,16 @@ fn doors_on_inas_way_stay_open() {
     }
     assert_eq!(
         Door::ALL.map(|d| g.home.open(d)),
-        [true, false, true, false]
+        [true, false, true, false, false]
     );
+}
+
+#[test]
+fn ina_sees_both_doors_that_face_each_other() {
+    let (inside, bedroom) = (vec2(-1.9, 9.), vec2(-1.9, 2.));
+    let doors = |a, b| doors_between(a, b).iter().map(|d| d.0).collect::<Vec<_>>();
+    assert_eq!(doors(inside, bedroom), [Door::Parents, Door::Bedroom]);
+    assert_eq!(doors(bedroom, inside), [Door::Bedroom, Door::Parents]);
 }
 
 #[test]
@@ -378,7 +387,7 @@ fn ina_looks_in_two_wrong_places_before_she_finds_leonie() {
 
 #[test]
 fn whoever_moves_on_behind_inas_back_is_found_as_well() {
-    for (first, then) in [(14, 0), (0, 21), (21, 8), (12, 24)] {
+    for (first, then) in [(14, 0), (0, 23), (23, 8), (12, 26), (18, 10)] {
         let mut g = start(Room::Lounge);
         g.games.played[0] = 1;
         g.begin_round(Sport::Hide);

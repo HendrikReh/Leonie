@@ -1,6 +1,7 @@
 """Rebuild the flat with Blender -b --factory-startup --python art/wohnung/build.py.
 Coordinates follow the game. raum.py builds the shell and the front of the house,
-wohnen.py the living and dining room, kueche.py the kitchen and the back rooms.
+wohnen.py the living and dining room, kueche.py the kitchen and the back rooms,
+eltern.py the parents' room.
 """
 
 import sys
@@ -16,7 +17,7 @@ fresh()
 import raum  # noqa: E402
 
 raum.all_pieces()
-for name in ("wohnen", "kueche"):
+for name in ("wohnen", "kueche", "eltern"):
     if (HERE / f"{name}.py").exists():
         __import__(name).all_pieces()
 total = 0

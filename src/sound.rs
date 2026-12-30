@@ -192,13 +192,15 @@ fn ground(game: &Journey) -> Clip {
             }
         }
         Place::Home => {
-            if home::over_sofa(game.feet) && game.feet.y > 0.4 {
+            if home::spring(game.feet).is_some() && game.feet.y > 0.4 {
                 Clip::StepSoft
             } else if game.feet.y > 0.3 {
                 Clip::StepWood
             } else if p.x < home::EAST && (7.5..home::KITCHEN).contains(&p.y) {
                 Clip::StepTile
-            } else if within(p, vec2(-11., 0.35), vec2(2.31, 2.13)) {
+            } else if within(p, vec2(-11., 0.35), vec2(2.31, 2.13))
+                || p.distance(vec2(-2.45, 11.1)) < 1.5
+            {
                 Clip::StepRug
             } else {
                 Clip::StepWood

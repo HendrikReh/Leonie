@@ -67,7 +67,7 @@ fn soft_floor(next: &mut Vec3, fall: f32) -> bool {
         next.y = BED + 0.01;
         down = true;
     }
-    if crate::home::over_sofa(*next) && (next.y - crate::home::SEAT).abs() <= 0.011 {
+    if crate::home::spring(*next).is_some() && (next.y - crate::home::SEAT).abs() <= 0.011 {
         next.y = crate::home::SEAT + 0.01;
         down = true;
     }
@@ -718,7 +718,7 @@ impl Journey {
     fn on_cushion(&self) -> bool {
         self.grounded
             && ((over_mattress(self.feet) && (self.feet.y - BED).abs() < 0.04)
-                || (crate::home::over_sofa(self.feet)
+                || (crate::home::spring(self.feet).is_some()
                     && (self.feet.y - crate::home::SEAT).abs() < 0.04))
     }
 
@@ -842,7 +842,7 @@ impl Journey {
             self.garden.visit(self.feet, self.tick, landed);
         }
         if self.bounce.level > 0 {
-            if !(over_mattress(self.feet) || crate::home::over_sofa(self.feet))
+            if !(over_mattress(self.feet) || crate::home::spring(self.feet).is_some())
                 || (self.grounded && !self.on_cushion())
             {
                 self.bounce = default();
@@ -1192,21 +1192,46 @@ mod tests {
     }
 
     #[test]
-    fn sofa_has_its_own_spring_and_accepts_a_toy() {
+    fn sofa_and_big_bed_have_their_own_springs_and_accept_a_toy() {
+        use crate::home::{BIG_BED, SEAT, SOFA, Spring, spring};
+        for (at, soft) in [(SOFA, Spring::Sofa), (BIG_BED, Spring::BigBed)] {
+            let mut j = Journey {
+                feet: vec3(at.x, SEAT + 0.01, at.y),
+                ..default()
+            };
+            assert_eq!(spring(j.feet), Some(soft));
+            j.friends.pickup(Toy::Cat);
+            j.place_toy();
+            assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Cat)));
+            j.launch();
+            assert_eq!(j.bounce.level, 1);
+            assert!(!j.on_bed());
+        }
+    }
+
+    #[test]
+    fn a_toy_sits_on_the_pillow_and_is_out_of_sight_with_the_room() {
+        use crate::home::{BIG_BED, Home, SEAT};
         let mut j = Journey {
-            feet: vec3(
-                crate::home::SOFA.x,
-                crate::home::SEAT + 0.01,
-                crate::home::SOFA.y,
-            ),
+            feet: vec3(BIG_BED.x, SEAT + 0.01, BIG_BED.y - 0.45),
+            yaw: std::f32::consts::PI,
+            home: Home::unlocked(),
             ..default()
         };
         j.friends.pickup(Toy::Cat);
         j.place_toy();
+        let spot = j.friends.placed[Toy::Cat as usize].unwrap();
+        assert!((spot.y - SEAT - 0.16).abs() < 0.001, "{spot}");
+        assert!(crate::home::building_ground(spot.xz()).is_none());
         assert_eq!(j.interaction(), Some(Interaction::Pickup(Toy::Cat)));
-        j.launch();
-        assert_eq!(j.bounce.level, 1);
-        assert!(!j.on_bed());
+        assert!(!j.stowed(spot.xz()));
+        j.feet = vec3(-1.9, 0.01, 6.);
+        assert!(!j.stowed(spot.xz()));
+        j.home = Home::default();
+        assert!(j.stowed(spot.xz()) && !j.stowed(j.feet.xz()));
+        j.feet = vec3(-9.6, 0.01, 9.6);
+        j.home = Home::unlocked();
+        assert!(j.stowed(spot.xz()));
     }
 
     #[test]

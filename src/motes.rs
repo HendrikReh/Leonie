@@ -647,6 +647,9 @@ fn home(p: &mut Painter, game: &Journey) {
             }
         }
     }
+    if crate::home::parents(game.feet.xz()) {
+        night(p, game);
+    }
     if game.awake() {
         let feet = game.feet + Vec3::Y * 1.2;
         for m in p.field(71, 16, feet, vec3(4., 1.3, 3.), vec3(0.05, 0.04, 0.)) {
@@ -655,6 +658,51 @@ fn home(p: &mut Painter, game: &Journey) {
                 .max(0.)
                 .powi(3);
             p.spot(Shape::Star, m.at, 0.05, m.seed, GOLD, on * m.fade);
+        }
+    }
+}
+
+/// The painted sky in the parents' room twinkles. It gets brighter the higher Leonie
+/// jumps on the big bed, and her highest jump sets off a shooting star.
+fn night(p: &mut Painter, game: &Journey) {
+    use crate::home::{Spring, spring};
+    let wall = crate::home::PARENTS + 0.16;
+    let jumps = spring(game.bounce.origin) == Some(Spring::BigBed);
+    let level = if jumps { game.bounce.level } else { 0 };
+    let glow = 0.35 + 0.13 * f32::from(level);
+    for i in 0..34u32 {
+        let h = |k: u32| noise(2300 + i * 7 + k);
+        // Left and right of the door
+        let u = 6.1 * h(0);
+        let x = if u < 4.6 { -7.4 + u } else { -5.3 + u };
+        let at = vec3(x, 1.45 + 2.25 * h(1), wall);
+        let on = (p.now * (0.6 + 0.9 * h(2)) + h(3) * TAU).sin().max(0.);
+        let size = 0.045 + 0.05 * h(4);
+        let hue = [vec3(1., 0.90, 0.62), vec3(0.80, 0.88, 1.0)][(h(5) * 1.99) as usize];
+        p.spot(Shape::Star, at, size, 0.4 * h(6), hue, glow * on * on);
+    }
+    p.halo(
+        vec3(-5.05, 2.98, wall),
+        0.95,
+        vec3(1., 0.86, 0.55),
+        0.13 + 0.03 * f32::from(level),
+    );
+    for x in [-6.44, -3.40] {
+        p.halo(vec3(x, 0.84, 7.95), 0.62, vec3(1., 0.80, 0.50), 0.26);
+    }
+    p.halo(vec3(-2.45, 3.58, 10.9), 0.85, vec3(1., 0.86, 0.58), 0.22);
+    let u = (game.tick - game.bounce.contact) as f32 / 95.;
+    if level == crate::movement::MAX_BOUNCE && u < 1. {
+        for k in 0..26 {
+            let back = k as f32 / 26.;
+            let v = u * 1.25 - 0.25 * back;
+            if (0. ..1.).contains(&v) {
+                let at = vec3(-7.2 + 4.1 * v, 3.05 + 1.9 * v * (0.75 - v), wall + 0.06);
+                let size = 0.17 * (1. - back) + 0.02;
+                let fade = (1. - back) * (v * PI).sin().sqrt();
+                let shape = if k == 0 { Shape::Star } else { Shape::Dot };
+                p.spot(shape, at, size, v * 5., vec3(1., 0.93, 0.70), fade);
+            }
         }
     }
 }

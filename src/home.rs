@@ -8,23 +8,41 @@ pub const WEST: f32 = -16.;
 pub const EAST: f32 = -7.6;
 pub const HALL: f32 = 4.5;
 pub const KITCHEN: f32 = 12.5;
+/// The parents' room lies between the end of the hall and this wall.
+pub const PARENTS: f32 = 7.5;
+pub const BACK: f32 = 13.1;
 pub const SOFA: Vec2 = vec2(-8.37, 0.62);
+/// The big bed is as high as the sofa.
+pub const BIG_BED: Vec2 = vec2(-4.9, 9.17);
 pub const SEAT: f32 = 0.64;
-pub fn over_sofa(p: Vec3) -> bool {
-    let v = (p.xz() - SOFA).abs();
-    v.x <= 0.675 && v.y <= 1.775
+
+/// What throws Leonie up in the flat like the mattress of her own bed
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Spring {
+    Sofa,
+    BigBed,
+}
+pub fn spring(p: Vec3) -> Option<Spring> {
+    let over = |at: Vec2, half: Vec2| (p.xz() - at).abs().cmple(half).all();
+    if over(SOFA, vec2(0.675, 1.775)) {
+        Some(Spring::Sofa)
+    } else if over(BIG_BED, vec2(1.2, 1.55)) {
+        Some(Spring::BigBed)
+    } else {
+        None
+    }
 }
 
 /// Centre x and z, width and length of every wall. The Blender scripts in
 /// art/wohnung read this table, too.
-pub const WALLS: [(f32, f32, f32, f32); 14] = [
+pub const WALLS: [(f32, f32, f32, f32); 17] = [
     (WEST, 6.35, 0.16, 21.7),
     (EAST, 0., 0.16, 9.),
     (EAST, 11.6, 0.16, 8.2),
     (-5.25, HALL, 4.7, 0.16),
     (-0.15, HALL, 1.5, 0.16),
     (0.6, 6., 0.16, 3.),
-    (-3.5, 7.5, 8.2, 0.16),
+    (-5.25, PARENTS, 4.7, 0.16),
     (-15.625, KITCHEN, 0.75, 0.16),
     (-11.825, KITCHEN, 2.85, 0.16),
     (-8., KITCHEN, 0.8, 0.16),
@@ -32,6 +50,9 @@ pub const WALLS: [(f32, f32, f32, f32); 14] = [
     (-12.5, 14.85, 0.16, 4.7),
     (-14.25, 17.2, 3.5, 0.16),
     (-9.8, 15.7, 4.4, 0.16),
+    (-0.15, PARENTS, 1.5, 0.16),
+    (0.6, 10.3, 0.16, 5.6),
+    (-3.5, BACK, 8.2, 0.16),
 ];
 
 // Solid furniture doubles as a placement map for toys. The seat, table and
@@ -68,7 +89,22 @@ pub(crate) const PIECES: &[Piece] = &[
     piece(-8.02, 3.62, 0.56, 0.56, 1.12),
     piece(-15.62, 10.66, 0.5, 0.8, 1.5),
     piece(-0.18, 4.77, 1.12, 0.36, 1.12),
+    // The big bed with its two small tables, the wardrobe, the dressing table, the
+    // armchair and the laundry basket
+    piece(BIG_BED.x, BIG_BED.y, 2.4, 3.1, SEAT),
+    piece(-6.42, 7.92, 0.52, 0.5, 0.66),
+    piece(-3.38, 7.92, 0.52, 0.5, 0.66),
+    piece(0.13, 10.3, 0.78, 2.1, 2.5),
+    piece(-7.2, 11.85, 0.62, 1.34, 0.86),
+    piece(-0.35, 12.35, 1.1, 1.0, 0.95),
+    piece(-7.24, 10.35, 0.5, 0.5, 0.9),
 ];
+/// Do the pillows of the big bed lie here?
+fn pillow(p: Vec2) -> bool {
+    let d = p - BIG_BED;
+    d.x.abs() < 1.2 && (-1.55..-0.75).contains(&d.y)
+}
+
 pub(crate) fn drop_height(p: Vec2, y: f32) -> Option<f32> {
     if !apartment(p) || !Home::default().contains(p) || Door::ALL.iter().any(|d| d.near(p)) {
         return None;
@@ -79,21 +115,22 @@ pub(crate) fn drop_height(p: Vec2, y: f32) -> Option<f32> {
             return (d.max_element() < -0.07
                 && piece.height < 1.1
                 && (y - piece.height).abs() < 0.56)
-                .then_some(piece.height + 0.02);
+                .then_some(piece.height + if pillow(p) { 0.16 } else { 0.02 });
         }
     }
     (y < 0.24).then_some(0.04)
 }
 
-/// Floor of the flat for a cell of the building grid: free floor or the sofa
+/// Floor of the flat for a cell of the building grid: free floor, the sofa or the
+/// big bed
 pub(crate) fn building_ground(p: Vec2) -> Option<f32> {
     if !Home::default().contains(p) || Door::ALL.iter().any(|d| d.near(p)) {
         return None;
     }
-    for (n, piece) in PIECES.iter().enumerate() {
+    for piece in PIECES {
         let d = ((p - piece.at).abs() - piece.size * 0.5).max_element();
         if d < 0.24 {
-            return (n == 0 && d < -0.2).then_some(SEAT);
+            return (piece.height == SEAT && d < -0.2 && !pillow(p)).then_some(SEAT);
         }
     }
     Some(0.)
@@ -111,16 +148,18 @@ pub enum Door {
     Glass,
     Pantry,
     Entry,
+    Parents,
 }
 use Door::*;
 impl Door {
-    pub const ALL: [Self; 4] = [Bedroom, Glass, Pantry, Entry];
+    pub const ALL: [Self; 5] = [Bedroom, Glass, Pantry, Entry, Parents];
     pub fn center(self) -> Vec2 {
         match self {
             Bedroom => vec2(-1.9, HALL),
             Glass => vec2(-14.6, FRONT),
             Pantry => vec2(-9.4, KITCHEN),
             Entry => vec2(-14.25, KITCHEN),
+            Parents => vec2(-1.9, PARENTS),
         }
     }
     pub fn width(self) -> f32 {
@@ -138,20 +177,21 @@ impl Door {
             (Bedroom, false) => "Zimmertür öffnen",
             (Pantry, false) => "Abstellkammer öffnen",
             (Entry, false) => "Zum zweiten Flur",
+            (Parents, false) => "Schlafzimmer öffnen",
         }
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct Home {
-    open: [bool; 4],
-    amount: [f32; 4],
+    open: [bool; Door::ALL.len()],
+    amount: [f32; Door::ALL.len()],
 }
 impl Default for Home {
     fn default() -> Self {
         Self {
-            open: [true, false, false, false],
-            amount: [1., 0., 0., 0.],
+            open: Door::ALL.map(|d| d == Bedroom),
+            amount: Door::ALL.map(|d| f32::from(d == Bedroom)),
         }
     }
 }
@@ -159,8 +199,8 @@ impl Home {
     /// Every door stands open.
     pub fn unlocked() -> Self {
         Self {
-            open: [true; 4],
-            amount: [1.; 4],
+            open: [true; Door::ALL.len()],
+            amount: [1.; Door::ALL.len()],
         }
     }
     pub fn open(&self, d: Door) -> bool {
@@ -196,7 +236,8 @@ impl Home {
         };
         rect(-6.15, -4.18, 6.15, 4.14)
             || rect(WEST + SKIN, FRONT + SKIN, EAST - SKIN, KITCHEN - SKIN)
-            || rect(EAST - 0.5, HALL + SKIN, 0.6 - SKIN, 7.5 - SKIN)
+            || rect(EAST - 0.5, HALL + SKIN, 0.6 - SKIN, PARENTS - SKIN)
+            || rect(EAST + SKIN, PARENTS + SKIN, 0.6 - SKIN, BACK - SKIN)
             || rect(WEST + SKIN, KITCHEN + SKIN, -12.5 - SKIN, 17.2 - SKIN)
             || rect(-12. + SKIN, KITCHEN + SKIN, EAST - SKIN, 15.7 - SKIN)
             || rect(
@@ -236,8 +277,14 @@ impl Home {
 pub fn apartment(p: Vec2) -> bool {
     p.y >= FRONT && (p.x < EAST || p.y >= HALL)
 }
+/// Whether a place in the flat belongs to the parents' room
+pub fn parents(p: Vec2) -> bool {
+    p.x >= EAST && p.y >= PARENTS
+}
 pub fn room(p: Vec2) -> &'static str {
-    if p.x >= EAST {
+    if parents(p) {
+        "Elternschlafzimmer"
+    } else if p.x >= EAST {
         "Flur zum Kinderzimmer"
     } else if p.y >= KITCHEN {
         if p.x < -12. {
@@ -260,7 +307,9 @@ impl Journey {
     }
     pub fn home_target(&self) -> Vec3 {
         let p = self.feet;
-        let target = if p.z > KITCHEN {
+        let target = if parents(p.xz()) {
+            Parents
+        } else if p.z > KITCHEN {
             if p.x < -12. { Entry } else { Pantry }
         } else if p.x > EAST {
             Bedroom
@@ -314,9 +363,9 @@ mod tests {
     }
 
     #[test]
-    fn both_halls_and_pantry_are_accessible_before_ina() {
+    fn halls_pantry_and_parents_room_are_accessible_before_ina() {
         let mut game = Journey::default();
-        for door in [Bedroom, Entry, Pantry, Glass] {
+        for door in [Bedroom, Entry, Pantry, Parents, Glass] {
             let p = door.center();
             game.feet = vec3(p.x, 0.01, p.y - 0.8);
             assert_eq!(game.home_door(), (door != Glass).then_some(door));
@@ -352,7 +401,9 @@ mod tests {
         }
         let p = vec3(-12., 3., -4.16);
         assert_eq!(h.constrain(p, p - Vec3::Z * 0.05), p);
-        assert!(!h.contains(vec2(-3., 7.5)));
+        assert!(!h.contains(vec2(-4., PARENTS)));
+        assert!(!h.contains(vec2(-4., BACK)) && !h.contains(vec2(EAST, 10.)));
+        assert!(!h.contains(vec2(0.6, 10.)) && h.contains(vec2(-2., 11.)));
         assert!(!h.contains(vec2(0.6, 6.)));
         assert!(!h.contains(vec2(-14., 17.2)));
     }

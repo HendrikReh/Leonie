@@ -23,7 +23,7 @@ const fn spot(at: Vec3, flag: Vec3) -> Spot {
 pub const BELOW_SLIDE: usize = 1;
 
 /// Every room has at least two of them, so that Ina can look into a wrong one first.
-pub const ALL: [Spot; 25] = [
+pub const ALL: [Spot; 27] = [
     // ---- Bedroom
     // In the den, between the ladder and the slide
     spot(vec3(-3.95, 0., -2.85), vec3(-3.32, 0.62, -1.66)),
@@ -69,6 +69,11 @@ pub const ALL: [Spot; 25] = [
     spot(vec3(-15.35, 0., 14.55), vec3(-15.45, 1.10, 14.95)),
     // In the corner beside the front door
     spot(vec3(-13.10, 0., 16.45), vec3(-13.00, 1.05, 16.75)),
+    // ---- Parents' room
+    // Beside the big bed
+    spot(vec3(-6.70, 0., 9.05), vec3(-6.42, 1.00, 8.35)),
+    // Behind the wardrobe
+    spot(vec3(0.02, 0., 8.62), vec3(-0.35, 1.45, 9.10)),
     // ---- Garden
     // Behind the hedge
     spot(at(-6.10, 0., 1.20), at(-5.75, 0.78, 1.85)),

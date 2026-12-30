@@ -26,7 +26,7 @@ pub mod spots;
 mod tests;
 
 use path::{Area, Ground};
-use rooms::{Room, door_between, slips_through};
+use rooms::{Room, door_between, doors_between, slips_through};
 use spots::Spot;
 
 const DT: f32 = 0.01;
@@ -1235,7 +1235,8 @@ fn pieces(from: Vec2, way: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> {
 /// The doors on a way
 fn doors(from: Vec2, way: &[Vec2]) -> Vec<Door> {
     pieces(from, way)
-        .filter_map(|(a, b)| door_between(a, b).map(|d| d.0))
+        .flat_map(|(a, b)| doors_between(a, b))
+        .map(|d| d.0)
         .collect()
 }
 /// The first door on a way and how many metres are left to it

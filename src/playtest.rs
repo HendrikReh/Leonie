@@ -1011,6 +1011,51 @@ pub(crate) fn drive(
             302 => {
                 assert!(game.in_home() && game.guide.is_none());
                 shoot("flur");
+                // First to the parents' room across the hall
+                r.step = 339;
+            }
+            340 if z < 6.35 => walk(KeyS, DPadDown),
+            341 => {
+                assert_eq!(game.interaction(), Some(Interaction::Door(Parents)));
+                press(KeyE, North);
+                r.wait = 45;
+            }
+            342 => shoot("schlafzimmer-tuer"),
+            343 if z < 9.5 => walk(KeyS, DPadDown),
+            344 => {
+                assert!(crate::home::parents(feet.xz()));
+                shoot("schlafzimmer");
+            }
+            345 if x > -3.3 => walk(KeyA, DPadLeft),
+            346 => press(Space, South),
+            347 if x > -4.7 || !game.grounded => {
+                if x > -4.7 {
+                    walk(KeyA, DPadLeft);
+                } else {
+                    next = false;
+                }
+            }
+            348 if game.bounce.level < crate::movement::MAX_BOUNCE => {
+                if game.grounded {
+                    press(Space, South);
+                }
+                next = false;
+            }
+            // The highest jump ends 2.25 m above the bed.
+            349 if feet.y < 2.75 => next = false,
+            350 => {
+                shoot("schlafzimmer-sprung");
+            }
+            351 if !game.grounded => next = false,
+            352 => {
+                assert!((feet.y - crate::home::SEAT).abs() < 0.05, "{feet}");
+                shoot("schlafzimmer-bett");
+            }
+            353 if x < -1.95 => walk(KeyD, DPadRight),
+            354 if z > 5.96 => walk(KeyW, DPadUp),
+            355 => {
+                assert!(game.home.open(Parents) && feet.y < 0.1);
+                r.step = 302;
             }
             303 if x > -9.38 => walk(KeyA, DPadLeft),
             304 => shoot("essen"),
@@ -1080,12 +1125,12 @@ pub(crate) fn drive(
             }
             335 => {
                 println!(
-                    "Wohnung: Rundweg, beide Flure, Kammer und Glasschiebetür bestanden ({device})"
+                    "Wohnung: Rundweg, Elternbett, beide Flure, Kammer und Glasschiebetür bestanden ({device})"
                 );
                 r.finished = true;
             }
             301 | 303 | 305 | 307 | 309 | 310 | 312 | 314 | 316 | 317 | 320 | 321 | 324 | 326
-            | 331 | 332 => {}
+            | 331 | 332 | 340 | 343 | 345 | 347 | 348 | 349 | 351 | 353 | 354 => {}
             _ => unreachable!(),
         }
         if next {
@@ -1095,7 +1140,7 @@ pub(crate) fn drive(
         } else if r.frame.is_multiple_of(240) {
             println!("unterwegs {} {:?}", r.step, feet);
         }
-        assert!(r.frame < 3500, "Wohnung {} {:?}", r.step, feet);
+        assert!(r.frame < 5000, "Wohnung {} {:?}", r.step, feet);
         return;
     }
     match r.step {
@@ -3993,6 +4038,7 @@ pub(crate) fn gallery(
                     "kitchen" => vec3(-9.7, 0.01, 6.2),
                     "pantry" => vec3(-9.6, 0.01, 14.),
                     "entry" => vec3(-14.2, 0.01, 14.4),
+                    "parents" => vec3(-1.9, 0.01, 10.2),
                     _ => crate::garden::at(-1.6, 0.01, 3.4),
                 };
                 game.heart.companion = game.feet + vec3(0.7, 0.57, 0.);

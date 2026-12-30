@@ -1,11 +1,12 @@
 """Shell of the flat: floors, papered walls, doors, the glass front, the lid over
-the closed bedroom and the house as it looks from the garden."""
+the closed bedrooms and the house as it looks from the garden."""
 
 from bausteine import *
 
 PLAN, WALLS = plan()
 FRONT, WX, EX, HALL, COOK = (PLAN[k] for k in ("FRONT", "WEST", "EAST", "HALL", "KITCHEN"))
-TILED = 7.5
+BACK = PLAN["BACK"]
+TILED = 7.5  # also the end of the hall, where the parents' room begins
 STUB, TOP = 0.17, 3.9
 
 
@@ -14,7 +15,9 @@ def room(x, z):
     if z < FRONT or x < WX - 0.05:
         return "garten"
     if x > EX:
-        return "flur" if z > HALL and x < 0.6 and z < TILED else "neben"
+        if x > 0.6 or not HALL < z < BACK:
+            return "neben"
+        return "flur" if z < TILED else "eltern"
     if z > COOK:
         return "eingang" if x < -12.5 else ("kammer" if -12 < x and z < 15.7 else "neben")
     return "küche" if z > TILED else "wohnen"
@@ -27,40 +30,43 @@ STYLE = {
     "flur": (srgb("e2f2fb"), srgb("9cc4e6"), 1.12, "falter"),
     "eingang": (srgb("ffeccb"), srgb("e7b98c"), 1.12, "falter"),
     "kammer": (srgb("ffe6d3"), srgb("e9b7a2"), 0.0, "punkte"),
+    "eltern": (srgb("4767b4"), srgb("c9d3f1"), 1.12, "sterne"),
     "neben": (srgb("e9d9c8"), srgb("e9d9c8"), 0.0, None),
     "garten": (srgb("ffeed8"), srgb("ffeed8"), 0.0, None),
 }
 
 
+BOARDS = [srgb(c) for c in ("e0a873", "ebba86", "d99f69", "e5b07b", "f0c594")]
+
+
+def planks(d, rng, x0, z0, x1, z1, tones=BOARDS):
+    rows = int(np.ceil((z1 - z0) / 0.235))
+    pitch = (z1 - z0) / rows
+    for i in range(rows):
+        x = x0
+        z = z0 + (i + 0.5) * pitch
+        while x < x1 - 0.01:
+            long = min(rng.uniform(1.3, 2.9), x1 - x)
+            if x1 - x - long < 0.5:
+                long = x1 - x
+            h, w, e = long / 2 - 0.002, pitch / 2 - 0.002, 0.007
+            v = np.array([(-h, -0.011, -w), (h, -0.011, -w), (h, -0.011, w), (-h, -0.011, w), (-h + e, 0, -w + e), (h - e, 0, -w + e), (h - e, 0, w - e), (-h + e, 0, w - e)], F32)
+            t = np.array([(4, 6, 5), (4, 7, 6), (0, 5, 1), (0, 4, 5), (1, 6, 2), (1, 5, 6), (2, 7, 3), (2, 6, 7), (3, 4, 0), (3, 7, 4)])
+            n = np.array([(-0.5, 0.7, -0.5), (0.5, 0.7, -0.5), (0.5, 0.7, 0.5), (-0.5, 0.7, 0.5)] + [(0, 1, 0)] * 4, F32)
+            c = tones[rng.integers(0, 5)] * rng.uniform(0.94, 1.05)
+            own = np.repeat(c[None], 8, 0)
+            own[:4] *= 0.55
+            d.put((v + vec(x + long / 2, 0.004, z), t, unit(n)), mat("holz"), own)
+            x += long
+
+
 def floors():
     d = Ding("Boden")
     rng = np.random.default_rng(8)
-    tones = [srgb(c) for c in ("e0a873", "ebba86", "d99f69", "e5b07b", "f0c594")]
-
-    def planks(x0, z0, x1, z1):
-        rows = int(np.ceil((z1 - z0) / 0.235))
-        pitch = (z1 - z0) / rows
-        for i in range(rows):
-            x = x0
-            z = z0 + (i + 0.5) * pitch
-            while x < x1 - 0.01:
-                long = min(rng.uniform(1.3, 2.9), x1 - x)
-                if x1 - x - long < 0.5:
-                    long = x1 - x
-                h, w, e = long / 2 - 0.002, pitch / 2 - 0.002, 0.007
-                v = np.array([(-h, -0.011, -w), (h, -0.011, -w), (h, -0.011, w), (-h, -0.011, w), (-h + e, 0, -w + e), (h - e, 0, -w + e), (h - e, 0, w - e), (-h + e, 0, w - e)], F32)
-                t = np.array([(4, 6, 5), (4, 7, 6), (0, 5, 1), (0, 4, 5), (1, 6, 2), (1, 5, 6), (2, 7, 3), (2, 6, 7), (3, 4, 0), (3, 7, 4)])
-                n = np.array([(-0.5, 0.7, -0.5), (0.5, 0.7, -0.5), (0.5, 0.7, 0.5), (-0.5, 0.7, 0.5)] + [(0, 1, 0)] * 4, F32)
-                c = tones[rng.integers(0, 5)] * rng.uniform(0.94, 1.05)
-                own = np.repeat(c[None], 8, 0)
-                own[:4] *= 0.55
-                d.put((v + vec(x + long / 2, 0.004, z), t, unit(n)), mat("holz"), own)
-                x += long
-
-    planks(WX, FRONT, EX, TILED)
-    planks(EX, HALL, 0.6, TILED)
-    planks(WX, COOK, -12.5, 17.2)
-    planks(-12.0, COOK, EX, 15.7)
+    planks(d, rng, WX, FRONT, EX, TILED)
+    planks(d, rng, EX, HALL, 0.6, TILED)
+    planks(d, rng, WX, COOK, -12.5, 17.2)
+    planks(d, rng, -12.0, COOK, EX, 15.7)
     # Cement tiles with a flower that four neighbours complete
     k = 16
     pitch = 0.525
@@ -119,7 +125,9 @@ def side(d, axis, at, lo, hi, out, seed):
 
     # Zones of different rooms along the wall
     marks = [lo]
-    for cutting in (FRONT, HALL, TILED, COOK) if axis == 2 else (EX, -12.5, -12.0):
+    # Only the parents' side of the wall to the pantry changes at the back.
+    across = (FRONT, HALL, TILED, COOK, BACK) if out > 0 else (FRONT, HALL, TILED, COOK)
+    for cutting in across if axis == 2 else (EX, -12.5, -12.0):
         if lo + 0.02 < cutting < hi - 0.02:
             marks.append(cutting)
     marks = sorted(marks) + [hi]
@@ -178,6 +186,13 @@ def side(d, axis, at, lo, hi, out, seed):
                         t = np.linspace(0, 2 * np.pi, 12, endpoint=False)
                         e, f = np.cos(t) * size * 0.60, np.sin(t) * size * 0.36
                         pieces.append((c_[0] + e * np.sin(g) + f * np.cos(g), c_[1] + e * np.cos(g) - f * np.sin(g), tone * 0.96))
+            elif print_ == "sterne":
+                # Two slim diamonds make a star that seems to twinkle.
+                s = [0.052, 0.024, 0.034, 0.018][kind]
+                tone = paper * 0.35 + srgb("ffe9a6") * 0.65
+                q, w = q + 0.10 * np.sin(w * 9.1 + q * 3.0), w + 0.09 * np.sin(q * 7.7)
+                for a, b in ((s, s * 0.24), (s * 0.24, s)):
+                    pieces.append((q + np.array([a, 0, -a, 0]), w + np.array([0, b, 0, -b]), tone))
             elif print_ in ("zweig", "fliesen"):
                 tone = paper * 0.55 + srgb("8fc79a") * 0.45
                 for k in range(5):
@@ -457,7 +472,7 @@ def mat_(d, x, z, wide, tint, axis=0):
 
 
 def doors():
-    for name, x, z, swing in [("Bedroom", -1.9, HALL, 0), ("Pantry", -9.4, COOK, 1), ("Entry", -14.25, COOK, 2)]:
+    for name, x, z, swing in [("Bedroom", -1.9, HALL, 0), ("Pantry", -9.4, COOK, 1), ("Entry", -14.25, COOK, 2), ("Parents", -1.9, TILED, 3)]:
         d = Ding(f"Rahmen.{name}")
         frame_(d, x, z)
         d.done()
@@ -465,11 +480,11 @@ def doors():
         leaf_(d, (x - 1, 0, z), np.eye(3, dtype=F32), LEAVES[swing], True, swing)
         d.done()
     # Doors that stay closed for now
-    for k, (x, z, yaw) in enumerate([(0.50, 6.0, -np.pi / 2), (-1.9, 7.40, np.pi), (-12.60, 14.6, -np.pi / 2), (-14.25, 17.10, np.pi)]):
+    for k, (x, z, yaw, tint, look) in enumerate([(0.50, 6.0, -np.pi / 2, "8fcbb8", 4), (-12.60, 14.6, -np.pi / 2, "8fcbb8", 6), (-14.25, 17.10, np.pi, "d99a5f", 7)]):
         d = Ding(f"Zu.{k}")
         turn = turned(0, yaw, 0)
         frame_(d, x, z, 2.0, 0 if abs(yaw) > 2 else 2, False)
-        leaf_(d, vec(x, 0, z) + vec(-1, 0, 0.0) @ turn, turn, [srgb("8fcbb8"), srgb("9d97dc"), srgb("8fcbb8"), srgb("d99a5f")][k], False, k + 4)
+        leaf_(d, vec(x, 0, z) + vec(-1, 0, 0.0) @ turn, turn, srgb(tint), False, look)
         d.done()
     d = Ding("Matten")
     mat_(d, -1.9, HALL + 0.62, 1.35, srgb("d9566f"))
@@ -477,6 +492,7 @@ def doors():
     mat_(d, -14.25, COOK - 0.60, 1.35, srgb("d98a4a"))
     mat_(d, -14.55, FRONT + 0.66, 1.6, srgb("6a9f5b"))
     mat_(d, -14.25, 16.45, 1.35, srgb("a05a78"))
+    mat_(d, -1.9, TILED - 0.60, 1.35, srgb("3f5fae"))
     d.done()
 
 

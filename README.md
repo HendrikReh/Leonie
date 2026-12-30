@@ -40,7 +40,7 @@ Schau der Holzkatze in die Augen. Ihre Pupillen folgen dir und werden beim Schie
 
 Rechts neben der Spielküche steht die Holztruhe mit **24 Bausteinen**: acht Würfel, fünf Balken, vier Säulen, zwei Bögen, vier Dächer und eine Fahne. Vier Würfel liegen am Anfang schon im Zimmer. Geh zur Truhe, dann öffnet sich der Deckel. Mit <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> oder **Q** / **R** suchst du ein Teil aus, mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E** nimmst du es heraus.
 
-Wo du hinläufst, leuchtet der Platz, an dem das Teil stehen wird. <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> dreht es, <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder <img src="assets/controls/square.png" width="28" alt="Viereck"> stellt es hin. Teile rasten nebeneinander und aufeinander ein. Bögen und Balken überbrücken eine Lücke, wenn beide Enden aufliegen. Auf einem Dach und auf der Fahne hält nichts mehr. Bauen kannst du im ganzen Haus, auch auf dem Bett und dem Sofa, aber nicht im Garten. Türen, Leiter, Rutsche und Zelt bleiben frei.
+Wo du hinläufst, leuchtet der Platz, an dem das Teil stehen wird. <img src="assets/controls/l1.png" width="28" alt="L1"> / <img src="assets/controls/r1.png" width="28" alt="R1"> dreht es, <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder <img src="assets/controls/square.png" width="28" alt="Viereck"> stellt es hin. Teile rasten nebeneinander und aufeinander ein. Bögen und Balken überbrücken eine Lücke, wenn beide Enden aufliegen. Auf einem Dach und auf der Fahne hält nichts mehr. Bauen kannst du im ganzen Haus, auch auf den Betten und dem Sofa, aber nicht im Garten. Türen, Leiter, Rutsche und Zelt bleiben frei.
 
 Leonie kann auf alles klettern und durch große Bögen hindurchlaufen. Setz ruhig ein Kuscheltier in dein Haus oder obendrauf. Ein Teil lässt sich wieder nehmen, solange nichts darauf steht. An der Truhe legt <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> es zurück.
 
@@ -56,7 +56,9 @@ Bauwerke, Kuscheltiere im Haus und Sterne werden für jedes Profil gespeichert. 
 
 Folge von der Rutsche den goldenen Pfoten zum unteren Bildschirmrand. Die Tür mit den bunten Girlanden steht schon offen. Lauf im Flur nach links zum Esstisch. Hier kannst du gleich zu Beginn die Küche und das Wohnzimmer erkunden. Probier das rote Sofa als Trampolin aus oder setz ein Kuscheltier darauf.
 
-Hinter der Küche findest du die Abstellkammer und den Eingangsflur. Stell dich vor eine Tür und drücke <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**, oder klicke auf die eingeblendete Aktion. Lauf dann hindurch. Bad, Elternschlafzimmer, Gäste-WC und Wohnungsausgang bleiben vorerst zu.
+Gegenüber vom Kinderzimmer führt die blaue Tür ins Elternschlafzimmer. Auf der Wand hinter dem großen Bett leuchten Mond und Sterne. Spring vom Boden aufs Bett und hüpf weiter: Mit jedem Hüpfer kommt Leonie höher, und die Sterne funkeln heller. Was passiert beim höchsten Sprung?
+
+Hinter der Küche findest du die Abstellkammer und den Eingangsflur. Stell dich vor eine Tür und drücke <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**, oder klicke auf die eingeblendete Aktion. Lauf dann hindurch. Bad, Gäste-WC und Wohnungsausgang bleiben vorerst zu.
 
 Kuschle einmal mit Ina. Dann kannst du im Wohnzimmer die Scheibe mit dem Schmetterling ganz links nach rechts schieben. Die beiden anderen Scheiben bleiben fest. Stell einen mitgebrachten Baustein vorher ab. Draußen bist du im selben Garten wie an der Herztür. Du kannst durch die Schiebetür zurücklaufen oder an der Herztür direkt ins Kinderzimmer gehen.
 
@@ -279,7 +281,7 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel, Herzbaum-Insel und Lichtung teilen
 | --- | --- | --- |
 | `assets/welt/Muster.png` | Reliefs für alle Oberflächen | `art/welt/muster.py` |
 | `assets/zimmer/Kinderzimmer.glb` | Zimmer, Zelt, Holzkatze, Ausblick | `art/zimmer/build.py` mit `weich.py` |
-| `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py` und `kueche.py` |
+| `assets/wohnung/Wohnung.glb` | Wohnzimmer, Küche, Flure, Abstellkammer, Elternschlafzimmer, Hausfront und Dach | `art/wohnung/build.py` mit `raum.py`, `wohnen.py`, `kueche.py` und `eltern.py` |
 | `assets/garten/Apfelgarten.glb` | Landschaft, Apfelbaum, Schuppen, Teich | `art/garten/build.py` |
 | `assets/spielplatz/Spielplatz.glb` | Rosenbogen, Schaukel, Spielturm, Sandkasten, Förmchen und Schätze | `art/spielplatz/build.py` |
 | `assets/insel/Herzinsel.glb` | Insel, Herzbaum, Wolken, graue Äste, Wohnungen der Lumies, Tor zum Flüsterwald | `art/insel/build.py` mit `krone.py` |
@@ -388,7 +390,7 @@ Mit `LEONIE_SPIEL_TEST=1` geht Leonie durch den Rosenbogen und benutzt jedes Spi
 
 Mit `LEONIE_RUNDEN_TEST=room`, `home` oder `garden` beginnt Leonie dort und spielt Verstecken in beiden Rollen, im Garten vorher auch Fangen. Mit `house` spielt sie zehn Runden Verstecken durch alle Räume. Der Test wählt die Spiele über die Bilder aus, läuft auf Inas Wegekarte, öffnet die Türen auf dem Weg und prüft, dass jede Runde mit einer Umarmung endet und die nächste angeboten wird. `LEONIE_SEED=3` ändert die Verstecke. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Die Verstecke stehen in `src/games/spots.rs`, die Räume und ihre Türen in `src/games/rooms.rs`. Die Wegekarten misst `src/games/path.rs` beim ersten Spiel aus denselben festen Körpern, an denen auch Leonie anstößt.
 
-Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
+Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt ins Elternschlafzimmer und dort bis zum höchsten Sprung auf dem Bett, danach durch beide Flure, die Abstellkammer und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Mit `just playtest-local` erhält der Film einen eigenen Testordner.
 

@@ -16,14 +16,15 @@ pub enum Room {
     Kitchen,
     Pantry,
     Entry,
+    Parents,
     Garden,
     Playground,
 }
 use Room::*;
 
 impl Room {
-    pub const ALL: [Self; 8] = [
-        Bedroom, Hall, Lounge, Kitchen, Pantry, Entry, Garden, Playground,
+    pub const ALL: [Self; 9] = [
+        Bedroom, Hall, Lounge, Kitchen, Pantry, Entry, Parents, Garden, Playground,
     ];
 
     pub fn of(p: Vec2) -> Self {
@@ -36,6 +37,8 @@ impl Room {
             }
         } else if !home::apartment(p) {
             Bedroom
+        } else if home::parents(p) {
+            Parents
         } else if p.x >= EAST {
             Hall
         } else if p.y >= KITCHEN {
@@ -49,11 +52,12 @@ impl Room {
     pub fn outside(self) -> bool {
         matches!(self, Garden | Playground)
     }
-    /// The door that closes this room off from the kitchen
+    /// The only door to this room, which nobody looks into while it is shut
     fn lock(self) -> Option<Door> {
         match self {
             Pantry => Some(Door::Pantry),
             Entry => Some(Door::Entry),
+            Parents => Some(Door::Parents),
             _ => None,
         }
     }
@@ -75,17 +79,32 @@ fn passes(a: Vec2, b: Vec2, z: f32) -> Option<Vec2> {
 pub fn slips_through(a: Vec2, b: Vec2) -> bool {
     passes(a, b, FRONT).is_some_and(heart_door)
 }
-/// The door on a straight piece of a way, and where the way passes it
+/// The doors on a straight piece of a way and where it passes them, the next one
+/// first. The doors of both bedrooms face each other across the hall.
+pub fn doors_between(a: Vec2, b: Vec2) -> Vec<(Door, Vec2)> {
+    let mut doors: Vec<_> = Door::ALL
+        .into_iter()
+        .filter_map(|door| {
+            let c = door.center();
+            passes(a, b, c.y)
+                .filter(|p| (p.x - c.x).abs() < door.width() * 0.5)
+                .map(|p| (door, p))
+        })
+        .collect();
+    doors.sort_by(|p, q| p.1.distance(a).total_cmp(&q.1.distance(a)));
+    doors
+}
+/// The first door on a straight piece of a way
 pub fn door_between(a: Vec2, b: Vec2) -> Option<(Door, Vec2)> {
-    Door::ALL.into_iter().find_map(|door| {
-        let c = door.center();
-        passes(a, b, c.y)
-            .filter(|p| (p.x - c.x).abs() < door.width() * 0.5)
-            .map(|p| (door, p))
-    })
+    doors_between(a, b).into_iter().next()
 }
 
 impl Journey {
+    /// Whether something that was left in the parents' room would float in the
+    /// picture, because its bed and floor are not drawn
+    pub fn stowed(&self, p: Vec2) -> bool {
+        home::parents(p) && !self.drawn(p)
+    }
     /// Whether the part of the house or the garden around `p` is drawn at all. What
     /// belongs to a round must not float where a room is left out of the picture.
     /// The rules follow the sections in room/home.rs.
@@ -95,7 +114,12 @@ impl Journey {
             return true;
         }
         if let Some(door) = there.lock() {
-            return !here.outside() && here != Bedroom && self.home.amount(door) > 0.;
+            // Seen from the kitchen a cover lies on the parents' room.
+            let faces = match there {
+                Parents => here == Hall,
+                _ => !here.outside() && here != Bedroom,
+            };
+            return faces && self.home.amount(door) > 0.;
         }
         match there {
             Bedroom => here == Hall,

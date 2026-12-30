@@ -50,12 +50,28 @@ pub enum Part {
     WallWing(f32),
     /// Something that hangs on a thread
     Mobile(u8),
-    Seat,
+    /// Upholstery in the flat
+    Seat(crate::home::Spring),
+    /// A pillow on the big bed and the place where it rests
+    Plump(Vec3),
     BounceHeart(u8),
     Roof,
     Guide,
     Spark(usize),
     Heart(usize),
+}
+
+/// A pillow gives way below a child and hops along when she jumps beside it. It lies
+/// on a bed of the height `bed`; `lift` is how far a jump has thrown it up.
+fn plump(t: &mut Transform, rest: f32, bed: f32, middle: f32, pos: Vec3, lift: f32) {
+    let contact = (1. - pos.distance(t.translation.with_y(bed)) / 0.6).max(0.);
+    t.scale = Vec3::new(
+        1. + 0.16 * contact,
+        1. - 0.60 * contact,
+        1. + 0.15 * contact,
+    );
+    t.translation.y = rest - 0.068 * contact + lift * (1. - contact);
+    t.rotation = Quat::from_rotation_z(lift * (t.translation.x - middle));
 }
 
 // Start each selection with a hop, a smaller rebound, then a short rest.
@@ -159,9 +175,15 @@ fn present(
     let now = game.tick as f32 * 0.01;
     let level = f32::from(game.bounce.level);
     let age = (game.tick - game.bounce.contact) as f32 * 0.01;
-    let sofa_bounce = crate::home::over_sofa(game.bounce.origin);
+    let soft = crate::home::spring(game.bounce.origin);
     let spring = if level > 0. {
         -(age * 32.).sin() * (1. - age * 3.).max(0.).powi(2) * (0.055 + level * 0.005)
+    } else {
+        0.
+    };
+    // What lies loosely on a bed
+    let hop = if level > 0. && age < 0.44 {
+        (age * std::f32::consts::PI / 0.44).sin() * (0.05 + level * 0.036)
     } else {
         0.
     };
@@ -494,8 +516,16 @@ fn present(
                         }
                         t.translation = spot + Vec3::Y * if id == Toy::Ina { 0.545 } else { 0. };
                         t.rotation = Quat::IDENTITY;
+                        if game.stowed(spot.xz()) {
+                            t.scale = Vec3::ZERO;
+                            continue;
+                        }
                     }
-                    let surface = if sofa_bounce { crate::home::SEAT } else { BED };
+                    let surface = if soft.is_some() {
+                        crate::home::SEAT
+                    } else {
+                        BED
+                    };
                     let fall = game.friends.fell[id as usize]
                         .map(|(from, start)| (from, (game.tick - start) as f32 / 62.))
                         .filter(|f| f.1 < 1.);
@@ -515,7 +545,9 @@ fn present(
                         t.translation += centre - lean;
                     } else if level > 0.
                         && game.friends.placed[id as usize].is_some_and(|p| {
-                            (p.y - surface).abs() < 0.03 && crate::home::over_sofa(p) == sofa_bounce
+                            // On a pillow it sits a little higher.
+                            (-0.03..0.2).contains(&(p.y - surface))
+                                && crate::home::spring(p) == soft
                         })
                     {
                         // Follow the actual arc, including an early landing or a glide.
@@ -561,12 +593,12 @@ fn present(
                     * Quat::from_rotation_x(0.020 * (now * 0.7 + phase * 1.3).cos())
                     * Quat::from_rotation_y(0.55 * (now * 0.38 + phase).sin());
             }
-            Part::Seat => {
-                let dip = if sofa_bounce { spring } else { 0. };
+            Part::Seat(own) => {
+                let dip = if soft == Some(own) { spring } else { 0. };
                 t.scale.y = 1. + dip / 0.31;
             }
             Part::Mattress => {
-                t.scale.y = 1. + if sofa_bounce { 0. } else { spring / 0.12 };
+                t.scale.y = 1. + if soft.is_some() { 0. } else { spring / 0.12 };
                 t.translation.y = BED - 0.12 + t.scale.y * 0.06;
             }
             Part::BounceHeart(i) => {
@@ -595,22 +627,17 @@ fn present(
                 t.scale = Vec3::splat((t_arc * std::f32::consts::PI).sin());
             }
             Part::Pillow => {
-                let contact = (1.
-                    - pos.distance(Vec3::new(t.translation.x, BED, t.translation.z)) / 0.6)
-                    .max(0.);
-                t.scale = Vec3::new(
-                    1. + 0.16 * contact,
-                    1. - 0.60 * contact,
-                    1. + 0.15 * contact,
-                );
-                let lift =
-                    if level > 0. && age < 0.44 && !crate::home::over_sofa(game.bounce.origin) {
-                        (age * std::f32::consts::PI / 0.44).sin() * (0.05 + level * 0.036)
-                    } else {
-                        0.
-                    };
-                t.translation.y = 1.94 - 0.068 * contact + lift * (1. - contact);
-                t.rotation = Quat::from_rotation_z(lift * (t.translation.x + 3.85));
+                let lift = if soft.is_none() { hop } else { 0. };
+                plump(&mut t, 1.94, BED, -3.85, pos, lift);
+            }
+            Part::Plump(rest) => {
+                use crate::home::{BIG_BED, SEAT, Spring};
+                let lift = if soft == Some(Spring::BigBed) {
+                    hop
+                } else {
+                    0.
+                };
+                plump(&mut t, rest.y, SEAT, BIG_BED.x, pos, lift);
             }
             Part::Roof => {
                 *visible = if game.inside() || (pos.x > 2.65 && pos.z < TENT.z) {

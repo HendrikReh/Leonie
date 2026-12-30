@@ -300,6 +300,7 @@ fn present(
                     }
                 } else if let Some(pose) = bricks.pose(i, now) {
                     *t = pose;
+                    show = !game.stowed(pose.translation.xz());
                     t.translation.y += cheer(bricks, i, now);
                     if chosen == Some(i) {
                         t.translation.y += 0.05 * (seconds * 6.).sin().abs();
