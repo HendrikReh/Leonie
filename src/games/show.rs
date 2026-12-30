@@ -3,6 +3,7 @@
 use super::{
     Phase, Sport,
     path::{Area, Map},
+    spots,
 };
 use crate::{
     Journey, Menu,
@@ -23,7 +24,7 @@ pub struct Rounds;
 impl Plugin for Rounds {
     fn build(&self, app: &mut App) {
         // Ready long before the first round, which then starts without a hitch
-        std::thread::spawn(|| [Area::Room, Area::Home, Area::Garden].map(Map::of));
+        std::thread::spawn(|| [Area::Everywhere, Area::Garden].map(Map::of));
         app.add_systems(PostStartup, spawn)
             .add_systems(Update, (wave, count, shine, lead).after(Presenting));
     }
@@ -64,7 +65,7 @@ impl Journey {
                 Some((vec3(DEN + 0.1, 0.62, EDGE - 0.7), vec3(-0.5, 1.25, 5.0)))
             }
             // Below the slide only a low look from the side finds her.
-            (Sport::Hide, _) if !round.leads && round.area == Area::Room && round.sits_in(1) => {
+            (Sport::Hide, _) if !round.leads && round.sits_in(spots::BELOW_SLIDE) => {
                 Some((pos + Vec3::Y * 0.55, vec3(3.4, 0.85, 2.1)))
             }
             _ => None,
@@ -78,7 +79,10 @@ impl Journey {
         };
         let to = (self.heart.companion - pos).with_y(0.);
         let (share, most) = match (round.sport, round.phase) {
-            (Sport::Hide, Phase::Hunt) if !round.leads => (0.5, 3.2),
+            // While she looks into other rooms the picture stays with Leonie.
+            (Sport::Hide, Phase::Hunt) if !round.leads => {
+                (0.5 * (1. - ease(to.length(), 6., 11.)), 3.2)
+            }
             (Sport::Tag, _) => (0.3, 1.9),
             (_, Phase::End) => (0.5, 1.),
             _ => return pos,
@@ -99,9 +103,6 @@ struct Beacon(usize, bool);
 #[derive(Component)]
 struct Crumb(usize);
 const CRUMBS: usize = 40;
-/// The most hiding places in one area
-const PLACES: usize = 7;
-
 const PARTS: usize = 12;
 const LONG: f32 = 1.15;
 const WIDE: f32 = 0.15;
@@ -153,7 +154,7 @@ fn spawn(
         minor_radius: 0.045,
         major_radius: 0.5,
     });
-    for i in 0..PLACES {
+    for i in 0..spots::ALL.len() {
         for (mesh, above) in [(&star, true), (&ring, false)] {
             commands.spawn((
                 Beacon(i, above),

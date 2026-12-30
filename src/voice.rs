@@ -6,7 +6,7 @@ use crate::{
     movement::{Goal, Interaction, MAX_BOUNCE},
     play::Toy,
 };
-use bevy::prelude::*;
+use bevy::{audio::Volume, prelude::*};
 
 // tools/make_voices.py reads these same lines. A missing recording fails the build.
 macro_rules! lines {
@@ -19,7 +19,6 @@ macro_rules! lines {
             pub fn text(self) -> &'static str {
                 match self { $(Self::$id => $text,)+ }
             }
-            #[cfg(test)]
             pub fn speaker(self) -> &'static str {
                 match self { $(Self::$id => stringify!($speaker),)+ }
             }
@@ -621,7 +620,7 @@ fn speak(
         commands.spawn((
             line,
             AudioPlayer::new(sources.add(clip)),
-            PlaybackSettings::DESPAWN,
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(game.carries(line))),
         ));
     }
 }

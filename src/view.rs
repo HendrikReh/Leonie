@@ -406,6 +406,9 @@ fn present(
                 }
                 if game.in_round() {
                     *t = game.ina_plays_round(fixed.overstep_fraction());
+                    if !game.drawn(game.heart.companion.xz()) {
+                        t.scale = Vec3::ZERO; // Her room is not in the picture.
+                    }
                     continue;
                 }
                 if let Some((point, scale, yaw)) = game.performance() {

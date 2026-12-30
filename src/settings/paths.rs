@@ -81,7 +81,7 @@ pub(super) fn directory() -> io::Result<PathBuf> {
         }
     }
     if let Ok(area) = env::var("LEONIE_RUNDEN_TEST")
-        && !matches!(area.as_str(), "room" | "home" | "garden")
+        && !matches!(area.as_str(), "room" | "home" | "garden" | "house")
     {
         return Err(refused());
     }

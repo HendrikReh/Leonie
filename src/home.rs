@@ -156,6 +156,13 @@ impl Default for Home {
     }
 }
 impl Home {
+    /// Every door stands open.
+    pub fn unlocked() -> Self {
+        Self {
+            open: [true; 4],
+            amount: [1.; 4],
+        }
+    }
     pub fn open(&self, d: Door) -> bool {
         self.open[d as usize]
     }
@@ -165,6 +172,9 @@ impl Home {
     }
     pub fn toggle(&mut self, d: Door) {
         self.open[d as usize] ^= true;
+    }
+    pub fn swing_open(&mut self, d: Door) {
+        self.open[d as usize] = true;
     }
     pub fn step(&mut self, p: Vec2) {
         for d in Door::ALL {

@@ -85,7 +85,18 @@ impl MouseDriver<'_, '_> {
     }
     fn drag(&mut self, direction: Vec2, feet: Vec3) {
         let (camera, t) = self.cameras.single().unwrap();
-        self.mouse.test_cursor = Some(camera.world_to_viewport(t, feet).unwrap() + direction * 85.);
+        let feet = camera.world_to_viewport(t, feet).unwrap();
+        let goal = feet + direction * 85.;
+        // Close to the lower edge the goal can lie on a button. So the hand starts
+        // above it and moves on from there.
+        let button = |p: Vec2| {
+            self.targets
+                .iter()
+                .any(|(_, node, t)| node.contains_point(*t, p / node.inverse_scale_factor()))
+        };
+        let start = [goal, goal - Vec2::Y * 120., goal - Vec2::Y * 240.];
+        let start = start.into_iter().find(|p| *self.dragging || !button(*p));
+        self.mouse.test_cursor = Some(start.unwrap_or(goal));
         self.buttons.press(MouseButton::Left);
         // Keep a drag held even when the camera moves a button under the pointer.
         if *self.dragging {
@@ -3254,8 +3265,8 @@ fn climb_route(
     (stick, press)
 }
 /// The key with the same meaning as a button of the controller
-/// Plays hide and seek and tag in both roles, like a child who knows the way.
-/// LEONIE_SEED changes the hiding places.
+/// Plays hide and seek and tag in both roles, like a child who knows the way and
+/// opens every door on it. LEONIE_SEED changes the hiding places.
 fn games_route(
     r: &mut Run,
     area: &str,
@@ -3266,31 +3277,70 @@ fn games_route(
     use crate::games::{
         Phase, Sport,
         path::{Area, Ground},
+        rooms::{Room, door_between, slips_through},
         spots,
     };
     use GamepadButton::*;
     let seed: usize = std::env::var("LEONIE_SEED").map_or(0, |s| s.parse().unwrap());
-    let place = match area {
-        "room" => Area::Room,
-        "home" => Area::Home,
-        _ => Area::Garden,
+    // Tag comes first, because hide and seek can end in any room.
+    let sports: &[Sport] = match area {
+        "room" | "home" => &[Sport::Hide; 2],
+        "house" => &[Sport::Hide; 10],
+        _ => &[Sport::Tag, Sport::Tag, Sport::Hide, Sport::Hide],
     };
     let here = game.feet.xz();
     let [pad, mouse] = ["PAD", "MOUSE"].map(|n| std::env::var(format!("LEONIE_{n}_TEST")).is_ok());
     let (keys, tap) = (!pad && !mouse, r.frame);
-    let to = |goal: Vec2| {
-        let way = Ground::new(place, game).way(here, goal).unwrap_or_default();
+    let round = r.step / 3;
+    let sport = sports[round.min(sports.len() - 1)];
+    let to = |goal: Vec2| -> (Vec2, Option<GamepadButton>) {
+        let ground = match sport {
+            Sport::Hide => Area::Everywhere,
+            Sport::Tag => Area::Garden,
+        };
+        let ground = Ground::new(ground, game);
+        let way = ground.way(here, goal).unwrap_or_default();
+        // Doors on the next steps
+        let (mut from, mut walked) = (here, 0.);
+        for &p in &way {
+            let knock = tap.is_multiple_of(20).then_some(North);
+            let reach = |at: Vec2| walked + from.distance(at) < 1.;
+            if let Some((door, at)) = door_between(from, p)
+                && reach(at)
+            {
+                if game.home.amount(door) < 1. {
+                    let shut = game.interaction() == Some(Interaction::Door(door));
+                    return (Vec2::ZERO, knock.filter(|_| shut && !game.home.open(door)));
+                }
+                // The map is coarser than the frame, so she keeps away from it.
+                let aside = door.center().x - at.x;
+                if aside.abs() > door.width() * 0.5 - 0.4 {
+                    return (Vec2::X * aside.signum() * 0.95, None);
+                }
+            }
+            if slips_through(from, p) && here.distance(crate::movement::EXIT.xz()) < 1.2 {
+                let on = matches!(
+                    game.interaction(),
+                    Some(Interaction::Leave | Interaction::Return)
+                );
+                if on {
+                    return (Vec2::ZERO, knock);
+                }
+            }
+            walked += from.distance(p);
+            from = p;
+        }
         let next = way.iter().find(|p| p.distance(here) > 0.2);
         let v = next.map_or(Vec2::ZERO, |p| (p - here).normalize() * 0.95);
         if keys {
             // Keys only know eight directions, so the flat angles come in short taps.
             let part = (tap % 8) as f32 / 8. + 0.01;
-            return Vec2::from_array(
-                v.to_array()
-                    .map(|a| if a.abs() > part { a.signum() } else { 0. }),
-            );
+            let tapped = v
+                .to_array()
+                .map(|a| if a.abs() > part { a.signum() } else { 0. });
+            return (Vec2::from_array(tapped), None);
         }
-        v
+        (v, None)
     };
     let mut stick = Vec2::ZERO;
     let mut press = None;
@@ -3300,21 +3350,33 @@ fn games_route(
             .round
             .as_ref()
             .map(|r| (r.sport, r.leads, r.phase));
-        println!("Step {} at {here:?}, {phase:?}", r.step);
+        println!(
+            "Step {} at {} in the {:?}, {phase:?}, Ina at {}, {:?} {:?} {:?}",
+            r.step,
+            game.feet,
+            Room::of(here),
+            game.heart.companion,
+            game.goal,
+            game.riding(),
+            game.led()
+        );
     }
     let again = r.step.is_multiple_of(3) && r.step > 0;
-    let round = r.step / 3;
-    let sport = if round < 2 { Sport::Hide } else { Sport::Tag };
+    let nth_of_sport = sports[..round.min(sports.len())]
+        .iter()
+        .filter(|s| **s == sport)
+        .count();
+    let leads = nth_of_sport.is_multiple_of(2);
     match r.step % 3 {
         _ if r.step == 0 && r.rung.is_none() => {
             menu.open(Page::Playing);
             *game = Journey::checkpoint(true);
             game.tick += seed as u64 * 377;
             game.lumies.saved = 1;
-            game.feet = match place {
-                Area::Room => vec3(0.6, 0.01, 1.4),
-                Area::Home => vec3(-9.6, 0.01, 1.7),
-                Area::Garden => crate::garden::at(-1.6, 0.01, 3.4),
+            game.feet = match area {
+                "room" | "house" => vec3(0.6, 0.01, 1.4),
+                "home" => vec3(-9.6, 0.01, 1.7),
+                _ => crate::garden::at(-1.6, 0.01, 3.4),
             };
             game.previous = game.feet;
             game.heart.companion = game.feet + vec3(0.8, 0.57, 0.);
@@ -3325,7 +3387,8 @@ fn games_route(
         // The pictures appear, and the last game is still chosen.
         0 if game.goal == Goal::Hug || game.picks().is_none() => {}
         0 if game.games.choice != Some(sport) => {
-            assert!(!again || round == 2, "{:?}", game.games.choice);
+            let change = round > 0 && sports[round - 1] != sport;
+            assert!(!again || change, "{:?}", game.games.choice);
             press = Some(RightTrigger);
             r.wait = 12;
         }
@@ -3344,16 +3407,17 @@ fn games_route(
         }
         1 if game.goal == Goal::Hug => {
             println!(
-                "Round {round} took {:.1} s, Ina {:.2} m away",
+                "Round {round} took {:.1} s, Ina {:.2} m away in the {:?}",
                 (r.frame - r.browsed) as f32 / 60.,
-                here.distance(game.heart.companion.xz())
+                here.distance(game.heart.companion.xz()),
+                Room::of(here),
             );
             r.wait = 60;
             r.step += 1;
         }
         1 => {
             let now = game.games.round.as_ref().expect("a round goes on");
-            assert_eq!((now.sport, now.leads), (sport, round.is_multiple_of(2)));
+            assert_eq!((now.sport, now.leads), (sport, leads));
             assert!(r.frame < r.browsed + 7000, "{:?}", now.phase);
             let since = game.tick - now.since;
             let ina = game.heart.companion.xz();
@@ -3371,15 +3435,14 @@ fn games_route(
                 shoot(&format!("{area}-{round}-{nth}"));
             }
             match (now.sport, now.leads) {
-                (Sport::Hide, true) if now.phase == Phase::Hunt => stick = to(ina),
+                (Sport::Hide, true) if now.phase == Phase::Hunt => (stick, press) = to(ina),
                 (Sport::Hide, false) if now.phase != Phase::End => {
-                    let all = spots::all(place);
-                    let goal = all[(seed * 3 + 1) % all.len()].at.xz();
-                    if goal.distance(here) > 0.3 {
-                        stick = to(goal);
+                    let goal = spots::ALL[(seed * 7 + round * 3 + 1) % spots::ALL.len()].at;
+                    if goal.xz().distance(here) > 0.3 {
+                        (stick, press) = to(goal.xz());
                     }
                 }
-                (Sport::Tag, true) if now.phase == Phase::Hunt => stick = to(ina),
+                (Sport::Tag, true) if now.phase == Phase::Hunt => (stick, press) = to(ina),
                 (Sport::Tag, false) if now.phase != Phase::End && seed.is_multiple_of(2) => {
                     // Always to the corner that is farthest from her
                     let goal = [(-4., 3.4), (0., -1.), (3., 4.), (10., 3.2)]
@@ -3389,7 +3452,7 @@ fn games_route(
                             let far = |p: &Vec2| p.distance(ina) - 0.5 * p.distance(here);
                             far(a).total_cmp(&far(b))
                         });
-                    stick = to(goal.unwrap());
+                    (stick, press) = to(goal.unwrap());
                 }
                 _ => {}
             }
@@ -3403,11 +3466,15 @@ fn games_route(
         _ => {
             r.shot = true;
             r.step += 1;
-            if r.step == if place == Area::Garden { 12 } else { 6 } {
+            if r.step == sports.len() * 3 {
                 r.finished = true;
                 println!("Rounds passed in the {area}");
             }
         }
+    }
+    if matches!(game.riding(), Some(Interaction::Up | Interaction::Down)) {
+        // Passing by at a slant she got onto the ladder, and only this leads off it.
+        (stick, press) = (Vec2::Y, None);
     }
     (stick, press)
 }
@@ -3922,6 +3989,10 @@ pub(crate) fn gallery(
                     "home" => vec3(-9.6, 0.01, 1.7),
                     "tree" => crate::garden::at(0.4, 0.01, -2.4),
                     "play" => crate::garden::at(14.4, 0.01, -1.6),
+                    "hall" => vec3(-3.6, 0.01, 6.),
+                    "kitchen" => vec3(-9.7, 0.01, 6.2),
+                    "pantry" => vec3(-9.6, 0.01, 14.),
+                    "entry" => vec3(-14.2, 0.01, 14.4),
                     _ => crate::garden::at(-1.6, 0.01, 3.4),
                 };
                 game.heart.companion = game.feet + vec3(0.7, 0.57, 0.);

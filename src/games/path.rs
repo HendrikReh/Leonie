@@ -1,15 +1,16 @@
 //! Where Ina can run. One coarse map per area, measured from the same solid bodies
 //! that stop Leonie, so both of them always have the same ways.
+use super::rooms::{Room, heart_door};
 use crate::{
     Journey,
     bricks::{CHEST, CHEST_TURN},
     enchantment::BUNNIES,
     garden::{self, at},
-    home::{self, Home, PIECES},
+    home::{Home, PIECES},
     lumies::BUBBLE,
     playground::{self, SAND, SAND_HALF, SWING},
 };
-use avian3d::prelude::Collider;
+use avian3d::prelude::{Collider, SimpleCollider};
 use bevy::prelude::*;
 use std::{
     cmp::Reverse,
@@ -21,109 +22,137 @@ const CELL: f32 = 0.25;
 /// Free space around the middle of whoever walks there
 const GIRTH: f32 = 0.27;
 
-/// A round stays in the area where it began.
+/// How far a round leads
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Area {
-    Room,
-    Home,
+    /// The whole house together with the garden and the playground. Doors are ways,
+    /// whether they stand open or not.
+    Everywhere,
+    /// Only outside
     Garden,
 }
 
 impl Area {
-    pub fn of(game: &Journey) -> Option<Self> {
-        let p = game.feet.xz();
-        if game.away() || game.passage.start.is_some() {
-            None
-        } else if game.outside() {
-            Some(Self::Garden)
-        } else if home::apartment(p) {
-            (p.y < home::KITCHEN - 0.1).then_some(Self::Home)
-        } else {
-            Some(Self::Room)
-        }
+    /// Whether Leonie is on this ground
+    pub fn holds(self, game: &Journey) -> bool {
+        !game.away() && game.passage.start.is_none() && (self == Self::Everywhere || game.outside())
     }
 
     fn within(self, p: Vec2) -> bool {
-        let layout = Home::default();
         match self {
-            Self::Room => p.x.abs() <= 6.15 && (-4.18..=4.14).contains(&p.y),
-            Self::Home => home::apartment(p) && p.y < home::KITCHEN - 0.3 && layout.contains(p),
-            Self::Garden => garden::outdoors(p.extend(0.).xzy()) && layout.contains(p),
+            Self::Everywhere => Home::unlocked().contains(p) || heart_door(p),
+            Self::Garden => garden::outdoors(p.extend(0.).xzy()) && Home::default().contains(p),
         }
     }
 
-    fn solids(self) -> Vec<(Collider, Transform)> {
+    fn solids(self) -> Vec<Solid> {
         let block = |(at, size): (Vec3, Vec3)| {
-            (
+            Solid::new(
                 Collider::cuboid(size.x, size.y, size.z),
                 Transform::from_translation(at),
             )
         };
-        match self {
-            Self::Room => {
-                let mut all: Vec<_> = crate::room::tent().into_iter().map(block).collect();
-                all.extend(crate::room::loft().map(|(at, size, turn)| {
-                    let (body, place) = block((at, size));
-                    (body, place.with_rotation(turn))
-                }));
-                let (body, place) = block((CHEST + Vec3::Y * 0.48, vec3(1.34, 0.96, 0.84)));
-                all.push((body, place.with_rotation(Quat::from_rotation_y(CHEST_TURN))));
-                all
-            }
-            Self::Home => PIECES
-                .iter()
-                .map(|p| {
-                    block((
-                        vec3(p.at.x, p.height * 0.5, p.at.y),
-                        vec3(p.size.x, p.height, p.size.y),
-                    ))
-                })
-                .collect(),
-            Self::Garden => {
-                let mut all = playground::show::solids();
-                all.extend(
-                    [
-                        (garden::TREE, vec3(1.63, 5.4, 1.52)),
-                        (garden::SHED, vec3(3.12, 4.9, 2.35)),
-                        (at(-6.12, 0.33, 2.), vec3(3.22, 0.66, 0.72)),
-                    ]
-                    .map(block),
-                );
-                all
-            }
+        let mut all: Vec<_> = playground::show::solids()
+            .into_iter()
+            .map(|(body, place)| Solid::new(body, place))
+            .collect();
+        all.extend(
+            [
+                (garden::TREE, vec3(1.63, 5.4, 1.52)),
+                (garden::SHED, vec3(3.12, 4.9, 2.35)),
+                (at(-6.12, 0.33, 2.), vec3(3.22, 0.66, 0.72)),
+            ]
+            .map(block),
+        );
+        if self == Self::Garden {
+            return all;
         }
+        all.extend(crate::room::tent().into_iter().map(block));
+        all.extend(crate::room::loft().map(|(at, size, turn)| {
+            Solid::new(
+                Collider::cuboid(size.x, size.y, size.z),
+                Transform::from_translation(at).with_rotation(turn),
+            )
+        }));
+        all.push(Solid::new(
+            Collider::cuboid(1.34, 0.96, 0.84),
+            Transform::from_translation(CHEST + Vec3::Y * 0.48)
+                .with_rotation(Quat::from_rotation_y(CHEST_TURN)),
+        ));
+        all.extend(PIECES.iter().map(|p| {
+            block((
+                vec3(p.at.x, p.height * 0.5, p.at.y),
+                vec3(p.size.x, p.height, p.size.y),
+            ))
+        }));
+        all
     }
 
     /// Nobody stumbles there, but the way around it looks better: middle, half
     /// size and how many steps one step counts.
     fn detours(self) -> Vec<(Vec2, Vec2, u8)> {
         let spot = |p: Vec3, r: f32, n| (p.xz(), Vec2::splat(r), n);
-        match self {
-            Self::Room => vec![],
+        let mut all = vec![
+            (garden::POND.xz(), vec2(2.1, 1.6), 9),
+            (garden::CARROT.xz(), vec2(1.35, 0.85), 6),
+            (garden::PICNIC.xz(), vec2(1.5, 1.2), 3),
+            (SAND.xz(), SAND_HALF + 0.2, 3),
+            (SWING.xz(), vec2(1.7, 1.7), 5),
+            (at(0., 0., -2.9).xz(), vec2(1.7, 0.7), 4),
+            spot(garden::LUNA, 0.75, 9),
+            spot(BUNNIES, 0.95, 9),
+            spot(BUBBLE, 0.5, 9),
+        ];
+        all.extend(garden::CAPS.map(|c| spot(c, 1.05, 6)));
+        if self == Self::Everywhere {
             // The chairs between the table and the kitchen
-            Self::Home => vec![(vec2(-12., 6.76), vec2(1.2, 0.38), 6)],
-            Self::Garden => {
-                let mut all = vec![
-                    (garden::POND.xz(), vec2(2.1, 1.6), 9),
-                    (garden::CARROT.xz(), vec2(1.35, 0.85), 6),
-                    (garden::PICNIC.xz(), vec2(1.5, 1.2), 3),
-                    (SAND.xz(), SAND_HALF + 0.2, 3),
-                    (SWING.xz(), vec2(1.7, 1.7), 5),
-                    (at(0., 0., -2.9).xz(), vec2(1.7, 0.7), 4),
-                    spot(garden::LUNA, 0.75, 9),
-                    spot(BUNNIES, 0.95, 9),
-                    spot(BUBBLE, 0.5, 9),
-                ];
-                all.extend(garden::CAPS.map(|c| spot(c, 1.05, 6)));
-                all
-            }
+            all.push((vec2(-12., 6.76), vec2(1.2, 0.38), 6));
         }
+        all
+    }
+}
+
+/// Something that stands in the way, with the box around it
+struct Solid {
+    body: Collider,
+    place: Transform,
+    low: Vec3,
+    high: Vec3,
+}
+impl Solid {
+    fn new(body: Collider, place: Transform) -> Self {
+        let around = body.aabb(place.translation, place.rotation, 0.);
+        Self {
+            body,
+            place,
+            low: around.min,
+            high: around.max,
+        }
+    }
+    fn within(&self, p: Vec3, reach: f32) -> bool {
+        // Most of them are far away.
+        p.cmpge(self.low - reach).all()
+            && p.cmple(self.high + reach).all()
+            && self
+                .body
+                .distance_to_point(self.place.translation, self.place.rotation, p, true)
+                < reach
+    }
+}
+
+/// Walls between these parts of the house sink or are never in the picture, so
+/// furniture only hides somebody in the same part.
+fn part(p: Vec2) -> u8 {
+    match Room::of(p) {
+        Room::Bedroom => 0,
+        Room::Hall | Room::Lounge | Room::Kitchen => 1,
+        Room::Pantry | Room::Entry => 2,
+        Room::Garden | Room::Playground => 3,
     }
 }
 
 /// The part of an area that never changes
 pub struct Map {
-    area: Area,
     low: Vec2,
     size: IVec2,
     /// 0 is closed, 1 a free floor, more a detour
@@ -134,35 +163,28 @@ pub struct Map {
 
 impl Map {
     pub fn of(area: Area) -> &'static Self {
-        static MAPS: [OnceLock<Map>; 3] = [const { OnceLock::new() }; 3];
+        static MAPS: [OnceLock<Map>; 2] = [const { OnceLock::new() }; 2];
         MAPS[area as usize].get_or_init(|| Self::measure(area))
     }
 
     fn measure(area: Area) -> Self {
         let (low, high) = match area {
-            Area::Room => (vec2(-6.25, -4.25), vec2(6.25, 4.25)),
-            Area::Home => (vec2(-16., -4.5), vec2(0.5, 12.5)),
+            // The same grid as in the garden, so both maps agree there
+            Area::Everywhere => (at(-9.5, 0., -5.).xz(), vec2(at(22., 0., 0.).x, 17.5)),
             Area::Garden => (at(-9., 0., -5.).xz(), at(22., 0., 7.75).xz()),
         };
         let size = ((high - low) / CELL).ceil().as_ivec2();
         let solids = area.solids();
         let detours = area.detours();
         let mut map = Self {
-            area,
             low,
             size,
             price: vec![],
             tall: vec![],
         };
         let near = |p: Vec2, height: f32, reach: f32| {
-            solids.iter().any(|(body, place)| {
-                body.distance_to_point(
-                    place.translation,
-                    place.rotation,
-                    vec3(p.x, height, p.y),
-                    true,
-                ) < reach
-            })
+            let p = vec3(p.x, height, p.y);
+            solids.iter().any(|s| s.within(p, reach))
         };
         for n in 0..size.x * size.y {
             let p = map.middle(ivec2(n % size.x, n / size.x));
@@ -209,11 +231,12 @@ impl<'a> Ground<'a> {
 
     fn cost(&self, c: IVec2) -> u8 {
         let price = self.map.price(c);
-        if price == 0 || self.map.area == Area::Garden {
+        let p = self.map.middle(c);
+        // Nothing is put down in the way outside.
+        if price == 0 || garden::outdoors(p.extend(0.).xzy()) {
             return price;
         }
-        let p = self.map.middle(c);
-        let cat = self.map.area == Area::Room && p.distance(self.game.cat.position) < 0.45;
+        let cat = p.distance(self.game.cat.position) < 0.45;
         let toy = self
             .game
             .friends
@@ -327,6 +350,16 @@ impl<'a> Ground<'a> {
             .collect()
     }
 
+    /// Metres on foot from one place to any other
+    pub fn distances(&self, from: Vec2) -> impl Fn(Vec2) -> f32 {
+        let far = self.reach(from);
+        move |p| {
+            self.nearest(p)
+                .and_then(|q| self.map.index(self.map.cell(q)))
+                .map_or(f32::MAX, |i| far[i])
+        }
+    }
+
     /// A place far from `hunter` that whoever stands at `from` reaches first
     pub fn refuge(&self, from: Vec2, hunter: Vec2) -> Option<Vec2> {
         let (mine, theirs) = (self.reach(from), self.reach(hunter));
@@ -370,12 +403,14 @@ impl<'a> Ground<'a> {
 
     /// Neither furniture nor a tower hides two friends who stand here.
     pub fn in_view(&self, p: Vec2) -> bool {
+        let here = part(p);
         (0..15).all(|i| {
             let q = p + vec2(0., i as f32 * CELL);
-            let seen = |c: IVec2| self.map.index(c).is_none_or(|n| !self.map.tall[n]);
-            [-0.1, 0.45, 0.95]
-                .iter()
-                .all(|x| seen(self.map.cell(q + Vec2::X * *x)))
+            let tall = |q: Vec2| {
+                let n = self.map.index(self.map.cell(q));
+                part(q) == here && n.is_some_and(|n| self.map.tall[n])
+            };
+            [-0.1, 0.45, 0.95].iter().all(|x| !tall(q + Vec2::X * *x))
         })
     }
 
@@ -388,7 +423,7 @@ impl<'a> Ground<'a> {
                 [-0.35, 0., 0.45, 0.9, 1.25].iter().all(|x| {
                     let q = q + Vec2::X * *x;
                     let reeds = ((q - garden::POND.xz()) / vec2(2.9, 2.5)).length() < 1.;
-                    self.flat(q) && (self.map.area != Area::Garden || !reeds)
+                    self.flat(q) && !reeds
                 })
             })
     }

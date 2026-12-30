@@ -669,7 +669,9 @@ impl Ear {
                     (_, true) => Clip::DoorOpen,
                     (_, false) => Clip::DoorClose,
                 };
-                self.play(Cue::new(clip).gain(near(game, door.center(), 5.)));
+                // Whoever hides listens for Ina's way through the house.
+                let reach = if game.in_round() { 9. } else { 5. };
+                self.play(Cue::new(clip).gain(near(game, door.center(), reach)));
             }
         }
         // Through the heart door she steps directly into the other place.
@@ -766,12 +768,14 @@ impl Ear {
             && now.patter != was.patter
             && n % 2 == 0
         {
-            let step = match Place::of(game) {
-                Place::Garden | Place::Glade => Clip::StepGrass,
-                _ => Clip::StepRug,
+            let step = if garden::outdoors(at.extend(0.).xzy()) {
+                Clip::StepGrass
+            } else {
+                Clip::StepRug
             };
             let foot = 5 + (n / 2).rem_euclid(2);
-            self.play(Cue::new(step).tone(foot).gain(0.55 * near(game, at, 3.5)));
+            let reach = if game.is_hiding() { 7. } else { 3.5 };
+            self.play(Cue::new(step).tone(foot).gain(0.55 * near(game, at, reach)));
         }
         if now.noise != was.noise
             && let Some((_, noise)) = now.noise
@@ -784,6 +788,9 @@ impl Ear {
                 }
                 Noise::Rustle => {
                     self.play(Cue::new(Clip::Rustle).gain(0.4 + 0.6 * near(game, at, 5.)))
+                }
+                Noise::Slip => {
+                    self.play(Cue::new(Clip::DoorClose).gain(0.7 * near(game, at, 9.)));
                 }
                 Noise::Nest => self.play(Cue::new(Clip::Star).tone(7).gain(0.7)),
                 Noise::Found => {

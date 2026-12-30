@@ -480,7 +480,8 @@ impl Journey {
         self.previous = self.feet;
         self.speed = 0.;
         self.yaw = if outside { std::f32::consts::PI } else { 0. };
-        if self.awake() {
+        // In a round Ina has a way of her own.
+        if self.awake() && !self.in_round() {
             self.heart.companion = self.feet + vec3(0.78, 0.58, 0.);
         }
         self.goal = Goal::Follow;
@@ -1156,7 +1157,7 @@ fn simulate(
         game.goal = Goal::Follow;
         game.magic.press = None;
     }
-    if !game.in_round() {
+    if game.may_travel() {
         game.try_portal(direction);
     }
     let game = &mut *game;
