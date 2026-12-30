@@ -290,43 +290,78 @@ def paper(x, y, z, w, h, motif):
     stuff = before
 
 
+def owl(x, y, z, w, h):
+    """Leonie's white owl on black paper. It has the measures of art/eule/build.py,
+    which lets it out of the picture, and the lids there fit these eyes."""
+    k = min(w, h) / 0.81
+
+    def at(a, b, c):
+        """From the feet of the owl to the sheet"""
+        return (x + a * k, y + (b - 0.325) * k, z + c * k)
+
+    def patch(a, b, c, size, paint, turn=0.0):
+        oval(at(a, b, c), [n * k for n in size], paint, turn)
+
+    def fold(points, paint):
+        mesh([at(*p) for p in points], [tuple(range(len(points)))], paint)
+
+    box((x, y, z), (w * 0.91, h * 0.93, 0.01), (0x302D46, "papier"), 0)
+    # Sparse stars stay at the edge, outside the paint.
+    for a, b, r in [
+        (-0.29, 0.66, 0.011),
+        (-0.17, 0.72, 0.007),
+        (0.21, 0.70, 0.012),
+        (0.31, 0.57, 0.007),
+        (-0.32, 0.47, 0.006),
+        (0.32, 0.31, 0.008),
+        (-0.31, 0.21, 0.009),
+        (-0.24, -0.06, 0.007),
+        (0.13, -0.08, 0.010),
+    ]:
+        star(*at(a, b, 0.006), r * k, gold)
+    twig = [(-0.34, 0.045), (-0.24, 0.012), (-0.10, -0.004), (0.06, -0.008), (0.18, 0.006), (0.33, 0.085)]
+    pipe([at(a, b, 0.012) for a, b in twig], 0.011 * k, oak)
+    for (a, b), (c, d) in [((0.12, -0.002), (0.32, -0.022)), ((-0.21, 0.006), (-0.27, 0.070)), ((0.25, 0.046), (0.255, 0.115))]:
+        pipe([at(a, b, 0.012), at(c, d, 0.012)], 0.007 * k, oak)
+    # Dabs of thick white paint around the outline
+    for i in range(35):
+        t = tau * i / 35
+        up = sin(t)
+        a, b = (0.196 + 0.022 * (up > 0)) * cos(t), 0.315 + 0.268 * up
+        patch(a, b, 0.016, (0.075, rng.uniform(0.13, 0.21) * 0.52, 0.020), milk, -t + pi / 2)
+    for side in (-1, 1):
+        patch(side * 0.215, 0.235, 0.022, (0.088, 0.235, 0.022), 0xC9DDEB, -side * 0.12)
+        for f in (-1, 0, 1):
+            patch(side * 0.077 + 0.026 * f, 0.004 + 0.007 * abs(f), 0.034, (0.024, 0.062, 0.020), 0xE58A3A if f == 0 else 0xC8652F, -f * 0.6)
+    patch(0, 0.240, 0.024, (0.40, 0.44, 0.030), white)
+    patch(0, 0.440, 0.028, (0.43, 0.335, 0.034), white)
+    for row in range(3):
+        for i in range(4 - row % 2):
+            a, b = (i - 1.5 + 0.5 * (row % 2)) * 0.054, 0.272 - 0.047 * row
+            for side in (-1, 1):
+                patch(a + side * 0.008, b + 0.006, 0.041, (0.007, 0.023, 0.007), 0xF1CD9A if row == 1 else 0xB5D2E6, -side * 0.85)
+    # Two eyes that do not quite match
+    for a, b, disc, dark in [(-0.079, 0.447, 0.077, 0.053), (0.081, 0.437, 0.081, 0.057)]:
+        patch(a, b, 0.046, (disc * 2, disc * 2, 0.014), white)
+        patch(a, b - 0.008, 0.055, (dark * 2, dark * 2, 0.022), ink)
+        patch(a - dark * 0.30, b + dark * 0.26, 0.066, (dark * 0.5, dark * 0.56, 0.008), white)
+        patch(a + dark * 0.28, b - dark * 0.42, 0.065, (dark * 0.24, dark * 0.26, 0.007), white)
+    for side in (-1, 1):
+        patch(side * 0.146, 0.372, 0.043, (0.052, 0.032, 0.012), 0xFFA79C)
+    # A folded piece of orange paper
+    left, right, tip, ridge = (-0.040, 0.404, 0.048), (0.041, 0.399, 0.048), (0.002, 0.324, 0.050), (0, 0.404, 0.080)
+    fold([left, tip, ridge], 0xC8652F)
+    fold([ridge, tip, right], 0xF0953C)
+    fold([left, ridge, right], 0xF0953C)
+
+
 def drawing(x, y, z, w, h, motif):
     box((x, y, z), (w, h, 0.017), (white, "papier"), 0.005)
     box((x, y + h / 2, z + 0.014), (w * 0.35, 0.063, 0.012), (cream, "papier"), 0, 0.08)
     z += 0.025
     s = min(w, h)
     if motif == "owl":
-        box((x, y, z), (w * 0.91, h * 0.93, 0.01), (0x302D46, "papier"), 0)
-        pipe(
-            [
-                (x - s * 0.37, y - s * 0.34, z + 0.02),
-                (x + s * 0.37, y - s * 0.29, z + 0.02),
-            ],
-            s * 0.025,
-            oak,
-        )
-        for i in range(35):
-            t = tau * i / 35
-            oval(
-                (x + s * 0.25 * cos(t), y + s * 0.32 * sin(t), z + 0.025),
-                (s * 0.105, s * rng.uniform(0.13, 0.21), 0.024),
-                milk,
-                -t,
-                8,
-            )
-        oval((x, y, z + 0.031), (s * 0.54, s * 0.69, 0.03), white)
-        for sign in (-1, 1):
-            oval(
-                (x + sign * s * 0.135, y + s * 0.12, z + 0.06),
-                (s * 0.2, s * 0.2, 0.04),
-                ink,
-            )
-            oval(
-                (x + sign * s * 0.135 - 0.017, y + s * 0.15, z + 0.082),
-                (s * 0.056, s * 0.056, 0.015),
-                white,
-            )
-        oval((x, y, z + 0.058), (s * 0.1, s * 0.14, 0.05), oak)
+        owl(x, y, z, w, h)
     elif motif == "rainbow":
         arch(x, y - s * 0.2, z, s * 0.41, s * 0.052)
     elif motif == "rabbit":

@@ -134,6 +134,9 @@ lines! {
     FipsHouse, Ina, "Fips, schau mal! Ein Haus für dich!";
     SleepyBud, Ina, "Sie schläft wieder ein. Komm, wir umarmen uns!";
     HillBreathes, Ina, "Leonie, der Hügel atmet!";
+    OwlBlinked, Ina, "Leonie, die Eule hat geblinzelt! Weck sie auf!";
+    OwlLives, Ina, "Deine Eule lebt! Und sie kann fliegen!";
+    WakeOwl, Guide, "Schick der Eule eine Herzwelle!";
     TalkToo, Leonie, "Du kannst ja auch sprechen!";
     Hush, Leonie, "Psst! Er schläft.";
     Yarn, Luna, "Ach, diese Wolle!";
@@ -244,6 +247,8 @@ impl Line {
             Self::FipsHouse => 275,
             Self::SleepyBud => 300,
             Self::HillBreathes => 205,
+            Self::OwlBlinked => 410,
+            Self::OwlLives => 340,
             Self::Hush => 198,
             Self::Professor => 310,
             Self::SixBoughs => 345,
@@ -627,7 +632,8 @@ mod tests {
             .iter()
             .filter(|l| l.speaker() == "Luna")
             .chain(&[Line::Missing, Line::FipsHouse, Line::SleepyBud])
-            .chain(&[Line::HillBreathes, Line::TalkToo, Line::Hush]);
+            .chain(&[Line::HillBreathes, Line::TalkToo, Line::Hush])
+            .chain(&[Line::OwlBlinked, Line::OwlLives]);
         for &line in Line::ALL[first..].iter().chain(told) {
             let clip = line.clip();
             let sound = clip.decoder();

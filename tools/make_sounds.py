@@ -1188,6 +1188,47 @@ def WoodAir(_):
     return s.room(2.4, 0.5, 4200)
 
 
+# Die Eule aus dem Bild ---------------------------------------------------------
+
+
+@sound(-24, 2)
+def Hoot(i):
+    """Hu-huu! A small owl, more like a wooden flute than like the night"""
+    s = k.Score(1.7)
+    calls = (((0.0, 67, 66, 0.17, 0.6), (0.27, 65, 64, 0.58, 1.0)), ((0.0, 64, 66, 0.16, 0.6), (0.25, 65, 69, 0.46, 1.0)))[i]
+    for at, first, last, long, gain in calls:
+        t = k.time(long)
+        f = k.pitch(np.interp(t / long, [0, 0.3, 1], [first - 0.8, first, last])) * (1 + 0.010 * np.sin(2 * np.pi * 6.5 * t))
+        phase = 2 * np.pi * np.cumsum(f) / k.RATE
+        x = np.sin(phase) + 0.16 * np.sin(2 * phase) + 0.05 * np.sin(3 * phase)
+        x += 0.5 * k.noise(long, 350, 1300, 1101 + i) * (0.5 + 0.5 * np.sin(phase))
+        # Soft feathers in the throat
+        x *= 1 - 0.16 * np.clip(np.sin(2 * np.pi * 21 * t), 0, 1)
+        s.add(x * k.swell(long, 0.05, long * 0.5), at, 0.6 * gain)
+    return k.room(s.x, 1.0, 0.22, 3800)
+
+
+@sound(-33, 3)
+def Wing(i):
+    """One stroke of soft wings, nearly without a sound"""
+    n = 0.24
+    x = k.noise(n, 130, 620, 1111 + i) * k.swell(n, 0.06, 0.16)
+    x += 0.30 * k.noise(n, 700, 2300, 1121 + i) * k.swell(n, 0.09, 0.13)
+    return k.room(x, 0.4, 0.10, 3200)
+
+
+@sound(-26)
+def PaperStir(_):
+    """The sheet crackles, and something on it takes a deep breath."""
+    s = k.Score(3.4)
+    s.add(rustling(0.55, 1131, 1700, 6800), 0.0, 0.26, -0.3)
+    s.add(rustling(1.15, 1133, 1300, 5600), 0.75, 0.34, 0.2)
+    for i, note in enumerate((60, 65, 69, 72, 77, 81, 84)):
+        s.add(k.string(note, 1.5, 0.22 + 0.02 * i, 0.42), 0.35 + 0.215 * i, side=np.sin(i * 1.7) * 0.6)
+    s.add(k.bell(89, 1.3, 0.08), 1.9)
+    return k.room(s.x, 1.2, 0.24, 6500)
+
+
 @sound(-33, loop=True)
 def WindAir(_):
     """The warm wind between the yellow and white flowers"""

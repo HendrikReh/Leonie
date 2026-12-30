@@ -17,9 +17,10 @@ impl Plugin for Props {
     }
 }
 
-const FILES: [&str; 8] = [
+const FILES: [&str; 9] = [
     "freunde/Freunde.glb",
     "schatten/Schattenlinge.glb",
+    "eule/Eule.glb",
     "requisiten/Requisiten.glb",
     "insel/Herzinsel.glb",
     "titel/Titel.glb",

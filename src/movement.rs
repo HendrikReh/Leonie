@@ -191,6 +191,7 @@ pub struct Journey {
     pub homes: crate::homes::Homes,
     pub bud: crate::gate::Bud,
     pub clearing: crate::glade::Clearing,
+    pub owl: crate::owl::Owl,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -233,6 +234,7 @@ impl Default for Journey {
             homes: default(),
             bud: default(),
             clearing: default(),
+            owl: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -894,6 +896,7 @@ fn companion(
     game.play_round();
     game.follow();
     game.flutter();
+    game.live_owl();
     game.build(input.charge);
     if std::mem::take(&mut game.bricks.dirty) {
         profiles.remember_bricks(&game);
@@ -980,6 +983,10 @@ fn simulate(
     }
     if let Some(t) = game.opening() {
         game.open_gate(t);
+        return;
+    }
+    if game.owl_scene().is_some() {
+        game.watch_owl();
         return;
     }
     game.visit_luna();

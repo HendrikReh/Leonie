@@ -113,6 +113,26 @@ fn portrait_focus(
     }
 }
 
+impl Journey {
+    /// What the camera looks at in the bedroom, and from where
+    pub(crate) fn bedroom_view(&self, pos: Vec3) -> (Vec3, Vec3) {
+        let eye = self.watched(pos);
+        let focus = Vec3::new(
+            eye.x * 0.73,
+            0.63 + pos.y.min(BED) * 0.63 + 0.21 * f32::from(self.bounce.level),
+            eye.z * 0.56 - 0.18,
+        );
+        // Ease closer at the entrance while keeping the direction of travel stable.
+        let approach = (2.12 - eye.xz().distance(TENT.xz())).clamp(0., 1.);
+        let close = approach * approach * (3. - 2. * approach);
+        let centre = TENT + Vec3::new(0., 0.82 + pos.y * 0.35, 0.24);
+        (
+            focus.lerp(centre, close),
+            Vec3::new(0., 5.18, 7.44).lerp(Vec3::new(0., 3.03, 3.97), close),
+        )
+    }
+}
+
 fn present(
     game: Res<Journey>,
     menu: Res<Menu>,
@@ -180,6 +200,8 @@ fn present(
                     game.gate_camera(t as f32)
                 } else if let Some(t) = game.listening() {
                     game.hill_camera(t as f32)
+                } else if let Some(t) = game.owl_scene() {
+                    game.owl_camera(t as f32, pos)
                 } else if let Some(view) = game.passing_view() {
                     view
                 } else if game.passage.island && !hug {
@@ -247,20 +269,10 @@ fn present(
                 } else if hug {
                     (pos + Vec3::Y * 0.74, Vec3::new(0., 0.85, 3.62))
                 } else {
-                    let eye = game.watched(pos);
-                    let focus = Vec3::new(
-                        eye.x * 0.73,
-                        0.63 + pos.y.min(BED) * 0.63 + 0.21 * level,
-                        eye.z * 0.56 - 0.18,
-                    );
-                    // Ease closer at the entrance while keeping the direction of travel stable.
-                    let approach = (2.12 - eye.xz().distance(TENT.xz())).clamp(0., 1.);
-                    let close = approach * approach * (3. - 2. * approach);
-                    let centre = TENT + Vec3::new(0., 0.82 + pos.y * 0.35, 0.24);
-                    (
-                        focus.lerp(centre, close),
-                        Vec3::new(0., 5.18, 7.44).lerp(Vec3::new(0., 3.03, 3.97), close),
-                    )
+                    let (focus, offset) = game.bedroom_view(pos);
+                    let (wide, far) = game.glance_view();
+                    let glance = game.glance();
+                    (focus.lerp(wide, glance), offset.lerp(far, glance))
                 };
                 let (focus, offset) = if overview {
                     (focus, offset)

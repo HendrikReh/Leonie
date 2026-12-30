@@ -18,6 +18,7 @@ mod lumies;
 mod luna;
 mod motes;
 mod movement;
+mod owl;
 mod play;
 mod playground;
 #[cfg(feature = "playtest")]
@@ -85,6 +86,7 @@ fn main() {
             room::passage::animate,
             room::blossoms::animate,
             room::luna::animate,
+            room::owl::animate,
             (
                 room::crown::animate,
                 room::glade::animate,
@@ -109,16 +111,18 @@ fn main() {
             playtest::inspect_room.before(TransformSystems::Propagate),
         );
     }
-    // The gallery sets up its own scenes behind the title page.
+    // The gallery and the pictures of the room set up their own scenes behind
+    // the title page.
     #[cfg(feature = "playtest")]
-    let staged = std::env::var_os("LEONIE_VIEWS").is_none();
+    let staged = std::env::var_os("LEONIE_VIEWS").is_none()
+        && std::env::var_os("LEONIE_ROOM_TEST").is_none();
     #[cfg(not(feature = "playtest"))]
     let staged = true;
     if staged {
         app.add_plugins(title::Titles);
     }
     #[cfg(feature = "playtest")]
-    if !staged {
+    if std::env::var_os("LEONIE_VIEWS").is_some() {
         app.add_systems(
             PostUpdate,
             playtest::gallery.before(TransformSystems::Propagate),

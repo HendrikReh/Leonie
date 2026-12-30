@@ -774,7 +774,7 @@ fn display(
         Page::Playing => Line::main(&game).text(),
     };
     let cue = Line::hint(&game);
-    let picks = game.picks().filter(|_| play);
+    let picks = game.picks().filter(|_| play && !game.owl_waits());
     let can_cycle = play && cue == Some(Line::Choose);
     let hint = if play {
         if game.passage.start.is_some() || game.led().is_some() {

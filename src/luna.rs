@@ -385,6 +385,7 @@ impl Journey {
             || self.opening().is_some()
             || self.passing().is_some()
             || self.listening().is_some()
+            || self.owl_scene().is_some()
     }
     /// A story plays, the controls rest.
     pub fn on_stage(&self) -> bool {
@@ -538,7 +539,7 @@ impl Journey {
         } else if let Some(t) = self.moving() {
             let (from, to, line) = crate::homes::WORDS;
             (from..to).contains(&t).then_some((Who::Ina, line))
-        } else if let Some(line) = self.sleepy() {
+        } else if let Some(line) = self.sleepy().or_else(|| self.owl_words()) {
             Some((Who::Ina, line))
         } else {
             self.luna_says().map(|line| (Who::Luna, line))

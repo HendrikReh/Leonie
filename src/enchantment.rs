@@ -190,6 +190,7 @@ impl Journey {
     }
     pub fn wave(&mut self, big: bool) {
         self.cast();
+        self.call_owl();
         self.tree_wave(big);
         self.wake_flowers(big);
         self.magic.big = big;
@@ -205,6 +206,9 @@ impl Journey {
         }
         if self.carried() {
             return None;
+        }
+        if self.owl_waits() {
+            return Some(Line::WakeOwl);
         }
         if self.passage.island
             && self.nearby(crate::portal::TREE, 3.)

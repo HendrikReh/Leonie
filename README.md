@@ -129,6 +129,17 @@ Zum Kuscheln drückst du in Inas Nähe <img src="assets/controls/triangle.png" w
 
 </details>
 
+### Die weiße Eule
+
+Über dem Hochbett hängt eine weiße Eule auf schwarzem Papier. Solange Ina schläft, ist sie ein Bild wie alle anderen. Geht mit der erwachten Ina ins Kinderzimmer und schaut, was das Bild macht. Eine Herzwelle mit <img src="assets/controls/square.png" width="28" alt="Viereck">, **F** oder **Zaubern** weckt die Eule. Die Welle wirkt im ganzen Zimmer.
+
+<details>
+<summary>Für Eltern – Was macht die Eule?</summary>
+
+Sie löst sich vom Papier, fliegt eine Runde und setzt sich in Leonies Nähe. Das Bild bleibt hängen. Beim ersten Mal fährt die Kamera mit, danach könnt ihr sofort weiterspielen. Jede weitere Herzwelle ruft sie an einen anderen Platz, auf das Bett, den Maltisch, die Spielküche oder den Teppich. Kommt ihr zu nah, fliegt sie ein Stück weiter. Lasst ihr sie eine Weile in Ruhe, schläft sie ein. Geht ihr in den Garten, sitzt sie wieder auf ihrem Papier und lässt sich beim nächsten Besuch neu wecken. Die Eule ist freiwillig, für die Geschichte braucht ihr sie nicht.
+
+</details>
+
 ### Die ersten drei Lumies
 
 Sobald Ina wach ist, könnt ihr im Garten drei kleine Freunde retten. Wer schläft denn da am Vogelhäuschen? Die Lumies begleiten euch durch den Garten und kommen mit **Weiter im Garten** wieder mit. Oben rechts siehst du die Lumies und die Gartenherzen getrennt. Es gibt keine Zeitbegrenzung.
@@ -245,12 +256,15 @@ Kinderzimmer, Wohnung, Garten, Sternentunnel, Herzbaum-Insel und Lichtung teilen
 | `assets/requisiten/Requisiten.glb` | Tor, Sterne, Falter, Blumen und andere bewegte Dinge | `art/requisiten/build.py` |
 | `assets/freunde/Freunde.glb` | Kuscheltiere, Lumies und Gartentiere | `art/freunde/build.py` mit `garten.py` |
 | `assets/schatten/Schattenlinge.glb` | Fussel und Lunas Wollknäuel | `art/schatten/build.py` |
+| `assets/eule/Eule.glb` | Die weiße Eule, wenn sie ihr Bild verlässt | `art/eule/build.py` |
 
 Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --python-exit-code 1 --python …` und überschreibt die Szene und den Export. `art/welt/werkzeug.py` enthält die gemeinsamen Werkzeuge in Spielkoordinaten.
 
 `src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
 
 `src/luna.rs` enthält die Szene am Stamm: Sätze, Wege, Gesten und Kamera stehen dort mit ihren Zeiten in Hundertstelsekunden. `src/room/luna.rs` zeigt sie an. Genauso beschreiben `src/homes.rs` den Einzug der Lumies und `src/gate.rs` die Knospe, das Tor und den Aufwind. Beide zeigt `src/room/crown.rs` an. `src/glade.rs` regelt die Lichtung: den Weg durch beide Blüten, Atem und Szene des Bären und die Riesenblumen. `src/room/glade.rs` zeigt sie an. Die Körper des Bären stehen dort und im Blender-Skript mit denselben Zahlen, ein Test vergleicht sie. Fips’ Haus ist im Modell ein eigenes Teil namens `Blumenhaus` und lässt sich austauschen.
+
+`src/owl.rs` regelt die weiße Eule: das Blinzeln auf dem Bild, das Erwachen, die Flugwege und ihre Sitzplätze. Sie wählt den nächsten freien Platz, den die Kamera gerade zeigt, und macht Leonie, Ina, Kuscheltieren und Bausteinen Platz. `src/room/owl.rs` zeigt sie an. Das Bild an der Wand zeichnet `owl()` in `art/zimmer/build.py` mit denselben Maßen wie das Modell. Wer das Bild verschiebt, muss auch `PAPER` in `src/owl.rs` anpassen.
 
 Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
@@ -357,6 +371,8 @@ Mit `LEONIE_GLIDE_TEST=1` schwebt Leonie einmal auf der Stelle und einmal in ein
 Mit `LEONIE_PORTAL_TEST=1` startet der Test bei der wachen Ina. Er setzt Leonie an das Vogelhäuschen und vor den Baum. Die Eingaben befreien Fips, führen durchs Portal und lösen am Herzbaum die Blüte aus. Die Tastaturroute fliegt ohne Lenkeingaben durch den Tunnel, die Maus- und Controller-Routen sammeln Sterne. Alle drei prüfen die Landung, den gespeicherten Fortschritt und die Rückreise.
 
 Mit `LEONIE_KLETTER_TEST=1` weckt Leonie den Herzbaum, erlebt die Szene mit Luna samt einer Pause und klettert bis ins Nest. Unterwegs fällt sie fünfmal, damit beide Hilfen kommen, und lässt sich einmal vom Wind zum Rastplatz tragen. Am Rastplatz zieht Fips ein. Oben probiert sie erst die Herzwelle, dann öffnet die Umarmung das Tor. Sie geht hindurch, erlebt die Szene am atmenden Hügel, weckt alle Riesenblumen, springt auf den Bären, kuschelt und geht zurück. Danach besucht sie die Lichtung ein zweites Mal. Sie springt hinunter, schwebt mit dem Aufwind noch einmal hinauf und reist in den Garten zurück. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Für einzelne Bilder zeigt `LEONIE_VIEWS="rast@-@-@klettern-5"` die Kamera auf der sechsten Blüte, gezählt wird ab 0. Wartet dabei mit `LEONIE_HOLD=200`, bis die Kamera herumgefahren ist. `LEONIE_VIEWS="szene@-@-@luna-1300"` zeigt die Szene am Stamm nach 1300 Hundertstelsekunden, `luna` die Zeit danach und `luna-fort` den Garten ohne Luna. `haus-300` und `tor-600` zeigen ebenso den Einzug und das Tor. `wach-7-5` zeigt die Insel danach: Die erste Zahl zählt die geretteten Lumies zusammen (Fips 1, Blubbi 2, Knöpfchen 4), die zweite ist die Blüte. Statt der Blüte geht auch ein Ort auf der Wiese, zum Beispiel `wach-1-1.8,1.5`. `licht/0,3.6,2` zeigt die Lichtung mit Leonie an diesem Ort, die letzte Zahl steht für den Fortschritt: 0 vor der Szene, 1 danach, 2 mit wachen Blumen. `baer-300` zeigt die Szene am Hügel, `hin-20` und `her-20` die Wege durch die Blüten. Beginne mit einer Ansicht der Spielkamera (`-@-`), sonst liegt das Startmenü über dem Bild.
+
+Mit `LEONIE_EULE_TEST=1` kommt Leonie zweimal aus dem Garten ins Kinderzimmer. Beim ersten Mal blinzelt die Eule, fliegt nach der Herzwelle mit der Kamera durchs Zimmer, hält in der Pause an und zieht nach einer zweiten Welle um. Im Garten ist sie wieder ein Bild. Beim zweiten Mal läuft Leonie weiter, während sie fliegt. Der Test läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Einzelne Bilder zeigt der Ort `eule/0.3,0.01,0.6/700/1100`: Leonies Platz, Hundertstelsekunden bis zur Herzwelle und danach.
 
 Mit `LEONIE_TITLE_TEST="1,8,20" LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1` entstehen Bilder des Startbildschirms nach diesen Sekunden, dazu das volle Menü, die Einstellungen und der Übergang ins Zimmer.
 

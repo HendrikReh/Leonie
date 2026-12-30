@@ -7,6 +7,7 @@ pub mod home;
 pub mod lumies;
 pub mod luna;
 pub mod outdoors;
+pub mod owl;
 pub mod passage;
 mod toys;
 
@@ -280,6 +281,7 @@ pub fn build(
         home::Section::Bedroom,
     ));
     bedroom(&mut k);
+    owl::build(&mut k);
     home::build(&mut k, &server);
     characters(&mut k);
     for (i, p) in SPARKS.iter().enumerate() {

@@ -14,6 +14,7 @@ use crate::{
     lumies::{Lumie, TRIO},
     luna,
     movement::{Goal, Interaction, MAX_BOUNCE},
+    owl::Heard,
     play::Toy,
     playground::{self, Fun, Pendulum, Play},
     sky::Place,
@@ -57,6 +58,7 @@ clips! {
     Petal 1 2 3; PetalLand 1 2; Unfold; Glimmer; GateOpen; Through; Updraft;
     FusselPeek; FusselHappy; FusselFright; Patter 1 2 3; Pluck; Wool;
     BreathIn; BreathOut; Sigh; LeavesFly;
+    PaperStir; Wing 1 2 3; Hoot 1 2;
     Frog 1 2; Purr; InaSniff 1 2 3; InaHappy 1 2 3;
     Rustle 1 2; Caught;
     Tick 1 2; Cuckoo; Lid 1 2;
@@ -388,6 +390,7 @@ impl Ear {
                 self.gate(game, t);
             }
             self.wood(game);
+            self.owl(game);
         }
         self.seen = Some(now);
     }
@@ -511,6 +514,26 @@ impl Ear {
             _ => {}
         }
         self.sniff = game.tick + 900;
+    }
+
+    /// The owl from the picture. It is never loud, not even close by.
+    fn owl(&mut self, game: &Journey) {
+        let Some(noise) = game.owl_noise() else {
+            return;
+        };
+        let gain = near(game, noise.1.xz(), 6.5);
+        match noise.0 {
+            Heard::Paper => {
+                self.play(Cue::new(Clip::PaperStir));
+                self.sniff = self.sniff.max(game.tick + 900);
+            }
+            Heard::Wing => self.play(Cue::new(Clip::Wing).gain(gain)),
+            Heard::Feet => self.play(Cue::new(Clip::Patter).tone(-7).gain(gain)),
+            Heard::Hoot => {
+                self.play(Cue::new(Clip::Hoot).gain(gain.sqrt()));
+                self.sniff = self.sniff.max(game.tick + 300);
+            }
+        }
     }
 
     fn moves(&mut self, game: &Journey, was: &Seen, now: &Seen) {
