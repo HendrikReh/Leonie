@@ -62,6 +62,7 @@ clips! {
     Frog 1 2; Purr; InaSniff 1 2 3; InaHappy 1 2 3;
     Rustle 1 2; Caught;
     Tick 1 2; Cuckoo; Lid 1 2;
+    Foam 1 2 3; Pop 1 2 3; Flush;
     MenuMove; MenuOk; MenuBack;
     RoomAir; HomeAir; GardenAir; PondAir; IslandAir; GlideAir; WoodAir; WindAir;
 }
@@ -192,11 +193,20 @@ fn ground(game: &Journey) -> Clip {
             }
         }
         Place::Home => {
-            if home::spring(game.feet).is_some() && game.feet.y > 0.4 {
+            if game.in_foam() {
+                Clip::Foam
+            } else if home::spring(game.feet).is_some() && game.feet.y > 0.4 {
                 Clip::StepSoft
             } else if game.feet.y > 0.3 {
                 Clip::StepWood
-            } else if p.x < home::EAST && (7.5..home::KITCHEN).contains(&p.y) {
+            } else if ((p - vec2(3.15, 6.42)) / vec2(0.86, 0.46)).length() < 1.
+                || ((p - vec2(-10.35, 17.06)) / vec2(0.62, 0.40)).length() < 1.
+            {
+                Clip::StepRug // The mats in front of the tub and the toilet
+            } else if p.x < home::EAST && (7.5..home::KITCHEN).contains(&p.y)
+                || home::bathroom(p)
+                || home::closet(p)
+            {
                 Clip::StepTile
             } else if within(p, vec2(-11., 0.35), vec2(2.31, 2.13))
                 || p.distance(vec2(-2.45, 11.1)) < 1.5
@@ -276,6 +286,10 @@ struct Seen {
     patter: Option<i32>,
     noise: Option<(u64, Noise)>,
     choice_of_games: Option<crate::games::Sport>,
+    /// On the way over the edge of the tub, in the foam and at the chain
+    hops: bool,
+    splash: Option<(u64, bool)>,
+    pulled: Option<u64>,
 }
 
 impl Seen {
@@ -333,6 +347,9 @@ impl Seen {
                 .then(|| (game.heart.step / std::f32::consts::PI).floor() as i32),
             noise: game.games.noise,
             choice_of_games: game.games.choice,
+            hops: game.bathing() && !game.in_foam(),
+            splash: game.bath.splash,
+            pulled: game.bath.pulled,
         }
     }
 }
@@ -572,7 +589,7 @@ impl Ear {
         }
         if now.impact != was.impact {
             self.play(Cue::new(Clip::Slam));
-        } else if was.airborne && now.grounded && !was.travel {
+        } else if was.airborne && now.grounded && !was.travel && !game.in_foam() {
             let hard = (-was.fall / 6.5).clamp(0.3, 1.);
             self.play(match (now.step, ground(game)) {
                 (Some(step), _) if step < crate::climb::TOP => {
@@ -633,8 +650,37 @@ impl Ear {
         }
     }
 
+    /// Foam, soap bubbles and the water behind the chain
+    fn washing(&mut self, game: &Journey, was: &Seen, now: &Seen) {
+        if now.hops && !was.hops && was.grounded {
+            self.play(Cue::new(Clip::Jump));
+        }
+        if now.splash != was.splash && now.splash.is_some_and(|s| s.1) {
+            self.play(Cue::new(Clip::Foam).gain(1.5));
+            self.later(game, 40, Cue::new(Clip::Bubbles).gain(0.7));
+            if now.awake && !game.in_round() {
+                self.later(game, 130, Cue::new(Clip::InaHappy).gain(0.8));
+            }
+        } else if now.splash != was.splash {
+            self.play(Cue::new(Clip::Foam));
+        }
+        // Now and then a bubble bursts under the ceiling.
+        if game.tick.is_multiple_of(29) && game.frothy(game.tick as f32 - 200.) {
+            let dice = noise((game.tick / 29) as u32);
+            if dice > 0.35 {
+                let far = near(game, crate::bath::TUB, 3.5);
+                let tone = scale((dice * 40.) as usize % 5);
+                self.play(Cue::new(Clip::Pop).tone(tone).gain(far * dice));
+            }
+        }
+        if now.pulled != was.pulled && now.pulled.is_some() {
+            self.play(Cue::new(Clip::Flush));
+        }
+    }
+
     fn things(&mut self, game: &Journey, was: &Seen, now: &Seen) {
         self.building(game, was, now);
+        self.washing(game, was, now);
         if now.push != was.push && now.push.is_some() && now.tick >= self.pushed + 19 {
             self.pushed = now.tick;
             self.play(Cue::new(Clip::Push));
@@ -1422,6 +1468,40 @@ mod tests {
         }
         game = Journey::default();
         assert!(pass(&mut ear, &mut game).is_empty());
+    }
+
+    #[test]
+    fn foam_and_chain_are_heard_once() {
+        let mut game = Journey::default();
+        game.tick = 1000;
+        game.grounded = true;
+        game.feet = vec3(3.1, 0.01, 6.1);
+        let mut ear = attentive(&game);
+        game.hop_in();
+        let mut heard = vec![];
+        for _ in 0..300 {
+            game.bathe(Vec2::ZERO, false);
+            heard.extend(pass(&mut ear, &mut game));
+        }
+        let count = |heard: &[Clip], clip| heard.iter().filter(|c| **c == clip).count();
+        assert_eq!(heard[0], Clip::Jump);
+        for clip in [Clip::Foam, Clip::Bubbles] {
+            assert_eq!(count(&heard, clip), 1, "{clip:?} in {heard:?}");
+        }
+        assert!(count(&heard, Clip::Pop) > 0 && count(&heard, Clip::Land) == 0);
+        game.hop_out(Vec2::ZERO);
+        assert!(pass(&mut ear, &mut game).contains(&Clip::Foam));
+        // The chain in the guest toilet
+        let mut game = Journey::default();
+        game.tick = 1000;
+        game.feet = vec3(-10.35, 0.01, 17.);
+        let mut ear = attentive(&game);
+        assert!(game.at_chain());
+        game.flush();
+        assert!(!game.at_chain());
+        let heard: Vec<_> = (0..500).flat_map(|_| pass(&mut ear, &mut game)).collect();
+        assert_eq!(count(&heard, Clip::Flush), 1, "{heard:?}");
+        assert!(game.at_chain());
     }
 
     #[test]

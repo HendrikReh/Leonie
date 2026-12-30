@@ -14,6 +14,8 @@ fn start(room: Room) -> Journey {
         Room::Pantry => vec3(-9.6, 0.01, 14.),
         Room::Entry => vec3(-14.2, 0.01, 14.4),
         Room::Parents => vec3(-1.9, 0.01, 10.2),
+        Room::Bath => vec3(3., 0.01, 6.4),
+        Room::Guest => vec3(-10., 0.01, 18.4),
         Room::Garden => at(-1.6, 0.01, 3.4),
         Room::Playground => at(12., 0.01, 1.),
     };
@@ -34,8 +36,14 @@ fn step(g: &mut Journey, want: Vec2) {
     g.tick += 1;
     let way = g.led().map_or(want, |w| w * 5.);
     g.previous = g.feet;
-    g.speed = way.length();
-    g.feet += vec3(way.x, 0., way.y) * DT;
+    if g.bathing() {
+        g.bathe(want, false);
+    } else if g.at_tub() && bath::over(g.feet.xz(), 0.) {
+        g.hop_in();
+    } else {
+        g.speed = way.length();
+        g.feet += vec3(way.x, 0., way.y) * DT;
+    }
     g.home.step(g.feet.xz());
     let was = g.heart.companion.xz();
     g.play_round();
@@ -97,7 +105,9 @@ fn every_hiding_place_is_free_and_reached_from_everywhere() {
         let from = start(room).feet.xz();
         assert!(ground.flat(from), "{room:?}");
         let mine = spots::ALL.iter().filter(|s| s.room() == room);
-        assert!(mine.count() >= 2, "{room:?}");
+        // The guest toilet is too small for a second one.
+        let least = if room == Room::Guest { 1 } else { 2 };
+        assert!(mine.count() >= least, "{room:?}");
     }
     for (i, a) in spots::ALL.iter().enumerate() {
         assert!(ground.free(a.at.xz()), "{i} in {:?} is blocked", a.room());
@@ -142,6 +152,8 @@ fn maps_agree_with_the_ground_leonie_walks_on() {
     use Door::*;
     assert_eq!(doors(Room::Bedroom, Room::Pantry), [Bedroom, Pantry]);
     assert_eq!(doors(Room::Entry, Room::Pantry), [Entry, Pantry]);
+    assert_eq!(doors(Room::Bedroom, Room::Bath), [Bedroom, Bath]);
+    assert_eq!(doors(Room::Kitchen, Room::Guest), [Entry, Guest]);
     assert_eq!(doors(Room::Kitchen, Room::Garden), [Glass]);
     // The heart door is the short way out of the bedroom.
     assert_eq!(doors(Room::Bedroom, Room::Garden), []);
@@ -271,7 +283,7 @@ fn doors_on_inas_way_stay_open() {
     }
     assert_eq!(
         Door::ALL.map(|d| g.home.open(d)),
-        [true, false, true, false, false]
+        [true, false, true, false, false, false, false]
     );
 }
 
@@ -281,6 +293,12 @@ fn ina_sees_both_doors_that_face_each_other() {
     let doors = |a, b| doors_between(a, b).iter().map(|d| d.0).collect::<Vec<_>>();
     assert_eq!(doors(inside, bedroom), [Door::Parents, Door::Bedroom]);
     assert_eq!(doors(bedroom, inside), [Door::Bedroom, Door::Parents]);
+    // The bathroom lies beside them, so its door is passed the other way.
+    let (hall, bath) = (vec2(-1., 6.), vec2(2., 6.2));
+    assert_eq!(doors(hall, bath), [Door::Bath]);
+    assert_eq!(doors(hall, vec2(-1., 4.6)), []);
+    let (entry, closet) = (vec2(-13.6, 16.9), vec2(-11.4, 17.2));
+    assert_eq!(doors(closet, entry), [Door::Guest]);
 }
 
 #[test]
@@ -368,8 +386,9 @@ fn ina_looks_in_two_wrong_places_before_she_finds_leonie() {
             assert!(said.contains(&Line::InaFive), "{round}");
             // Another room first, then a wrong place in this one
             assert!((2..=3).contains(&wrong.len()), "{round}");
+            let only = spot.room() == Room::Guest;
             assert!(
-                wrong[0] != spot.room() && wrong[1] == spot.room(),
+                wrong[0] != spot.room() && (wrong[1] == spot.room()) != only,
                 "{round}"
             );
             assert!(hunt <= 3000, "{round}");
@@ -387,7 +406,7 @@ fn ina_looks_in_two_wrong_places_before_she_finds_leonie() {
 
 #[test]
 fn whoever_moves_on_behind_inas_back_is_found_as_well() {
-    for (first, then) in [(14, 0), (0, 23), (23, 8), (12, 26), (18, 10)] {
+    for (first, then) in [(14, 0), (0, 23), (23, 8), (12, 26), (18, 10), (27, 29)] {
         let mut g = start(Room::Lounge);
         g.games.played[0] = 1;
         g.begin_round(Sport::Hide);

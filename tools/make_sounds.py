@@ -559,6 +559,65 @@ def drop(f, d):
     return np.sin(2 * np.pi * f * (t + 0.16 * t**2 / d)) * np.exp(-t / d) * np.clip(t / 0.002, 0, 1)
 
 
+@sound(-29, 3)
+def Foam(i):
+    """Dry foam gives way: a soft puff and hundreds of tiny bubbles that burst"""
+    n = 0.75
+    s = k.Score(1.2)
+    s.add(k.noise(0.4, 160, 750, 2701 + i) * k.swell(0.4, 0.05, 0.32), 0, 0.45)
+    r = k.rng(2711 + i)
+    x = np.zeros(int(n * k.RATE))
+    for _ in range(420):
+        m = int(r.uniform(0.0008, 0.0030) * k.RATE)
+        at = int(r.beta(1.5, 3.4) * (len(x) - m - 1))
+        x[at : at + m] += r.uniform(0.1, 1) ** 2 * np.hanning(m) * r.standard_normal(m)
+    x = k.band(x, 1300, 6500)
+    s.add(x / np.abs(x).max(), 0.02, 0.5, -0.2 + 0.2 * i)
+    for _ in range(5):
+        s.add(drop(r.uniform(700, 1500), r.uniform(0.012, 0.022)), r.uniform(0.05, 0.5), 0.12, r.uniform(-0.6, 0.6))
+    return k.room(s.x, 0.4, 0.08, 6000)
+
+
+@sound(-36, 3)
+def Pop(i):
+    """A soap bubble bursts."""
+    s = k.Score(0.5)
+    s.add(drop(1150 + 160 * i, 0.012), 0, 0.8)
+    s.add(k.noise(0.02, 2200, 7000, 2741 + i) * k.swell(0.02, 0.001, 0.018), 0, 0.35)
+    s.add(k.bell(89 + 2 * i, 0.4, 0.05), 0.01)
+    return k.room(s.x, 0.6, 0.16, 7000)
+
+
+@sound(-25)
+def Flush(_):
+    """The chain clinks, the water rushes through the pipe, gurgles and fills up again."""
+    s = k.Score(5.0)
+    for i in range(5):
+        s.add(k.bell(93 + (i * 5) % 7, 0.18, 0.10), 0.02 + 0.035 * i, 0.5, 0.3)
+    s.add(k.wood(190, 0.3, 2761, 0.35), 0.17, 0.8)
+    n = 2.7
+    t = k.time(n)
+    fall = np.clip(1 - t / n, 0, 1)
+    for side, seed in ((-0.55, 2771), (0.55, 2772)):
+        low = k.noise(n, 180, 700, seed) * (0.6 + 0.4 * fall)
+        high = k.noise(n, 700, 3400, seed + 4) * fall**0.8
+        whirl = 1 + 0.28 * np.sin(2 * np.pi * (3.2 * t + 0.9 * t**2) + side)
+        s.add((low + 0.75 * high) * whirl * k.swell(n, 0.22, 1.3), 0.22, 0.62, side)
+    # The last water leaves with a merry gurgle.
+    r = k.rng(2781)
+    for i in range(26):
+        f = 230 + 260 * (i / 26) + r.uniform(-40, 60)
+        s.add(drop(f, r.uniform(0.030, 0.055)), 1.75 + 0.052 * i + r.uniform(0, 0.02), 0.55 * np.sin(np.pi * (i + 1) / 28), r.uniform(-0.3, 0.3))
+    # The tank fills up, the tone rises.
+    n = 1.5
+    t = k.time(n)
+    f = 620 * 2 ** (0.75 * t / n)
+    hiss = k.noise(n, 1500, 5200, 2791) * 0.16 + 0.05 * np.sin(2 * np.pi * np.cumsum(f) / k.RATE)
+    s.add(hiss * k.swell(n, 0.35, 0.25), 2.75, 0.6, 0.2)
+    s.add(k.wood(260, 0.2, 2793, 0.3), 4.18, 0.35, 0.2)
+    return k.room(s.x, 0.7, 0.16, 6500)
+
+
 @sound(-24)
 def Bubbles(_):
     s = k.Score(2.2)

@@ -152,6 +152,16 @@ impl Journey {
             self.heart.companion = p;
             return;
         }
+        if let Some(seat) = self.ina_in_foam() {
+            // Over the edge of the tub and into the foam beside her
+            let was = self.heart.companion;
+            let next = was.xz() + (seat - was.xz()).clamp_length_max(0.036);
+            let high = crate::bath::rise(next).max(crate::bath::SEAT) + 0.58;
+            let y = was.y + (high - was.y).clamp(-0.05, 0.07);
+            self.heart.companion = vec3(next.x, y, next.y);
+            self.heart.step += next.distance(was.xz()) * 4.6;
+            return;
+        }
         if let Some((goal, _)) = self.ina_meets() {
             let way = (goal - self.heart.companion) * 0.055;
             let step = way.clamp_length_max(0.062);
@@ -233,6 +243,12 @@ impl Journey {
         } else {
             let step = offset.clamp_length_max(if self.goal == Goal::Hug { 0.11 } else { 0.072 });
             self.heart.companion += step;
+            // Nobody walks through the tub.
+            if self.in_home() && crate::bath::over(self.heart.companion.xz(), 0.25) {
+                let edge = crate::bath::FOAM + 0.62;
+                let y = &mut self.heart.companion.y;
+                *y = (*y + 0.06).min(edge).max(*y);
+            }
             self.heart.step += step.length() * 4.6;
         }
     }

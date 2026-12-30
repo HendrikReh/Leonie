@@ -440,6 +440,9 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
             Click::Action,
             match action {
                 Interaction::Door(d) => d.label(game.home.open(d)),
+                Interaction::Tub if game.in_foam() => "Heraus",
+                Interaction::Tub => "Hinein",
+                Interaction::Flush => "Spülen",
                 Interaction::Chest if game.bricks.next().is_none() => "Bildkarte",
                 Interaction::Chest | Interaction::Lift(_) => "Nehmen",
                 Interaction::Stow => "In die Truhe",
@@ -466,7 +469,11 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
     {
         buttons.push((Click::Action, "Absteigen"));
     }
-    if game.friends.held.is_some() && game.goal != Goal::Hug && game.riding().is_none() {
+    if game.friends.held.is_some()
+        && game.goal != Goal::Hug
+        && game.riding().is_none()
+        && !game.bathing()
+    {
         buttons.push((
             Click::Place,
             if game.inside() {
@@ -845,6 +852,9 @@ fn display(
                     "Tür schließen · Zum Flur weiterlaufen"
                 }
                 Interaction::Door(d) => d.label(game.home.open(d)),
+                Interaction::Tub if game.in_foam() => "Aus der Wanne klettern",
+                Interaction::Tub => "In den Zauberschaum klettern",
+                Interaction::Flush => "An der Kette ziehen",
                 Interaction::Down if !pad && !mouse => "Runterklettern oder S halten",
                 Interaction::Up if !pad && !mouse => "Hochklettern oder W halten",
                 _ => cue.map_or("Kuscheln", Line::text),
@@ -1008,7 +1018,11 @@ fn display(
         )
     } else if can_cycle {
         (&[(Triangle, "Hochheben")], "E   Hochheben")
-    } else if game.friends.held.is_some() && game.goal != Goal::Hug && game.riding().is_none() {
+    } else if game.friends.held.is_some()
+        && game.goal != Goal::Hug
+        && game.riding().is_none()
+        && !game.bathing()
+    {
         if game.outside() {
             (
                 &[(Cross, "Springen"), (Square, "Hinsetzen")],

@@ -139,6 +139,10 @@ pub enum Interaction {
     /// Up to the gate with the warm wind
     Wind,
     Door(crate::home::Door),
+    /// Into the foam of the tub, or out of it
+    Tub,
+    /// Pull the chain in the guest toilet
+    Flush,
     /// Anything on the playground
     Play(Play),
 }
@@ -192,6 +196,7 @@ pub struct Journey {
     pub bud: crate::gate::Bud,
     pub clearing: crate::glade::Clearing,
     pub owl: crate::owl::Owl,
+    pub bath: crate::bath::Bath,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -235,6 +240,7 @@ impl Default for Journey {
             bud: default(),
             clearing: default(),
             owl: default(),
+            bath: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -351,6 +357,9 @@ impl Journey {
         if self.passage.start.is_some() {
             return None;
         }
+        if self.in_foam() {
+            return Some(Interaction::Tub);
+        }
         let low = self.feet.y < 0.2;
         if self.passage.island && low && self.nearby(crate::portal::BACK, 1.14) {
             return Some(Interaction::BackGarden);
@@ -361,7 +370,15 @@ impl Journey {
         if self.in_the_wind() {
             return Some(Interaction::Wind);
         }
-        if let Some(d) = self.home_door() {
+        // Right beside the tub and at the chain the door is farther away than they are.
+        let washing = if self.at_tub() {
+            Some(Interaction::Tub)
+        } else {
+            self.at_chain().then_some(Interaction::Flush)
+        };
+        if washing.is_none()
+            && let Some(d) = self.home_door()
+        {
             return Some(Interaction::Door(d));
         }
         if self.bricks.carried.is_some() {
@@ -406,6 +423,9 @@ impl Journey {
         }
         if let Some(toy) = self.play_choice() {
             return Some(Interaction::Play(toy));
+        }
+        if washing.is_some() {
+            return washing;
         }
         self.traversal()
             .or_else(|| self.friends.held.map(|_| Interaction::Hug))
@@ -520,6 +540,9 @@ impl Journey {
             }
             Interaction::Invite(sport) => self.begin_round(sport),
             Interaction::Door(d) => self.home.toggle(d),
+            Interaction::Tub if self.in_foam() => self.hop_out(Vec2::ZERO),
+            Interaction::Tub => self.hop_in(),
+            Interaction::Flush => self.flush(),
             Interaction::BackGarden => self.return_to_garden(),
             Interaction::Wind => self.take_the_wind(),
             Interaction::Leave => self.cross_door(true),
@@ -994,7 +1017,7 @@ fn simulate(
     }
     game.visit_luna();
     game.heart.glide = input.glide;
-    if slam && game.can_stomp() {
+    if slam && game.can_stomp() && !game.bathing() {
         game.magic.slamming = true;
         game.jumps.clear();
     }
@@ -1021,6 +1044,10 @@ fn simulate(
         // A tap only shines. The big wave takes some time, so nobody loses a
         // tower by accident.
         game.knock_down(crate::bricks::BLAST);
+    }
+    if game.bathing() {
+        game.bathe(direction, interact || jump.is_some());
+        return;
     }
     if let Some(Ride::Play(ride)) = game.ride {
         let next = game.play_on(ride, input.direction, interact, jump.is_some());
@@ -1148,6 +1175,7 @@ fn simulate(
             (next, grounded)
         },
     );
+    game.sink_in();
     if was_outside != game.outside() {
         if game.outside() && !game.awake() && game.friends.held != Some(Toy::Ina) {
             game.place_toy();

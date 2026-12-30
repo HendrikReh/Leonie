@@ -551,8 +551,8 @@ def herbs():
 
 def corridors():
     d = Ding("Flurlaeufer")
-    runner(d, -7.15, 5.36, 0.10, 6.62, srgb("c94862"))
-    runner(d, -14.86, 13.05, -13.50, 16.10, srgb("4a7fa8"))
+    runner(d, -7.15, 5.36, -0.42, 6.62, srgb("c94862"))
+    runner(d, -14.86, 13.05, -13.50, 16.70, srgb("4a7fa8"))
     d.done()
     # Bows and ribbons above the door of Leonie's room
     d = Ding("Baender")

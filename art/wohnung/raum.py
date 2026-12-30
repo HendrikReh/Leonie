@@ -5,7 +5,8 @@ from bausteine import *
 
 PLAN, WALLS = plan()
 FRONT, WX, EX, HALL, COOK = (PLAN[k] for k in ("FRONT", "WEST", "EAST", "HALL", "KITCHEN"))
-BACK = PLAN["BACK"]
+BACK, BATH, BATH_END, PORCH = (PLAN[k] for k in ("BACK", "BATH", "BATH_END", "PORCH"))
+SIDE, CLOSET, CLOSET_EAST, CLOSET_SOUTH = (PLAN[k] for k in ("SIDE", "CLOSET", "CLOSET_EAST", "CLOSET_SOUTH"))
 TILED = 7.5  # also the end of the hall, where the parents' room begins
 STUB, TOP = 0.17, 3.9
 
@@ -15,11 +16,15 @@ def room(x, z):
     if z < FRONT or x < WX - 0.05:
         return "garten"
     if x > EX:
-        if x > 0.6 or not HALL < z < BACK:
+        if BATH < x < BATH_END and HALL < z < TILED:
+            return "bad"
+        if x > BATH or not HALL < z < BACK:
             return "neben"
         return "flur" if z < TILED else "eltern"
     if z > COOK:
-        return "eingang" if x < -12.5 else ("kammer" if -12 < x and z < 15.7 else "neben")
+        if SIDE < x < CLOSET_EAST and CLOSET < z < CLOSET_SOUTH:
+            return "wc"
+        return "eingang" if x < SIDE else ("kammer" if -12 < x and z < CLOSET else "neben")
     return "küche" if z > TILED else "wohnen"
 
 
@@ -31,6 +36,8 @@ STYLE = {
     "eingang": (srgb("ffeccb"), srgb("e7b98c"), 1.12, "falter"),
     "kammer": (srgb("ffe6d3"), srgb("e9b7a2"), 0.0, "punkte"),
     "eltern": (srgb("4767b4"), srgb("c9d3f1"), 1.12, "sterne"),
+    "bad": (srgb("e3f5f6"), srgb("a5d9e2"), 1.50, "blasen"),
+    "wc": (srgb("fff1ee"), srgb("f7bcc9"), 1.24, "herzen"),
     "neben": (srgb("e9d9c8"), srgb("e9d9c8"), 0.0, None),
     "garten": (srgb("ffeed8"), srgb("ffeed8"), 0.0, None),
 }
@@ -64,9 +71,9 @@ def floors():
     d = Ding("Boden")
     rng = np.random.default_rng(8)
     planks(d, rng, WX, FRONT, EX, TILED)
-    planks(d, rng, EX, HALL, 0.6, TILED)
-    planks(d, rng, WX, COOK, -12.5, 17.2)
-    planks(d, rng, -12.0, COOK, EX, 15.7)
+    planks(d, rng, EX, HALL, BATH, TILED)
+    planks(d, rng, WX, COOK, SIDE, PORCH)
+    planks(d, rng, -12.0, COOK, EX, CLOSET)
     # Cement tiles with a flower that four neighbours complete
     k = 16
     pitch = 0.525
@@ -127,7 +134,9 @@ def side(d, axis, at, lo, hi, out, seed):
     marks = [lo]
     # Only the parents' side of the wall to the pantry changes at the back.
     across = (FRONT, HALL, TILED, COOK, BACK) if out > 0 else (FRONT, HALL, TILED, COOK)
-    for cutting in across if axis == 2 else (EX, -12.5, -12.0):
+    if abs(at - SIDE) < 0.1:
+        across = (COOK, CLOSET)
+    for cutting in across if axis == 2 else (EX, CLOSET_EAST, SIDE, -12.0):
         if lo + 0.02 < cutting < hi - 0.02:
             marks.append(cutting)
     marks = sorted(marks) + [hi]
@@ -140,15 +149,16 @@ def side(d, axis, at, lo, hi, out, seed):
         shade_ = 0.86 + 0.14 * step(STUB, 0.9, y) * step(TOP + 0.4, TOP - 0.5, y)
         cloth(d, "putz", place(a + (b - a) * u, y, 0.0), paper[None, None] * shade_[..., None], n, 0)
         if high:
-            if print_ == "fliesen":
-                # Hand-made tiles in two rows of tone
-                nu, nv = max(1, int(round((b - a) / 0.155))), int(round((high - STUB) / 0.155))
+            if print_ in ("fliesen", "blasen", "herzen"):
+                # Hand-made tiles in two rows of tone, bigger in both small rooms
+                wide = 0.155 if print_ == "fliesen" else 0.265
+                nu, nv = max(1, int(round((b - a) / wide))), int(round((high - STUB) / wide))
                 su, sv = (b - a) / nu, (high - STUB) / nv
                 for i in range(nu):
                     for j in range(nv):
                         c = panel * rng.uniform(0.90, 1.07)
                         if (i + j) % 6 == 0 and (i - j) % 4 == 0:
-                            c = srgb("ffd9a0")
+                            c = srgb({"blasen": "ffc6d0", "herzen": "fff0d2"}.get(print_, "ffd9a0"))
                         brick(d, place(a + (i + 0.5) * su, STUB + (j + 0.5) * sv, 0.010), (su - 0.008, sv - 0.008, 0.02) if axis == 0 else (0.02, sv - 0.008, su - 0.008), c, "glasur", 0.006)
                 bar(a, b, high, high + 0.045, 0.05, srgb("ffd9a0"), "glasur")
             else:
@@ -193,6 +203,19 @@ def side(d, axis, at, lo, hi, out, seed):
                 q, w = q + 0.10 * np.sin(w * 9.1 + q * 3.0), w + 0.09 * np.sin(q * 7.7)
                 for a, b in ((s, s * 0.24), (s * 0.24, s)):
                     pieces.append((q + np.array([a, 0, -a, 0]), w + np.array([0, b, 0, -b]), tone))
+            elif print_ == "blasen":
+                # Rings with a glint rise along the paper.
+                s = [0.050, 0.030, 0.062, 0.022][kind]
+                q, w = q + 0.10 * np.sin(w * 8.3 + q * 2.0), w + 0.08 * np.sin(q * 6.9)
+                t = np.linspace(0, 2 * np.pi, 18, endpoint=False)
+                pieces.append((q + s * np.cos(t), w + s * np.sin(t), paper * 0.45 + srgb("8fd3e0") * 0.55))
+                pieces.append((q + s * 0.74 * np.cos(t), w + s * 0.74 * np.sin(t), paper))
+                t = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+                pieces.append((q - s * 0.30 + s * 0.20 * np.cos(t), w + s * 0.32 + s * 0.14 * np.sin(t), srgb("ffffff")))
+            elif print_ == "herzen":
+                h_ = heart_line(0, 0, [0.085, 0.055, 0.070, 0.045][kind], 18)
+                tone = paper * 0.50 + [srgb("ff9db3"), srgb("ffc978"), srgb("ff9db3"), srgb("8fd3c4")][kind] * 0.50
+                pieces.append((q + h_[:, 0] * np.cos(lean) + h_[:, 1] * np.sin(lean), w - h_[:, 0] * np.sin(lean) + h_[:, 1] * np.cos(lean), tone))
             elif print_ in ("zweig", "fliesen"):
                 tone = paper * 0.55 + srgb("8fc79a") * 0.45
                 for k in range(5):
@@ -208,7 +231,8 @@ def side(d, axis, at, lo, hi, out, seed):
                 pieces.append((q + 0.024 * np.cos(t), w + 0.024 * np.sin(t), paper * 0.60 + srgb("ff9f80") * 0.40))
             for pu, pw, tone in pieces:
                 k = len(pu)
-                p = place(pu, pw, 0.004)
+                # What comes later lies on top.
+                p = place(pu, pw, 0.004 + 0.0012 * (len(pieces) if print_ != "blasen" else [x is pu for x, *_ in pieces].index(True)))
                 i = np.arange(1, k - 1)
                 t = np.stack([0 * i, i, i + 1], 1)
                 if (np.cross(p[1] - p[0], p[2] - p[0]) * n).sum() < 0:
@@ -479,19 +503,29 @@ def doors():
         d = Ding(f"Tuer.{name}", (x - 1, 0, z))
         leaf_(d, (x - 1, 0, z), np.eye(3, dtype=F32), LEAVES[swing], True, swing)
         d.done()
-    # Doors that stay closed for now
-    for k, (x, z, yaw, tint, look) in enumerate([(0.50, 6.0, -np.pi / 2, "8fcbb8", 4), (-12.60, 14.6, -np.pi / 2, "8fcbb8", 6), (-14.25, 17.10, np.pi, "d99a5f", 7)]):
-        d = Ding(f"Zu.{k}")
-        turn = turned(0, yaw, 0)
-        frame_(d, x, z, 2.0, 0 if abs(yaw) > 2 else 2, False)
-        leaf_(d, vec(x, 0, z) + vec(-1, 0, 0.0) @ turn, turn, srgb(tint), False, look)
+    # These two sit in walls that run away from the camera. Their panels are built
+    # wide open, pointing to the right of the hinge.
+    for name, x, z, tint, look in [("Bath", BATH, 6.0, "7cc8d6", 4), ("Guest", SIDE, 16.95, "f2a3b5", 6)]:
+        d = Ding(f"Rahmen.{name}")
+        frame_(d, x, z, axis=2)
         d.done()
+        d = Ding(f"Tuer.{name}", (x, 0, z + 1))
+        leaf_(d, (x, 0, z + 1), np.eye(3, dtype=F32), srgb(tint), name == "Bath", look)
+        d.done()
+    # The front door stays closed.
+    x, z, turn = -14.25, PORCH - 0.10, turned(0, np.pi, 0)
+    d = Ding("Zu")
+    frame_(d, x, z, 2.0, 0, False)
+    leaf_(d, vec(x, 0, z) + vec(-1, 0, 0) @ turn, turn, srgb("d99a5f"), False, 7)
+    d.done()
     d = Ding("Matten")
     mat_(d, -1.9, HALL + 0.62, 1.35, srgb("d9566f"))
     mat_(d, -9.4, COOK - 0.60, 1.35, srgb("4f9fa3"))
     mat_(d, -14.25, COOK - 0.60, 1.35, srgb("d98a4a"))
     mat_(d, -14.55, FRONT + 0.66, 1.6, srgb("6a9f5b"))
-    mat_(d, -14.25, 16.45, 1.35, srgb("a05a78"))
+    mat_(d, -14.25, PORCH - 0.75, 1.35, srgb("a05a78"))
+    mat_(d, BATH - 0.60, 6.0, 1.35, srgb("4fa9bb"), 2)
+    mat_(d, SIDE - 0.60, 16.95, 1.35, srgb("e0708c"), 2)
     mat_(d, -1.9, TILED - 0.60, 1.35, srgb("3f5fae"))
     d.done()
 

@@ -63,8 +63,9 @@ GATE_X, HOUSE = 6.95, 8.0
 # Outer walls of the flat and the bedroom: west, east, front and back
 PLOT = (-9.5, 14.35, HOUSE, 20.2)
 WING = (-9.5, -0.9, HOUSE, 29.8)
-# The parents' room behind the hall
-CHAMBER = (-0.9, 7.35, 20.2, 25.75)
+# What was built on later: the parents' room behind the hall, and the end of the
+# entrance hall with the guest toilet
+CHAMBERS = [(-0.9, 7.35, 20.2, 25.75), (-9.6, -2.5, 29.6, 31.8)]
 CAPS = [(0.0, 1.2), (-3.1, -1.7), (3.1, -1.7)]
 # The playground of art/spielplatz lies on the same level behind the rose arch.
 PLAY = (10.0, 22.9, -5.9, 7.3)
@@ -88,13 +89,12 @@ def beside(x, z, rooms=(PLOT, WING)):
     return np.min(near, 0)
 
 
-def clear_chamber(ding):
-    """Nothing grows where the parents' room was built on. Taking away what is there
-    keeps every other blade and bush of the garden in its place."""
-    x0, x1, z0, z1 = CHAMBER
+def clear_chambers(ding):
+    """Nothing grows where rooms were built on. Taking away what is there keeps every
+    other blade and bush of the garden in its place."""
     for k, (v, t, n, name, color, weights, uv) in enumerate(ding.parts):
         c = v[t].mean(1)  # Blender: z of the game is −y
-        inside = (c[:, 0] > x0 - 0.15) & (c[:, 0] < x1 + 0.15) & (-c[:, 1] > z0 - 0.15) & (-c[:, 1] < z1 + 0.15)
+        inside = beside(c[:, 0], -c[:, 1], CHAMBERS) < 0.15
         if inside.any():
             used, t = np.unique(t[~inside], return_inverse=True)
             ding.parts[k] = (v[used], t.reshape(-1, 3), n[used], name, color[used], weights, uv[~inside])
@@ -161,7 +161,7 @@ v[..., 1] += np.where(flat, -0.008, 0.10 * drift(v.reshape(-1, 3), 0.9, 3.0).res
 dip = np.hypot((x - POND[0]) / 2.36, (z - POND[2]) / 1.88)
 v[..., 1] -= 0.10 * step(1.0, 0.75, dip)
 # The floors of the house lie on top.
-wall_ = np.minimum(beside(x, z), beside(x, z, [CHAMBER]))
+wall_ = np.minimum(beside(x, z), beside(x, z, CHAMBERS))
 v[..., 1] -= 0.16 * np.where(z < 20, step(0.0, -0.12, wall_), step(1.6, 0.0, wall_))
 v, t, n = sheet(v)
 if n[:, 1].mean() < 0:
@@ -171,7 +171,7 @@ c = blend(meadow(v) * 0.80, srgb("c99a66"), worn(v))
 shade_ = np.ones(len(v), F32)
 for sx, sz, r, k in [(0, -4.3, 2.6, 0.45), (*CAPS[0], 1.15, 0.45), (*CAPS[1], 1.15, 0.45), (*CAPS[2], 1.15, 0.45), (-7.3, -4.9, 2.4, 0.4)]:
     shade_ *= 1 - k * step(r, r * 0.45, np.hypot(v[:, 0] - sx, v[:, 2] - sz))
-shade_ *= 1 - 0.42 * step(1.1, 0.0, beside(v[:, 0], v[:, 2], (PLOT, WING, CHAMBER)))
+shade_ *= 1 - 0.42 * step(1.1, 0.0, beside(v[:, 0], v[:, 2], (PLOT, WING, *CHAMBERS)))
 ground.put((v, t, n), mats["wiese"], c * shade_[:, None], size=0.4)
 ground.done()
 
@@ -253,7 +253,7 @@ p[:, 1] = high(p[:, 0], p[:, 2]) - 0.012
 size = (0.075 + 0.085 * rng.random(len(p))) * (1 + 0.75 * flecks(p, 0.9, 5.0) + 1.3 * step(0.0, 1.6, out) + 0.9 * step(2.0, 6.0, out))
 size *= 1 - 0.55 * step(0.2, 0.9, worn(p))
 grass(green, mats["halm"], p, size, meadow(p) * rng.uniform(0.86, 1.26, (len(p), 1)), rng, 0.0135, base=0.66, tipped=1.42)
-clear_chamber(green)
+clear_chambers(green)
 green.done()
 
 bloom = Ding("Wiesenblumen")
@@ -313,7 +313,7 @@ bloom.put((v, t, np.repeat(vec(0, 0.8, 0.6)[None], len(v), 0)), mats["halm"], sr
 many = np.repeat(np.arange(m), 2)
 go = unit(np.stack([rng.normal(0, 1, len(many)), rng.uniform(0.5, 1.4, len(many)), rng.normal(0, 1, len(many))], 1))
 strew(bloom, leaf, mats["blatt"], np.stack(GREENS)[rng.integers(0, 5, len(many))], foot[many], axes(go, 0 * go[:, 0]), tall[many] * rng.uniform(0.45, 0.8, len(many)), leaf_shade, loose=0.05, tip=leaf_tip)
-clear_chamber(bloom)
+clear_chambers(bloom)
 bloom.done()
 
 # --- bushes around the meadow ---------------------------------------------------
@@ -388,7 +388,7 @@ strew(hedge, leaf, mats["blatt"], tone_, q, axes(unit(d + rng.normal(0, 0.55, d.
 q = scatter(rng, s_, 90, lambda c_: c_[:, 1] > 0.15)
 d = unit(slope(body, q))
 strew(hedge, open_[0], mats["blüte"], np.stack([ROSE, WHITE, PINK])[rng.integers(0, 3, len(q))], q + d * 0.03, axes(d, rng.uniform(0, 6, len(q))), rng.uniform(0.06, 0.10, len(q)), open_[1], open_[2], loose=0.15)
-clear_chamber(hedge)
+clear_chambers(hedge)
 hedge.done()
 
 # Boulders in the grass, half sunk and mossy

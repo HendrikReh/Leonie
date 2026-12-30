@@ -1,6 +1,10 @@
 //! Floor plan in metres. Looking into the home from the dining table (+X),
 //! the bedroom lies to the left (-Z), the parents' room to the right.
-use crate::{Journey, garden};
+use crate::{
+    Journey,
+    bath::{BOWL, FOAM, TUB, TUB_HALF},
+    garden,
+};
 use bevy::prelude::*;
 
 pub const FRONT: f32 = -4.5;
@@ -11,6 +15,17 @@ pub const KITCHEN: f32 = 12.5;
 /// The parents' room lies between the end of the hall and this wall.
 pub const PARENTS: f32 = 7.5;
 pub const BACK: f32 = 13.1;
+/// The end of the hall. Behind it lies the bathroom, as deep as the hall.
+pub const BATH: f32 = 0.6;
+pub const BATH_END: f32 = 6.2;
+/// Between the entrance hall and the pantry or the guest toilet
+pub const SIDE: f32 = -12.5;
+/// The guest toilet begins behind the pantry and leads to a corner of its own.
+pub const CLOSET: f32 = 15.7;
+pub const CLOSET_EAST: f32 = -9.2;
+pub const CLOSET_SOUTH: f32 = 19.2;
+/// The wall with the front door
+pub const PORCH: f32 = 18.2;
 pub const SOFA: Vec2 = vec2(-8.37, 0.62);
 /// The big bed is as high as the sofa.
 pub const BIG_BED: Vec2 = vec2(-4.9, 9.17);
@@ -35,24 +50,33 @@ pub fn spring(p: Vec3) -> Option<Spring> {
 
 /// Centre x and z, width and length of every wall. The Blender scripts in
 /// art/wohnung read this table, too.
-pub const WALLS: [(f32, f32, f32, f32); 17] = [
-    (WEST, 6.35, 0.16, 21.7),
+pub const WALLS: [(f32, f32, f32, f32); 24] = [
+    (WEST, 6.85, 0.16, 22.7),
     (EAST, 0., 0.16, 9.),
     (EAST, 11.6, 0.16, 8.2),
     (-5.25, HALL, 4.7, 0.16),
     (-0.15, HALL, 1.5, 0.16),
-    (0.6, 6., 0.16, 3.),
+    (BATH, 4.75, 0.16, 0.5),
     (-5.25, PARENTS, 4.7, 0.16),
     (-15.625, KITCHEN, 0.75, 0.16),
     (-11.825, KITCHEN, 2.85, 0.16),
     (-8., KITCHEN, 0.8, 0.16),
     (-12., 14.1, 0.16, 3.2),
-    (-12.5, 14.85, 0.16, 4.7),
-    (-14.25, 17.2, 3.5, 0.16),
-    (-9.8, 15.7, 4.4, 0.16),
+    (SIDE, 14.225, 0.16, 3.45),
+    (-14.25, PORCH, 3.5, 0.16),
+    (-10.05, CLOSET, 4.9, 0.16),
     (-0.15, PARENTS, 1.5, 0.16),
-    (0.6, 10.3, 0.16, 5.6),
+    (BATH, 10.3, 0.16, 5.6),
     (-3.5, BACK, 8.2, 0.16),
+    // The bathroom: beside its door, towards the bedroom, its end and the garden
+    (BATH, 7.25, 0.16, 0.5),
+    (3.4, HALL, 5.6, 0.16),
+    (BATH_END, 6., 0.16, 3.16),
+    (3.4, PARENTS, 5.6, 0.16),
+    // The guest toilet: beside its door, its end and the garden
+    (SIDE, 18.575, 0.16, 1.25),
+    (CLOSET_EAST, 17.45, 0.16, 3.66),
+    (-10.85, CLOSET_SOUTH, 3.3, 0.16),
 ];
 
 // Solid furniture doubles as a placement map for toys. The seat, table and
@@ -98,6 +122,15 @@ pub(crate) const PIECES: &[Piece] = &[
     piece(-7.2, 11.85, 0.62, 1.34, 0.86),
     piece(-0.35, 12.35, 1.1, 1.0, 0.95),
     piece(-7.24, 10.35, 0.5, 0.5, 0.9),
+    // The tub, the shower curtain, the washstand and the shelf with the towels
+    piece(TUB.x, TUB.y, 2. * TUB_HALF.x, 2. * TUB_HALF.y, FOAM),
+    piece(5.72, 5.78, 0.84, 0.08, 2.1),
+    piece(5.83, 6.75, 0.56, 1.2, 0.84),
+    piece(1.52, 4.76, 0.9, 0.34, 1.1),
+    // The toilet, the small basin and the stool with the paper rolls
+    piece(BOWL.x, BOWL.y, 0.5, 0.86, 0.5),
+    piece(-9.46, 16.95, 0.42, 0.8, 0.84),
+    piece(-9.55, 16.02, 0.4, 0.4, 0.5),
 ];
 /// Do the pillows of the big bed lie here?
 fn pillow(p: Vec2) -> bool {
@@ -149,10 +182,12 @@ pub enum Door {
     Pantry,
     Entry,
     Parents,
+    Bath,
+    Guest,
 }
 use Door::*;
 impl Door {
-    pub const ALL: [Self; 5] = [Bedroom, Glass, Pantry, Entry, Parents];
+    pub const ALL: [Self; 7] = [Bedroom, Glass, Pantry, Entry, Parents, Bath, Guest];
     pub fn center(self) -> Vec2 {
         match self {
             Bedroom => vec2(-1.9, HALL),
@@ -160,13 +195,29 @@ impl Door {
             Pantry => vec2(-9.4, KITCHEN),
             Entry => vec2(-14.25, KITCHEN),
             Parents => vec2(-1.9, PARENTS),
+            Bath => vec2(BATH, 6.),
+            Guest => vec2(SIDE, 16.95),
         }
+    }
+    /// Whether it sits in a wall that runs away from the camera
+    pub fn sideways(self) -> bool {
+        matches!(self, Bath | Guest)
+    }
+    /// A place seen from the middle of the opening: along the wall and across it
+    pub fn measure(self, p: Vec2) -> Vec2 {
+        let d = p - self.center();
+        if self.sideways() { d.yx() } else { d }
+    }
+    /// Width and depth of the opening on the floor
+    pub fn span(self, deep: f32) -> Vec2 {
+        let size = vec2(self.width(), deep);
+        if self.sideways() { size.yx() } else { size }
     }
     pub fn width(self) -> f32 {
         if self == Glass { 2.8 } else { 2. }
     }
     pub fn near(self, p: Vec2) -> bool {
-        let d = (self.center() - p).abs();
+        let d = self.measure(p).abs();
         d.x < self.width() * 0.5 + 0.35 && d.y < 1.48
     }
     pub fn label(self, open: bool) -> &'static str {
@@ -178,6 +229,8 @@ impl Door {
             (Pantry, false) => "Abstellkammer öffnen",
             (Entry, false) => "Zum zweiten Flur",
             (Parents, false) => "Schlafzimmer öffnen",
+            (Bath, false) => "Badezimmer öffnen",
+            (Guest, false) => "Gäste-WC öffnen",
         }
     }
 }
@@ -219,7 +272,7 @@ impl Home {
     pub fn step(&mut self, p: Vec2) {
         for d in Door::ALL {
             let i = d as usize;
-            let delta = (p - d.center()).abs();
+            let delta = d.measure(p).abs();
             // Never close on a child standing in the opening.
             if delta.y < SKIN + 0.07 && delta.x < d.width() * 0.5 && self.amount[i] > 0. {
                 self.open[i] = true;
@@ -236,10 +289,17 @@ impl Home {
         };
         rect(-6.15, -4.18, 6.15, 4.14)
             || rect(WEST + SKIN, FRONT + SKIN, EAST - SKIN, KITCHEN - SKIN)
-            || rect(EAST - 0.5, HALL + SKIN, 0.6 - SKIN, PARENTS - SKIN)
-            || rect(EAST + SKIN, PARENTS + SKIN, 0.6 - SKIN, BACK - SKIN)
-            || rect(WEST + SKIN, KITCHEN + SKIN, -12.5 - SKIN, 17.2 - SKIN)
-            || rect(-12. + SKIN, KITCHEN + SKIN, EAST - SKIN, 15.7 - SKIN)
+            || rect(EAST - 0.5, HALL + SKIN, BATH - SKIN, PARENTS - SKIN)
+            || rect(EAST + SKIN, PARENTS + SKIN, BATH - SKIN, BACK - SKIN)
+            || rect(WEST + SKIN, KITCHEN + SKIN, SIDE - SKIN, PORCH - SKIN)
+            || rect(-12. + SKIN, KITCHEN + SKIN, EAST - SKIN, CLOSET - SKIN)
+            || rect(BATH + SKIN, HALL + SKIN, BATH_END - SKIN, PARENTS - SKIN)
+            || rect(
+                SIDE + SKIN,
+                CLOSET + SKIN,
+                CLOSET_EAST - SKIN,
+                CLOSET_SOUTH - SKIN,
+            )
             || rect(
                 garden::X - 9.,
                 garden::Z - 4.65,
@@ -249,7 +309,7 @@ impl Home {
             || crate::playground::contains(p)
             || Door::ALL.into_iter().any(|d| {
                 let a = self.amount(d);
-                let delta = p - d.center();
+                let delta = d.measure(p);
                 let gap = if d == Glass {
                     d.width() * a
                 } else if a >= 0.98 {
@@ -279,11 +339,23 @@ pub fn apartment(p: Vec2) -> bool {
 }
 /// Whether a place in the flat belongs to the parents' room
 pub fn parents(p: Vec2) -> bool {
-    p.x >= EAST && p.y >= PARENTS
+    (EAST..BATH).contains(&p.x) && p.y >= PARENTS
+}
+/// Or to the bathroom, up to its walls
+pub fn bathroom(p: Vec2) -> bool {
+    p.x > BATH && (HALL..PARENTS + 0.1).contains(&p.y)
+}
+/// Or to the guest toilet
+pub fn closet(p: Vec2) -> bool {
+    p.x > SIDE && p.x < EAST && p.y > CLOSET
 }
 pub fn room(p: Vec2) -> &'static str {
     if parents(p) {
         "Elternschlafzimmer"
+    } else if bathroom(p) {
+        "Badezimmer"
+    } else if closet(p) {
+        "Gäste-WC"
     } else if p.x >= EAST {
         "Flur zum Kinderzimmer"
     } else if p.y >= KITCHEN {
@@ -309,6 +381,10 @@ impl Journey {
         let p = self.feet;
         let target = if parents(p.xz()) {
             Parents
+        } else if bathroom(p.xz()) {
+            Bath
+        } else if closet(p.xz()) {
+            Guest
         } else if p.z > KITCHEN {
             if p.x < -12. { Entry } else { Pantry }
         } else if p.x > EAST {
@@ -329,10 +405,18 @@ impl Journey {
         layout
     }
     pub fn home_door(&self) -> Option<Door> {
-        Door::ALL.into_iter().find(|&d| {
-            d.near(self.feet.xz())
-                && (d != Glass || (self.guide.is_some() && self.bricks.carried.is_none()))
-        })
+        let here = self.feet.xz();
+        Door::ALL
+            .into_iter()
+            .filter(|&d| {
+                d.near(here)
+                    && (d != Glass || (self.guide.is_some() && self.bricks.carried.is_none()))
+            })
+            // At the end of the hall two of them are close.
+            .min_by(|a, b| {
+                let gap = |d: &Door| d.measure(here).length();
+                gap(a).total_cmp(&gap(b))
+            })
     }
 }
 
@@ -363,11 +447,12 @@ mod tests {
     }
 
     #[test]
-    fn halls_pantry_and_parents_room_are_accessible_before_ina() {
+    fn every_room_is_accessible_before_ina() {
         let mut game = Journey::default();
-        for door in [Bedroom, Entry, Pantry, Parents, Glass] {
-            let p = door.center();
-            game.feet = vec3(p.x, 0.01, p.y - 0.8);
+        for door in [Bedroom, Entry, Pantry, Parents, Bath, Guest, Glass] {
+            let p =
+                door.center() - door.span(0.8) * if door.sideways() { Vec2::X } else { Vec2::Y };
+            game.feet = vec3(p.x, 0.01, p.y);
             assert_eq!(game.home_door(), (door != Glass).then_some(door));
         }
         game.guide = Some((0, game.feet));
@@ -404,7 +489,22 @@ mod tests {
         assert!(!h.contains(vec2(-4., PARENTS)));
         assert!(!h.contains(vec2(-4., BACK)) && !h.contains(vec2(EAST, 10.)));
         assert!(!h.contains(vec2(0.6, 10.)) && h.contains(vec2(-2., 11.)));
-        assert!(!h.contains(vec2(0.6, 6.)));
-        assert!(!h.contains(vec2(-14., 17.2)));
+        assert!(!h.contains(vec2(-14., PORCH)));
+        // Both small rooms are floor from the start, only their doors are shut.
+        for (door, inside) in [(Bath, vec2(3., 6.4)), (Guest, vec2(-11., 17.2))] {
+            let p = door.center();
+            let (before, behind) = (p - Vec2::X * 0.6, p + Vec2::X * 0.6);
+            assert!(h.contains(before) && h.contains(behind) && h.contains(inside));
+            let mut open = h;
+            open.swing_open(door);
+            for _ in 0..45 {
+                open.step(Vec2::ZERO);
+            }
+            for k in 0..=24 {
+                let q = before.lerp(behind, k as f32 / 24.);
+                assert!(open.contains(q), "{door:?} {q}");
+            }
+            assert!(!open.contains(p + Vec2::Y) && !open.contains(p - Vec2::Y));
+        }
     }
 }

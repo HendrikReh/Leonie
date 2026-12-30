@@ -1,8 +1,13 @@
 //! The flat around the bedroom. art/wohnung builds the models, this file decides
 //! what the camera sees of them and moves everything that lives there.
 use super::*;
-use crate::home::{
-    BACK, Door, EAST, FRONT, HALL, KITCHEN, PARENTS, PIECES, Spring, WALLS, WEST, parents,
+use crate::{
+    bath::{BOWL, TUB},
+    heart::ease,
+    home::{
+        BACK, BATH, BATH_END, BIG_BED, CLOSET, CLOSET_EAST, CLOSET_SOUTH, Door, EAST, FRONT, HALL,
+        KITCHEN, PARENTS, PIECES, PORCH, SIDE, Spring, WALLS, WEST, bathroom, closet, parents,
+    },
 };
 use bevy::shape::{Aabb3d, RayCast3d};
 
@@ -21,10 +26,18 @@ pub(crate) enum Section {
     Plate,
     /// Floor of the parents' room, seen from there and from the hall
     Quarters,
-    /// Everything low in it. It only has to be there once the door opens.
-    Bedding,
+    /// The same in the bathroom, only while its door is open
+    Tiles,
+    /// Floor of the guest toilet
+    Matting,
+    /// Everything low in a room behind a door. It only has to be there once that opens.
+    Low(Vec2),
     /// Cover of the parents' room, seen from the living room and the kitchen
     Cover,
+    /// Cover of the bathroom, also seen from the parents' room and from the hall
+    Awning,
+    /// Cover of the guest toilet, seen from the entrance while its door is shut
+    Shade,
     /// Front and roof, seen from the garden
     Facade,
     /// Something upright at `at` that spans `size` on the floor. It sinks when it
@@ -52,8 +65,8 @@ pub(crate) struct Sight {
     away: bool,
     /// Can anyone look into the rooms behind the kitchen?
     ajar: bool,
-    /// And into the parents' room?
-    called: bool,
+    /// And into the parents' room, the bathroom and the guest toilet?
+    called: [bool; 3],
 }
 impl Sight {
     fn new(game: &Journey, eye: Vec3) -> Self {
@@ -66,7 +79,23 @@ impl Sight {
             ajar: game.feet.z > KITCHEN - 0.2 && !parents(game.feet.xz())
                 || game.home.amount(Door::Pantry) > 0.
                 || game.home.amount(Door::Entry) > 0.,
-            called: parents(game.feet.xz()) || game.home.amount(Door::Parents) > 0.,
+            called: [
+                parents(game.feet.xz()) || game.home.amount(Door::Parents) > 0.,
+                bathroom(game.feet.xz()) || game.home.amount(Door::Bath) > 0.,
+                closet(game.feet.xz()) || game.home.amount(Door::Guest) > 0.,
+            ],
+        }
+    }
+    /// Can anyone look into the room behind a door in which this stands?
+    fn opened(&self, at: Vec2) -> bool {
+        if parents(at) {
+            self.called[0]
+        } else if bathroom(at) {
+            self.called[1]
+        } else if closet(at) {
+            self.called[2]
+        } else {
+            self.ajar
         }
     }
     /// Does this upright part stand between the camera and Leonie?
@@ -99,12 +128,22 @@ impl Sight {
         let share = to.dot(way) / way.length_squared().max(0.01);
         (-0.2..0.88).contains(&share) && (to - way * share).length() < 2.3
     }
+    /// Would the cover of the room from `a` to `b` come between the camera and Leonie?
+    fn veiled(&self, a: Vec2, b: Vec2) -> bool {
+        (0..=24).any(|i| {
+            let p = self.eye.lerp(self.feet + Vec3::Y * 0.6, i as f32 / 24.);
+            let out = (a - p.xz()).max(p.xz() - b).max_element();
+            p.y < 4.0 && out < 0.05 || i == 0 && out < 0.5
+        })
+    }
     fn shows(&self, section: Section) -> bool {
         let Self { feet, eye, .. } = *self;
         // From the garden the house is closed. Once the camera has to stand
         // inside, front and roof make room.
         let closed = self.outside && eye.z < FRONT - 0.95;
         let lounge = self.flat && feet.x < EAST;
+        // The bathroom is only open towards the hall.
+        let hall = self.flat && feet.x >= EAST && !parents(feet.xz());
         !self.away
             && match section {
                 Bedroom => !self.outside && !lounge,
@@ -113,13 +152,47 @@ impl Sight {
                 Annex => self.shows(Backdrop) && !self.shows(Wing),
                 Lid | Cover => lounge && eye.x < EAST + 0.3,
                 Quarters => self.flat && !self.shows(Cover),
-                Bedding => self.called && self.shows(Quarters),
+                Tiles => hall && !self.shows(Awning),
+                Awning => {
+                    let shut = if lounge {
+                        self.shows(Cover)
+                    } else {
+                        !hall || !self.called[1]
+                    };
+                    self.flat && shut && !self.veiled(vec2(BATH, HALL), vec2(BATH_END, PARENTS))
+                }
+                // Seen from the pantry it would fill the foreground.
+                Shade => {
+                    let room = [vec2(SIDE, CLOSET), vec2(CLOSET_EAST, CLOSET_SOUTH)];
+                    self.flat
+                        && !self.called[2]
+                        && feet.x < SIDE
+                        && feet.z > KITCHEN
+                        && !self.veiled(room[0], room[1])
+                }
+                Matting => !self.shows(Shade) && self.shows(Wing),
+                Low(at) if parents(at) => self.opened(at) && self.shows(Quarters),
+                Low(at) if bathroom(at) => self.opened(at) && hall,
+                Low(at) => self.opened(at) && self.flat,
                 Plate => (lounge || self.outside && !closed) && !self.shows(Lid),
                 Facade => closed,
                 Upright(at, size) if parents(at - 0.1) => {
                     // From the hall it would fill the foreground.
                     let inside = lounge || parents(feet.xz());
                     self.shows(Quarters) && inside && !self.blocked(at, size)
+                }
+                Upright(at, size) if bathroom(at) || closet(at) => {
+                    // Nobody looks through the wall towards the camera, not even from
+                    // the side.
+                    let front = at.y >= CLOSET_SOUTH || bathroom(at) && at.y >= PARENTS;
+                    let shut = front && eye.z > at.y;
+                    self.shows(Low(at)) && !shut && !self.blocked(at, size)
+                }
+                // Beside the door of the guest toilet it would hide the open room.
+                Upright(at, _)
+                    if at.x == SIDE && at.y > PORCH && !closet(feet.xz()) && !self.shows(Shade) =>
+                {
+                    false
                 }
                 Upright(at, size) => {
                     // The rooms behind the kitchen would fill the foreground.
@@ -128,7 +201,7 @@ impl Sight {
                         && feet.z < KITCHEN
                         && eye.z > KITCHEN - 1.5;
                     // So would the hall while Leonie is still in her bedroom.
-                    let hall = at.y > HALL + 0.3
+                    let hall = at.y > HALL + 0.1
                         && !self.flat
                         && !self.outside
                         && feet.z < HALL
@@ -138,14 +211,13 @@ impl Sight {
                     !near && !hall && !front && !self.blocked(at, size)
                 }
                 Stored(at, size) => {
-                    let open = if parents(at) {
-                        self.called && !self.hidden_behind(at, size)
-                    } else {
-                        self.ajar
-                    };
-                    open && self.shows(Upright(at, size))
+                    // The narrow shelves of the pantry never hide her.
+                    let own = parents(at) || bathroom(at) || closet(at);
+                    self.opened(at)
+                        && !(own && self.hidden_behind(at, size))
+                        && self.shows(Upright(at, size))
                 }
-                Hanging(at) if parents(at) => self.shows(Bedding) && !self.covered(at),
+                Hanging(at) if parents(at) => self.shows(Low(at)) && !self.covered(at),
                 Hanging(at) => {
                     // Only the view of the flat passes under the lamps.
                     !self.flat || !self.covered(at)
@@ -206,13 +278,18 @@ pub(crate) fn animate(
         let mut hidden = !sight.shows(if d == Door::Glass {
             Upright(PANES.0, PANES.1)
         } else {
-            Upright(d.center(), vec2(d.width(), 0.1))
+            Upright(d.center(), d.span(0.1))
         });
         if d == Door::Glass {
             t.translation.x = d.center().x + d.width() * smooth;
         } else {
-            let sign = if d == Door::Bedroom { 1. } else { -1. };
-            t.rotation = Quat::from_rotation_y(sign * smooth * PI * 0.5);
+            // The model of every panel points to the right of its hinge.
+            let quarters = match d {
+                Door::Bedroom => smooth,
+                Door::Bath | Door::Guest => 1. - smooth,
+                _ => -smooth,
+            };
+            t.rotation = Quat::from_rotation_y(quarters * PI * 0.5);
             // Test the camera ray in hinge space as the panel turns.
             let inv = t.rotation.inverse();
             let local = RayCast3d::new(
@@ -274,6 +351,8 @@ fn leaf(id: &str) -> Option<Door> {
         "wohnung.Tuer.Pantry" => Door::Pantry,
         "wohnung.Tuer.Entry" => Door::Entry,
         "wohnung.Tuer.Parents" => Door::Parents,
+        "wohnung.Tuer.Bath" => Door::Bath,
+        "wohnung.Tuer.Guest" => Door::Guest,
         "wohnung.Glas.0" => Door::Glass,
         _ => return None,
     })
@@ -300,7 +379,22 @@ fn section(id: &str) -> Option<Section> {
         "Grundplatte" => Plate,
         "Elternboden" => Quarters,
         "Elternbett" | "Matratze" | "Bettkissen" | "Hausschuhe" | "Nachttische" | "Sessel"
-        | "Waeschekorb" | "Frisiertisch" => Bedding,
+        | "Waeschekorb" | "Frisiertisch" => Low(BIG_BED),
+        "Badboden" => Tiles,
+        "Beet" => Quarters,
+        "Baddeckel" => Awning,
+        "WCdeckel" => Shade,
+        "WCboden" => Matting,
+        "Wanne" | "Schaum" | "Ente" | "Dusche" | "Waschtisch" | "Handtuchregal" | "Badematte" => {
+            Low(TUB)
+        }
+        "Duschvorhang" => Stored(vec2(5.72, 5.78), vec2(0.84, 0.1)),
+        "Wal" => wall(18),
+        "Badspiegel" => wall(19),
+        "WC" | "Spuelkasten" | "WCwasser" | "Kette" | "Gaestebecken" | "Rollenhocker"
+        | "WCmatte" => Low(BOWL),
+        "WCbilder" => Stored(vec2(-10.85, CLOSET + 0.1), vec2(3.3, 0.2)),
+        "WCspiegel" => wall(22),
         "Elterndeckel" => Cover,
         "Nachtsterne" => wall(number?),
         "Spiegel" => Stored(vec2(EAST + 0.15, 11.85), vec2(0.2, 1.3)),
@@ -320,9 +414,9 @@ fn section(id: &str) -> Option<Section> {
         "Garderobe" | "Jacken" => Stored(vec2(-15.58, 15.92), vec2(0.4, 1.8)),
         "Rahmen" => {
             let d = leaf(&format!("wohnung.Tuer.{rest}"))?;
-            Upright(d.center(), vec2(d.width(), 0.2))
+            Upright(d.center(), d.span(0.2))
         }
-        "Zu" => wall([5, 11, 12][number?]),
+        "Zu" => wall(12),
         "Glas" if number? > 0 => Upright(PANES.0, PANES.1),
         "Vorhang" | "Vorhangstange" | "Ampeln" => Upright(PANES.0, PANES.1),
         "Lampe" => Hanging(vec2([-12.95, -11.45][number?], 5.64)),
@@ -342,6 +436,11 @@ enum Act {
     Lamp(f32),
     /// The lid dances on the soup.
     PotLid,
+    // The bathroom and the guest toilet
+    Foam,
+    Duck,
+    Chain,
+    Swirl,
     // Actors of the film on the screen
     Sun,
     Cloud(f32),
@@ -361,6 +460,10 @@ fn act(id: &str) -> Option<Act> {
         "Lampe.1" => Act::Lamp(1.7),
         "Sternenlampe" => Act::Lamp(0.8),
         "Topfdeckel" => Act::PotLid,
+        "Schaum" => Act::Foam,
+        "Ente" => Act::Duck,
+        "Kette" => Act::Chain,
+        "WCwasser" => Act::Swirl,
         "Film.Sonne" => Act::Sun,
         "Film.Wolke.0" => Act::Cloud(0.),
         "Film.Wolke.1" => Act::Cloud(2.6),
@@ -380,7 +483,8 @@ pub(crate) fn live(
     if !game.in_home() && !game.outside() {
         return;
     }
-    let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
+    let ahead = fixed.overstep_fraction();
+    let now = (game.tick as f32 + ahead) * 0.01;
     for (Living(act, home), mut t) in &mut things {
         match *act {
             Act::Pendulum => {
@@ -412,6 +516,48 @@ pub(crate) fn live(
                 t.translation = *home + Vec3::Y * 0.028 * hop;
                 t.rotation = Quat::from_rotation_z(0.07 * hop * (now * 9.).sin())
                     * Quat::from_rotation_y(0.04 * now);
+            }
+            Act::Foam => {
+                // It breathes a little and bulges when somebody falls into it.
+                let wave = game.sway(ahead);
+                let calm = 0.006 * (now * 1.1).sin();
+                t.scale = vec3(1. + 0.012 * wave, 1. + calm + 0.07 * wave, 1.);
+            }
+            Act::Duck => {
+                // It swims on the foam and makes room for everybody who sits there.
+                let wave = game.sway(ahead);
+                let mut at = home.xz() + 0.03 * vec2((now * 0.5).sin(), 0.5 * (now * 0.37).cos());
+                for who in [game.feet, game.heart.companion] {
+                    let away = at - who.xz();
+                    let near = away.length().max(0.01);
+                    at += away / near * (0.40 - near).max(0.);
+                }
+                let half = crate::bath::TUB_HALF - vec2(0.24, 0.24);
+                let at = at.clamp(crate::bath::TUB - half, crate::bath::TUB + half);
+                let bob = 0.008 * (now * 1.7).sin() + 0.07 * wave;
+                t.translation = vec3(at.x, home.y + bob, at.y);
+                t.rotation = Quat::from_rotation_y(0.22 * (now * 0.31).sin())
+                    * Quat::from_rotation_z(0.06 * (now * 1.7).cos() + 0.28 * wave);
+            }
+            Act::Chain => {
+                let (mut down, mut sway) = (0., 0.02 * (now * 1.1).sin());
+                if let Some(u) = game.rush(ahead) {
+                    let s = u * crate::bath::FLUSH as f32 * 0.01;
+                    down = ease(s, 0., 0.16) - ease(s, 0.30, 0.52);
+                    let free = (s - 0.4).max(0.);
+                    sway += 0.20 * (free * 7.5).sin() * (-free * 1.3).exp() * (1. - u);
+                }
+                t.translation = *home - Vec3::Y * 0.09 * down;
+                t.rotation = Quat::from_rotation_z(sway);
+            }
+            Act::Swirl => {
+                // The water runs away in a whirl, then the bowl fills again.
+                let u = game.rush(ahead).unwrap_or(0.);
+                let away = ease(u, 0.10, 0.45) - ease(u, 0.58, 0.95);
+                let turn = 0.25 * now + 5. * TAU * ease(u, 0.02, 0.85);
+                t.translation = *home - Vec3::Y * 0.05 * away;
+                t.scale = vec3(1. - 0.42 * away, 1. + 3. * away, 1. - 0.42 * away);
+                t.rotation = Quat::from_rotation_y(-turn);
             }
             Act::Sun => t.rotation = Quat::from_rotation_x(0.22 * now),
             Act::Cloud(phase) => {
@@ -453,10 +599,11 @@ pub(super) fn build(k: &mut Kit, server: &AssetServer) {
     ));
     for (x0, z0, x1, z1) in [
         (WEST, FRONT, EAST, KITCHEN),
-        (EAST, HALL, 0.6, 7.5),
-        (WEST, KITCHEN, -12.5, 17.2),
-        (-12., KITCHEN, EAST, 15.7),
-        (EAST, PARENTS, 0.6, BACK),
+        (EAST, HALL, BATH_END, PARENTS),
+        (WEST, KITCHEN, SIDE, PORCH),
+        (SIDE, KITCHEN, EAST, CLOSET),
+        (SIDE, CLOSET, CLOSET_EAST, CLOSET_SOUTH),
+        (EAST, PARENTS, BATH, BACK),
     ] {
         k.solid(
             vec3((x0 + x1) / 2., -0.16, (z0 + z1) / 2.),
@@ -498,6 +645,9 @@ pub(super) fn build(k: &mut Kit, server: &AssetServer) {
         (vec3(-2.6, 3.4, 10.6), 46000., 6.5, 0xffe0c4),
         (vec3(-6.42, 1.25, 8.1), 9000., 2.8, 0xffc98a),
         (vec3(-3.38, 1.25, 8.1), 9000., 2.8, 0xffc98a),
+        // The bathroom and the guest toilet
+        (vec3(3.4, 3.3, 6.2), 46000., 6., 0xfff0dc),
+        (vec3(-10.9, 3.3, 17.5), 34000., 5., 0xffe6d8),
     ] {
         k.commands.spawn((
             PointLight {
@@ -553,12 +703,16 @@ mod tests {
         let cook = sight(vec3(-10., 0.01, 9.5), vec3(-10., 7.2, 15.9));
         assert!(cook.shows(wall(0)) && cook.shows(wall(1)));
         // Partition to the pantry and the walls behind it
-        for i in [8, 10, 11, 13] {
+        for i in [8, 10, 11, 13, 21, 22, 23] {
             assert!(!cook.shows(wall(i)), "{i}");
         }
         // The hall stays out of the view of the bedroom.
         let slide = sight(vec3(-1.9, 0.01, 2.6), vec3(-1.9, 6.6, 9.4));
-        assert!(!slide.shows(wall(5)) && !slide.shows(wall(6)));
+        assert!(
+            [5, 6, 17, 18, 19, 20]
+                .iter()
+                .all(|i| !slide.shows(wall(*i)))
+        );
         // Shelves behind closed doors cost nothing until Leonie goes there.
         let shelf = section("wohnung.Vorratsregal").unwrap();
         assert!(!cook.shows(shelf));
@@ -607,6 +761,72 @@ mod tests {
         for feet in [crate::garden::at(0., 0.01, 2.), vec3(0., 0.01, 2.)] {
             let s = see(feet, true);
             assert!([floor, bed, closet, cover].iter().all(|x| !s.shows(*x)));
+        }
+    }
+
+    #[test]
+    fn bathroom_and_guest_toilet_open_only_with_their_doors() {
+        let of = |id: &str| section(&format!("wohnung.{id}")).unwrap();
+        let see = |feet: Vec3, door: Option<Door>| {
+            let mut game = Journey::default();
+            game.feet = feet;
+            if let Some(door) = door {
+                game.home.swing_open(door);
+                (0..50).for_each(|_| game.home.step(feet.xz()));
+            }
+            Sight::new(&game, feet + vec3(0., 5.4, 4.1))
+        };
+        let (tiles, foam, cover) = (of("Badboden"), of("Schaum"), of("Baddeckel"));
+        let (curtain, end) = (of("Duschvorhang"), of("Wand.19"));
+        let hall = vec3(-0.8, 0.01, 6.);
+        let s = see(hall, None);
+        assert!(s.shows(cover) && !s.shows(tiles) && !s.shows(foam) && !s.shows(end));
+        let s = see(hall, Some(Door::Bath));
+        assert!([tiles, foam, curtain, end].iter().all(|x| s.shows(*x)));
+        // Inside, only what stands between her and the camera makes room.
+        let s = see(vec3(3.2, 0.01, 6.4), None);
+        assert!(
+            [tiles, foam, curtain, end, of("Wal")]
+                .iter()
+                .all(|x| s.shows(*x))
+        );
+        assert!(!s.shows(of("Wand.20")) && !s.shows(cover));
+        assert!(!see(hall, Some(Door::Bath)).shows(of("Wand.20")));
+        assert!(!see(vec3(5.7, 0.01, 5.2), None).shows(curtain));
+        // The parents' room and the kitchen only see its cover.
+        for feet in [vec3(-1., 0.01, 9.), vec3(-9.6, 0.01, 9.6)] {
+            let s = see(feet, Some(Door::Bath));
+            assert!(s.shows(cover) && !s.shows(tiles) && !s.shows(foam) && !s.shows(end));
+        }
+        let (bowl, wall) = (of("WC"), of("Wand.22"));
+        let entry = vec3(-13.6, 0.01, 16.4);
+        // No cover comes between her and a camera that was turned.
+        let turned = |feet: Vec3, side: f32| {
+            let mut game = Journey::default();
+            game.feet = feet;
+            Sight::new(&game, feet + vec3(side, 5.4, 2.9))
+        };
+        assert!(!turned(hall, 2.9).shows(cover) && turned(hall, 2.9).shows(tiles));
+        assert!(turned(hall, -2.9).shows(cover));
+        let (floor, lid) = (of("WCboden"), of("WCdeckel"));
+        assert!(!turned(vec3(-13.6, 0.01, 16.4), 2.9).shows(lid));
+        let s = see(entry, None);
+        assert!(s.shows(lid) && !s.shows(bowl) && !s.shows(wall) && !s.shows(floor));
+        let s = see(entry, Some(Door::Guest));
+        assert!(!s.shows(lid) && s.shows(bowl) && s.shows(floor));
+        assert!(!see(vec3(-9.6, 0.01, 14.), None).shows(lid));
+        let s = see(vec3(-10.8, 0.01, 17.4), None);
+        assert!(s.shows(bowl) && s.shows(wall) && s.shows(floor));
+        assert!(!s.shows(of("Wand.23")) && !s.shows(lid));
+        for feet in [crate::garden::at(0., 0.01, 2.), vec3(0., 0.01, 2.)] {
+            for door in [Door::Bath, Door::Guest] {
+                let s = see(feet, Some(door));
+                assert!(
+                    [tiles, foam, cover, end, bowl, wall]
+                        .iter()
+                        .all(|x| !s.shows(*x))
+                );
+            }
         }
     }
 
@@ -670,6 +890,13 @@ mod tests {
             ("Frisiertisch", 22, 0.06),
             ("Sessel", 23, 0.06),
             ("Waeschekorb", 24, 0.08),
+            ("Wanne", 25, 0.06),
+            ("Duschvorhang", 26, 0.08),
+            ("Waschtisch", 27, 0.06),
+            ("Handtuchregal", 28, 0.06),
+            ("WC", 29, 0.08),
+            ("Gaestebecken", 30, 0.06),
+            ("Rollenhocker", 31, 0.06),
         ] {
             let p = &PIECES[piece];
             let (lo, hi) = bounds(id);
@@ -697,6 +924,23 @@ mod tests {
             "Spiegel",
             "Sternenvorhang",
             "Sternenlampe",
+            "Badboden",
+            "Baddeckel",
+            "WCdeckel",
+            "WCboden",
+            "Beet",
+            "Schaum",
+            "Ente",
+            "Dusche",
+            "Wal",
+            "Badspiegel",
+            "WCwasser",
+            "Spuelkasten",
+            "Badematte",
+            "WCmatte",
+            "Kette",
+            "WCbilder",
+            "WCspiegel",
         ] {
             bounds(id);
             assert!(
@@ -704,10 +948,13 @@ mod tests {
                     || act(&format!("wohnung.{id}")).is_some()
             );
         }
-        for d in ["Bedroom", "Pantry", "Entry", "Parents"] {
+        for d in ["Bedroom", "Pantry", "Entry", "Parents", "Bath", "Guest"] {
             let door = leaf(&format!("wohnung.Tuer.{d}")).unwrap();
             let (lo, hi) = bounds(&format!("Tuer.{d}"));
-            assert!((lo.x + 1. - door.center().x).abs() < 0.05 && hi.x - lo.x < 2.05);
+            // The hinge sits at the left end or at the one towards the camera.
+            let hinge = door.center() + door.span(0.) * if door.sideways() { 0.5 } else { -0.5 };
+            assert!((lo.x - hinge.x).abs() < 0.05 && hi.x - lo.x < 2.05, "{d}");
+            assert!(((lo.z + hi.z) * 0.5 - hinge.y).abs() < 0.05, "{d}");
         }
     }
 }

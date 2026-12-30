@@ -8,7 +8,7 @@
 //! A round only leads Ina, the words and the camera. Leonie keeps her own controls,
 //! except while she covers her eyes and for the few steps into the hug.
 use crate::{
-    Journey, garden,
+    Journey, bath, garden,
     glide::noise,
     heart::ease,
     home::Door,
@@ -241,7 +241,15 @@ impl Journey {
             || self.led().is_none()
                 && matches!(
                     action,
-                    I::Up | I::Down | I::Slide | I::Door(_) | I::Leave | I::Return | I::Play(_)
+                    I::Up
+                        | I::Down
+                        | I::Slide
+                        | I::Door(_)
+                        | I::Tub
+                        | I::Flush
+                        | I::Leave
+                        | I::Return
+                        | I::Play(_)
                 )
     }
 
@@ -310,10 +318,21 @@ impl Journey {
         let round = self.games.round.as_mut().unwrap();
         round.place = place;
         let at = spots::ALL[place].at;
+        if let Some(door) = spots::ALL[place].room().lock() {
+            // Whoever hides there has left it open.
+            self.home.swing_open(door);
+            for _ in 0..50 {
+                self.home.step(self.feet.xz());
+            }
+        }
         for _ in 0..ticks {
             self.tick += 1;
             if sport == Sport::Hide && !leads {
-                self.feet = at + Vec3::Y * 0.01;
+                if !bath::over(at.xz(), 0.) {
+                    self.feet = at + Vec3::Y * 0.01;
+                } else if !self.in_foam() {
+                    self.stage_bath();
+                }
             }
             self.previous = self.feet;
             if sport == Sport::Tag && leads && ticks > 200 {
@@ -563,6 +582,11 @@ impl Journey {
             (s, on * share)
         })
     }
+    /// The round is over, and both come together.
+    pub(crate) fn called_out(&self) -> bool {
+        let round = self.games.round.as_ref();
+        round.is_some_and(|r| r.phase == Phase::End)
+    }
     /// The middle between both while they laugh about the end of a round
     pub fn laughing(&self) -> Option<Vec3> {
         let round = self.games.round.as_ref()?;
@@ -701,7 +725,7 @@ impl Journey {
             }
             let time = (end.saturating_sub(t + 40)) as f32 * DT;
             let pace = (left / time.max(0.2)).clamp(2.8, 6.6);
-            let want = self.walk(&mut round.way, pace);
+            let want = self.walk(round.area, &mut round.way, pace);
             self.move_ina(round.area, want, self.feet.xz());
             if t >= end {
                 // The doors on her way stay open. That is a hint.
@@ -777,12 +801,15 @@ impl Journey {
         // Which place Leonie sits in
         let nest = (self.feet.y < 0.5 && self.grounded && self.riding().is_none())
             .then(|| {
+                // Everywhere in the foam she is hidden, but not beside the tub.
+                let gap = |i: usize| match bath::over(all[i].at.xz(), 0.) {
+                    true if self.in_foam() => 0.,
+                    true => f32::MAX,
+                    false => all[i].at.xz().distance(here),
+                };
                 (0..all.len())
-                    .filter(|i| all[*i].at.xz().distance(here) < NEST)
-                    .min_by(|a, b| {
-                        let gap = |i: usize| all[i].at.xz().distance(here);
-                        gap(*a).total_cmp(&gap(*b))
-                    })
+                    .filter(|i| gap(*i) < NEST)
+                    .min_by(|a, b| gap(*a).total_cmp(&gap(*b)))
             })
             .flatten();
         round.nest = match (nest, round.nest) {
@@ -873,7 +900,7 @@ impl Journey {
             round.replan = self.tick + 1300;
         }
         let pace = if near { STROLL } else { HURRY };
-        let want = self.walk(&mut round.way, pace);
+        let want = self.walk(round.area, &mut round.way, pace);
         self.move_ina(round.area, want, goal);
         let stop = if last { 0.9 } else { 0.7 };
         if ina.distance(goal) < stop || round.way.is_empty() || self.tick > round.replan {
@@ -933,9 +960,10 @@ impl Journey {
             let n = (noise(self.tick as u32 ^ salt) * all.len() as f32) as usize;
             all.get(n).map(|p| p.1)
         };
-        let (other, same) = (wrong(false), wrong(true));
+        let (mut other, same) = (wrong(false), wrong(true));
         let mut plan: Vec<_> = pick(313, &other).into_iter().collect();
-        // Bricks can close every other place of a room.
+        // Bricks can close every other place of a room, and the guest toilet has none.
+        other.retain(|p| !plan.contains(&p.1));
         plan.extend(pick(717, &same).or_else(|| other.last().map(|p| p.1)));
         plan.push(right);
         plan
@@ -1002,7 +1030,7 @@ impl Journey {
         // In the end she only trots, so that small children catch her as well.
         let spent = ease(t as f32, 2300., 3300.);
         let pace = 5.3 - 2.7 * tired - 1.3 * spent + dash * fresh;
-        let run = self.along(&mut round.way, pace);
+        let run = self.along(round.area, &mut round.way, pace);
         // Zigzag, wide turns far away and small ones with Leonie at her heels
         let bend = 0.55 * ((gap - 1.) / 2.).clamp(0.2, 1.) * (t as f32 * 0.062).sin();
         let want = Vec2::from_angle(bend).rotate(run);
@@ -1076,7 +1104,7 @@ impl Journey {
         let want = if round.teases {
             Vec2::ZERO
         } else {
-            self.along(&mut round.way, pace)
+            self.along(round.area, &mut round.way, pace)
         };
         self.move_ina(round.area, want, here);
         false
@@ -1089,8 +1117,9 @@ impl Journey {
     fn laugh(&mut self, round: &mut Round) -> bool {
         let t = self.tick - round.since;
         let (here, ina) = (self.feet.xz(), self.heart.companion.xz());
-        // Up on the tower and in the air she first comes down by herself.
-        let low = self.grounded && self.riding().is_none() && self.feet.y < 0.9;
+        // Up on the tower and in the air she first comes down by herself, and she
+        // climbs out of the tub.
+        let low = self.grounded && self.riding().is_none() && !self.bathing() && self.feet.y < 0.9;
         if round.down.is_none() && low {
             round.down = Some(self.tick);
             let ground = Ground::new(round.area, self);
@@ -1127,7 +1156,7 @@ impl Journey {
         let want = if t < start {
             Vec2::ZERO
         } else {
-            self.walk(&mut round.way, 3.4)
+            self.walk(round.area, &mut round.way, 3.4)
         };
         self.move_ina(round.area, want, here);
         if round.steps.is_empty() && self.speed < 0.3 {
@@ -1150,8 +1179,8 @@ impl Journey {
 
     /// The next steps of a way. Ina opens the doors on it and waits until she fits
     /// through.
-    fn walk(&mut self, way: &mut Vec<Vec2>, pace: f32) -> Vec2 {
-        let want = self.along(way, pace);
+    fn walk(&mut self, area: Area, way: &mut Vec<Vec2>, pace: f32) -> Vec2 {
+        let want = self.along(area, way, pace);
         let at = self.heart.companion.xz();
         let Some((door, gap)) = next_door(at, way) else {
             return want;
@@ -1165,12 +1194,23 @@ impl Journey {
             want
         }
     }
-    fn along(&self, way: &mut Vec<Vec2>, pace: f32) -> Vec2 {
+    fn along(&self, area: Area, way: &mut Vec<Vec2>, pace: f32) -> Vec2 {
         let at = self.heart.companion.xz();
-        while way
-            .first()
-            .is_some_and(|p| p.distance(at) < if way.len() > 1 { 0.24 } else { 0.10 })
+        let ground = Ground::new(area, self);
+        // A turn at full speed can carry her a little off a narrow way.
+        if self.tick.is_multiple_of(10)
+            && let (Some(next), Some(end)) = (way.first(), way.last())
+            && !ground.clear(at, *next)
+            && let Some(new) = ground.way(at, *end)
         {
+            *way = new;
+        }
+        // Round a corner only once the next piece is free, or the wall holds her.
+        while let Some(gap) = way.first().map(|p| p.distance(at)) {
+            let on = way.get(1).is_some_and(|q| ground.clear(at, *q));
+            if gap > if on { 0.24 } else { 0.10 } {
+                break;
+            }
             way.remove(0);
         }
         let Some(p) = way.first() else {
@@ -1222,7 +1262,7 @@ fn floor(p: Vec2) -> f32 {
     if garden::outdoors(p) {
         garden::floor(p)
     } else {
-        0.
+        bath::rise(p.xz())
     }
 }
 

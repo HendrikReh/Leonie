@@ -3,10 +3,11 @@
 use super::rooms::{Room, heart_door};
 use crate::{
     Journey,
+    bath::{self, TUB},
     bricks::{CHEST, CHEST_TURN},
     enchantment::BUNNIES,
     garden::{self, at},
-    home::{Home, PIECES},
+    home::{Door, Home, PIECES},
     lumies::BUBBLE,
     playground::{self, SAND, SAND_HALF, SWING},
 };
@@ -79,12 +80,20 @@ impl Area {
             Transform::from_translation(CHEST + Vec3::Y * 0.48)
                 .with_rotation(Quat::from_rotation_y(CHEST_TURN)),
         ));
-        all.extend(PIECES.iter().map(|p| {
+        // Whoever hides in the tub climbs over its edge.
+        let around = PIECES.iter().filter(|p| p.at != TUB);
+        all.extend(around.map(|p| {
             block((
                 vec3(p.at.x, p.height * 0.5, p.at.y),
                 vec3(p.size.x, p.height, p.size.y),
             ))
         }));
+        // The open door of the guest toilet, because somebody can stand behind it
+        let leaf = Door::Guest.center() + vec2(1., 1.);
+        all.push(block((
+            vec3(leaf.x, 1.45, leaf.y),
+            vec3(Door::Guest.width(), 2.9, 0.08),
+        )));
         all
     }
 
@@ -149,6 +158,8 @@ fn part(p: Vec2) -> u8 {
         Room::Pantry | Room::Entry => 2,
         Room::Garden | Room::Playground => 3,
         Room::Parents => 4,
+        Room::Bath => 5,
+        Room::Guest => 6,
     }
 }
 
@@ -171,7 +182,7 @@ impl Map {
     fn measure(area: Area) -> Self {
         let (low, high) = match area {
             // The same grid as in the garden, so both maps agree there
-            Area::Everywhere => (at(-9.5, 0., -5.).xz(), vec2(at(22., 0., 0.).x, 17.5)),
+            Area::Everywhere => (at(-9.5, 0., -5.).xz(), vec2(at(22., 0., 0.).x, 19.5)),
             Area::Garden => (at(-9., 0., -5.).xz(), at(22., 0., 7.75).xz()),
         };
         let size = ((high - low) / CELL).ceil().as_ivec2();
@@ -194,6 +205,7 @@ impl Map {
                 .iter()
                 .filter(|(c, half, _)| ((p - c) / half).length() < 1.)
                 .map(|d| d.2)
+                .chain(bath::over(p, GIRTH).then_some(12))
                 .max();
             map.price.push(if free { slow.unwrap_or(1) } else { 0 });
             map.tall.push(near(p, 1.25, 0.2));

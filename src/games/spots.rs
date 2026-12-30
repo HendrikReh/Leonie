@@ -1,7 +1,11 @@
 //! The hiding places. Leonie and Ina share them, so whoever has seen Ina in one of
 //! them knows a new place for herself.
 use super::rooms::Room;
-use crate::{garden::at, movement::TENT};
+use crate::{
+    bath::{self, TUB},
+    garden::at,
+    movement::TENT,
+};
 use bevy::prelude::*;
 
 pub struct Spot {
@@ -22,8 +26,9 @@ const fn spot(at: Vec3, flag: Vec3) -> Spot {
 /// This one needs a view of its own.
 pub const BELOW_SLIDE: usize = 1;
 
-/// Every room has at least two of them, so that Ina can look into a wrong one first.
-pub const ALL: [Spot; 27] = [
+/// Every room but the guest toilet has at least two of them, so that Ina can look into
+/// a wrong one first.
+pub const ALL: [Spot; 30] = [
     // ---- Bedroom
     // In the den, between the ladder and the slide
     spot(vec3(-3.95, 0., -2.85), vec3(-3.32, 0.62, -1.66)),
@@ -68,7 +73,7 @@ pub const ALL: [Spot; 27] = [
     // Below the jackets, at the end of the bench
     spot(vec3(-15.35, 0., 14.55), vec3(-15.45, 1.10, 14.95)),
     // In the corner beside the front door
-    spot(vec3(-13.10, 0., 16.45), vec3(-13.00, 1.05, 16.75)),
+    spot(vec3(-15.50, 0., 17.50), vec3(-15.62, 1.05, 17.78)),
     // ---- Parents' room
     // Beside the big bed
     spot(vec3(-6.70, 0., 9.05), vec3(-6.42, 1.00, 8.35)),
@@ -90,4 +95,16 @@ pub const ALL: [Spot; 27] = [
     spot(at(14.90, 0., -4.05), at(14.90, 1.62, -3.42)),
     // Behind the tower
     spot(at(18.55, 0., -4.45), at(18.62, 1.05, -4.02)),
+    // ---- Bathroom
+    // In the foam of the tub
+    spot(
+        vec3(TUB.x, bath::NEST, TUB.y),
+        vec3(TUB.x + 0.42, 0.72, TUB.y + 0.2),
+    ),
+    // Behind the shower curtain
+    spot(vec3(5.72, 0., 5.20), vec3(5.24, 1.05, 5.62)),
+    // ---- Guest toilet
+    // Behind its open door, seen from the hall. The panel makes room for Leonie once
+    // she comes in.
+    spot(vec3(-10.85, 0., 17.50), vec3(-10.40, 1.05, 17.80)),
 ];

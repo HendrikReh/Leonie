@@ -395,7 +395,7 @@ fn adjust(
             }
         }
     }
-    if g.in_round() {
+    if g.in_round() || g.in_foam() {
         games(&g, &rigs, &mut joints);
     }
     if g.says(Who::Leonie) {
@@ -437,7 +437,9 @@ fn games(
     joints: &mut Query<(&Name, &AnimatedBy, &mut Transform)>,
 ) {
     let covers = [g.leonie_peeks_not(0.), g.ina_peeks_not(0.)];
-    let low = [g.ducked(0.), g.ina_ducked()];
+    // In the foam both sit down.
+    let foam = if g.in_foam() && !g.in_round() { 1. } else { 0. };
+    let low = [g.ducked(0.).max(g.soak(0.)), g.ina_ducked().max(foam)];
     for (name, by, mut bone) in joints {
         let Ok(rig) = rigs.get(by.0) else { continue };
         let i = usize::from(rig.0 == Actor::Ina);

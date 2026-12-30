@@ -1,4 +1,5 @@
 mod actors;
+mod bath;
 mod bricks;
 mod climb;
 mod controls;

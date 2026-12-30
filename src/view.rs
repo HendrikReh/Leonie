@@ -283,13 +283,16 @@ fn present(
                     )
                 } else if game.in_home() && !hug {
                     let tight = pos.x >= crate::home::EAST || pos.z >= crate::home::KITCHEN;
+                    let far = if tight {
+                        vec3(0., 5.4, 4.1)
+                    } else {
+                        vec3(0., 6.6, 6.4)
+                    };
+                    // Closer to the nose that looks out of the foam
+                    let close = game.soak(0.);
                     (
                         game.watched(pos).with_y(0.66 + pos.y * 0.48),
-                        if tight {
-                            vec3(0., 5.4, 4.1)
-                        } else {
-                            vec3(0., 6.6, 6.4)
-                        },
+                        far.lerp(vec3(0., 3.1, 3.6), close),
                     )
                 } else if hug {
                     (pos + Vec3::Y * 0.74, Vec3::new(0., 0.85, 3.62))
@@ -368,6 +371,7 @@ fn present(
                 let pose = game.play_pose();
                 t.translation =
                     pos + offset + Vec3::Y * (0.006 + if game.grounded { spring } else { 0. });
+                t.translation.y -= game.foam_depth(fixed.overstep_fraction());
                 let impact = game.magic.impact.map_or(0., |(start, _)| {
                     let u = ((game.tick - start) as f32 / 26.).min(1.);
                     0.17 * (u * std::f32::consts::PI).sin()

@@ -650,6 +650,12 @@ fn home(p: &mut Painter, game: &Journey) {
     if crate::home::parents(game.feet.xz()) {
         night(p, game);
     }
+    if crate::home::bathroom(game.feet.xz()) || game.home.open(crate::home::Door::Bath) {
+        froth(p, game);
+    }
+    if crate::home::closet(game.feet.xz()) {
+        rushing(p, game);
+    }
     if game.awake() {
         let feet = game.feet + Vec3::Y * 1.2;
         for m in p.field(71, 16, feet, vec3(4., 1.3, 3.), vec3(0.05, 0.04, 0.)) {
@@ -658,6 +664,85 @@ fn home(p: &mut Painter, game: &Journey) {
                 .max(0.)
                 .powi(3);
             p.spot(Shape::Star, m.at, 0.05, m.seed, GOLD, on * m.fade);
+        }
+    }
+}
+
+/// Soap bubbles rise from the tub. A few are always on their way, and many more after
+/// somebody has moved in the foam.
+fn froth(p: &mut Painter, game: &Journey) {
+    use crate::bath::{FOAM, RISE, TUB, TUB_HALF};
+    let tick = p.now * 100.;
+    for i in 0..64u32 {
+        let h = |k: u32| noise(2700 + i * 11 + k);
+        let life = RISE as f32 * (0.55 + 0.45 * h(0));
+        let turns = tick / life + h(1);
+        let (round, u) = (turns.floor(), turns.fract());
+        let birth = tick - u * life;
+        if i >= 5 && !game.frothy(birth) {
+            continue;
+        }
+        // Every time from another place
+        let g = |k: u32| noise(2700 + i * 11 + k + 977 * (round as u32 % 4096));
+        let from = TUB + TUB_HALF * vec2(1.7 * g(5) - 0.85, 1.4 * g(6) - 0.7);
+        let swing = p.now * (0.7 + 0.5 * h(7)) + h(8) * TAU;
+        let at = vec3(from.x, FOAM + 0.08, from.y)
+            + vec3(
+                0.34 * u * (g(9) - 0.5) + 0.10 * u * swing.sin(),
+                2.35 * u.powf(0.9),
+                0.55 * u * g(10) + 0.08 * u * (swing * 0.8).cos(),
+            );
+        let r = (0.030 + 0.055 * h(2) * h(3)) * (u * 9.).min(1.) * ((1. - u) * 40.).min(1.);
+        if r > 0.004 {
+            let color = vec3(p.now * 0.12 + h(3), 0., 0.);
+            let (right, up) = (p.right * r, p.up * r);
+            p.sheet
+                .quad(Shape::Soap, at - p.origin, right, up, color.extend(1.));
+        }
+        // It bursts into a glint.
+        if u > 0.985 {
+            p.spot(Shape::Star, at, 0.06, h(4), vec3(0.8, 0.95, 1.), 0.8);
+        }
+    }
+}
+
+/// Soap bubbles and hearts whirl out of the bowl while the water rushes.
+fn rushing(p: &mut Painter, game: &Journey) {
+    use crate::bath::{BOWL, FLUSH};
+    let Some(u) = game.rush(p.now * 100. - game.tick as f32) else {
+        return;
+    };
+    let s = u * FLUSH as f32 * 0.01;
+    for i in 0..22u32 {
+        let h = |k: u32| noise(3500 + i * 7 + k);
+        let v = (s - 0.35 - 0.09 * i as f32) / (1.3 + 0.5 * h(0));
+        if !(0. ..1.).contains(&v) {
+            continue;
+        }
+        let turn = 1.3 * i as f32 + 3.6 * v;
+        let wide = 0.09 + 0.52 * v;
+        let at = vec3(
+            BOWL.x + wide * turn.sin(),
+            0.44 + 1.75 * v,
+            BOWL.y + 0.12 + wide * turn.cos(),
+        );
+        if i % 3 == 0 {
+            let hue = [ROSE, GOLD, MINT, LILAC][i as usize / 3 % 4];
+            let size = 0.07 + 0.03 * h(1);
+            p.spot(
+                Shape::Heart,
+                at,
+                size,
+                0.4 * turn.sin(),
+                hue,
+                (v * PI).sin(),
+            );
+        } else {
+            let r = (0.035 + 0.05 * h(1)) * (v * 9.).min(1.) * ((1. - v) * 30.).min(1.);
+            let color = vec3(p.now * 0.12 + h(3), 0., 0.);
+            let (right, up) = (p.right * r, p.up * r);
+            p.sheet
+                .quad(Shape::Soap, at - p.origin, right, up, color.extend(1.));
         }
     }
 }
