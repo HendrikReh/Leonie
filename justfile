@@ -83,6 +83,18 @@ capture *routes: build-playtest
 inventory:
     python3 tools/r0.py inventory
 
+# Build the standalone app for this Mac and check its contents.
+package:
+    python3 tools/package.py
+
+# Sign and notarize the app and write the ZIP for download. Uploads nothing to GitHub.
+release:
+    python3 tools/package.py --release
+
+# Take the pictures and the film for the project page again.
+pages: build-playtest
+    python3 tools/pages.py
+
 # Compile the regular executable for packaging. No bundle or signing step.
 build-package:
     cargo build --release --locked --target-dir "{{root}}/package"

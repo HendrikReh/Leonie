@@ -52,6 +52,17 @@ use controls::{Actions, Menu};
 use movement::Journey;
 use settings::Profiles;
 
+/// The app for download keeps its files in Contents/Resources beside the program.
+/// Everywhere else Bevy looks in the project folder.
+fn assets() -> String {
+    let bundled = || {
+        let program = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let folder = program.parent()?.parent()?.join("Resources/assets");
+        folder.is_dir().then_some(folder)?.to_str().map(Into::into)
+    };
+    bundled().unwrap_or_else(|| "assets".into())
+}
+
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--diagnose")) {
         if settings::export_diagnostics().is_err() {
@@ -78,59 +89,64 @@ fn main() {
         std::process::exit(2)
     });
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+    let window = WindowPlugin {
         primary_window: Some(Window {
             title: "Leonie & Ina – Das Geheimnis der Zaubersteine".into(),
             resolution: (1280, 800).into(),
             ..default()
         }),
         ..default()
-    }))
-    .add_plugins(PhysicsPlugins::default())
-    .add_plugins(clock::Clocks)
-    .insert_resource(profiles)
-    .add_systems(Last, settings::drain_saves)
-    .init_resource::<Journey>()
-    .init_resource::<Menu>()
-    .init_resource::<Actions>()
-    .add_plugins((
-        controls::Controls,
-        movement::Movement,
-        view::Presentation,
-        actors::Actors,
-        fabric::Fabrics,
-        glide::Gliding,
-        ui::Interface,
-        voice::Voices,
-        sound::Sounds,
-        world::Worlds,
-        props::Props,
-        sky::Skies,
-        motes::Motes,
-        bricks::show::Building,
-        (playground::show::Playing, games::show::Rounds),
-    ))
-    .add_systems(Startup, room::build)
-    .add_systems(
-        Update,
-        (
-            (room::home::bind, room::home::animate, room::home::live)
-                .chain()
-                .after(view::Presenting),
-            room::outdoors::animate,
-            room::enchanted::animate,
-            room::passage::animate,
-            room::blossoms::animate,
-            room::luna::animate,
-            room::owl::animate,
+    };
+    let files = AssetPlugin {
+        file_path: assets(),
+        ..default()
+    };
+    app.add_plugins(DefaultPlugins.set(window).set(files))
+        .add_plugins(PhysicsPlugins::default())
+        .add_plugins(clock::Clocks)
+        .insert_resource(profiles)
+        .add_systems(Last, settings::drain_saves)
+        .init_resource::<Journey>()
+        .init_resource::<Menu>()
+        .init_resource::<Actions>()
+        .add_plugins((
+            controls::Controls,
+            movement::Movement,
+            view::Presentation,
+            actors::Actors,
+            fabric::Fabrics,
+            glide::Gliding,
+            ui::Interface,
+            voice::Voices,
+            sound::Sounds,
+            world::Worlds,
+            props::Props,
+            sky::Skies,
+            motes::Motes,
+            bricks::show::Building,
+            (playground::show::Playing, games::show::Rounds),
+        ))
+        .add_systems(Startup, room::build)
+        .add_systems(
+            Update,
             (
-                room::crown::animate,
-                room::glade::animate,
-                room::glade::veil,
+                (room::home::bind, room::home::animate, room::home::live)
+                    .chain()
+                    .after(view::Presenting),
+                room::outdoors::animate,
+                room::enchanted::animate,
+                room::passage::animate,
+                room::blossoms::animate,
+                room::luna::animate,
+                room::owl::animate,
+                (
+                    room::crown::animate,
+                    room::glade::animate,
+                    room::glade::veil,
+                ),
+                room::lumies::doze,
             ),
-            room::lumies::doze,
-        ),
-    );
+        );
     #[cfg(feature = "content-dev")]
     app.add_systems(PreUpdate, content::dev::inspect.after(controls::read_input));
     #[cfg(feature = "playtest")]
@@ -140,6 +156,10 @@ fn main() {
     #[cfg(feature = "playtest")]
     app.add_systems(PostStartup, playtest::prepare_capture)
         .add_systems(Last, playtest::check_hug)
+        .add_systems(
+            PostUpdate,
+            playtest::clip.before(TransformSystems::Propagate),
+        )
         .add_systems(
             PreUpdate,
             playtest::drive

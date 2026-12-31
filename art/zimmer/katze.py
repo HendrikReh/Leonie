@@ -1,4 +1,4 @@
-"""The tall carved cat beside the slide, after the wooden figure of the family:
+"""The tall carved wooden cat beside the slide:
 a slim body, black pointed ears, slanted blue eyes, a black muzzle with a white
 rim, an open yellow waistcoat, a black belt and red trousers.
 

@@ -39,8 +39,8 @@ mod start;
 mod toys;
 
 pub(crate) use assertions::check_hug;
-pub(crate) use capture::prepare_capture;
 use capture::{CaptureTarget, capture};
+pub(crate) use capture::{clip, prepare_capture};
 use climb::climb_route;
 pub(crate) use gallery::gallery;
 use games::games_route;

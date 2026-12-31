@@ -125,3 +125,9 @@ The delivery column identifies the main evidence owners. Cross-cutting decisions
 | ARCH-098 | Report delivery, architecture, compatibility, checks, performance, privacy, docs, risks, family verification and Beads status per milestone. | Leonie-k87.12.3 |
 | ARCH-099 | Independently review high-impact storage, concurrency, scheduling, unloading, packaging, recording and architecture changes. Verify resulting fixes. | Leonie-k87.12.3 |
 | ARCH-100 | Require R0–R6 acceptance before campaign expansion, with Emerald first. Require R7 for major new sequences. Continue R8 after budgets, allow independent R9 work and consolidate in R10. | Leonie-k87.8.3, Leonie-k87.9.4, Leonie-k87.12.3 |
+
+## Superseding decisions
+
+| ID | Decision | Replaces | Delivery in Beads |
+| --- | --- | --- | --- |
+| ARCH-101 | Publish the source, a signed download and a German project page under a noncommercial license. The game itself stays offline, without accounts or telemetry. Public texts present Leonie as a game character. Decided by the owner on 2026-12-31. | The private distribution in ARCH-005 and the private site in ARCH-091 | Leonie-a0m |

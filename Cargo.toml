@@ -1,9 +1,12 @@
 [package]
 name = "leonie"
-version = "0.1.0"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.100.1"
 publish = false
+description = "Leonie & Ina – Das Geheimnis der Zaubersteine"
+repository = "https://github.com/HendrikReh/Leonie"
+license-file = "LICENSE"
 
 [dependencies]
 bevy = { version = "=0.20.1", features = ["wav", "experimental_pbr_pcss"] }

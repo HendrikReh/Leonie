@@ -4,6 +4,14 @@ use std::{
     time::SystemTime,
 };
 
+// The app for download knows no checkout, so it refuses LEONIE_DATA_DIR and contains
+// no path of the Mac it was built on. Its tests start it with a HOME of their own.
+const CHECKOUT: &str = if option_env!("LEONIE_PACKAGE").is_some() {
+    ""
+} else {
+    env!("CARGO_MANIFEST_DIR")
+};
+
 fn refused() -> io::Error {
     io::Error::other("Bitte einen eigenen, sicheren Testordner unter target verwenden.")
 }
@@ -31,9 +39,7 @@ pub(super) fn directory() -> io::Result<PathBuf> {
         return Ok(family);
     }
     let family = resolved(&family)?;
-    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .canonicalize()?
-        .join("target");
+    let target = Path::new(CHECKOUT).canonicalize()?.join("target");
     let path = if let Some(dir) = requested {
         PathBuf::from(dir).canonicalize()?
     } else {

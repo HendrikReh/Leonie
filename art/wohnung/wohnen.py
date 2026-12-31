@@ -498,7 +498,7 @@ def desk():
         q = z + (k - 1) * 0.54
         brick(d, (x - 0.40, h - 0.13, q), (0.030, 0.12, 0.49), [srgb("a9d5c4"), srgb("ffd9a0"), srgb("f6a9b2")][k], "anstrich", 0.012)
         pompom(d, (x - 0.425, h - 0.13, q), 0.018, GOLD, "lack")
-    # Papa's screen with a drawing of the family on it
+    # The screen with a drawing on it
     c = vec(x + 0.18, h + 0.40, z + 0.12)
     brick(d, c, (0.06, 0.60, 1.04), srgb("fff1dc"), "lack", 0.03, fine=True)
     v, u = grid(20, 34)

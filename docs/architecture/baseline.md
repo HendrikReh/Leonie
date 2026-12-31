@@ -4,7 +4,7 @@
 
 This is the collection protocol. The reference build, image set and measured reports are R0 deliverables. The initial review passed 215 Rust release tests, formatting, strict Clippy and both character GLB validators. Those checks establish no M1 performance result.
 
-[Programme](programme.md) · [Approved targets](decisions.md) · [Existing route descriptions](../../README.md#figuren-und-spieltests)
+[Programme](programme.md) · [Approved targets](decisions.md) · [Existing route descriptions](../entwicklung.md#figuren-und-spieltests)
 
 ## Reproduction
 

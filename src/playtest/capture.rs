@@ -46,6 +46,34 @@ pub(crate) fn prepare_capture(
     commands.insert_resource(CaptureTarget(handle));
 }
 
+/// LEONIE_CLIP="300-900" films any offscreen route between these two frames, with 30
+/// pictures per second. "0-20000/60" takes one picture per second to find a scene.
+/// LEONIE_CLEAN=1 leaves out all signs and buttons.
+pub(crate) fn clip(
+    mut frame: Local<usize>,
+    mut commands: Commands,
+    profiles: Res<Profiles>,
+    target: Option<Res<CaptureTarget>>,
+    mut ui: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+) {
+    *frame += 1;
+    if std::env::var_os("LEONIE_CLEAN").is_some() {
+        for mut visibility in &mut ui {
+            *visibility = Visibility::Hidden;
+        }
+    }
+    let (Ok(range), Some(target)) = (std::env::var("LEONIE_CLIP"), target) else {
+        return;
+    };
+    let (range, every) = range.split_once('/').unwrap_or((&range, "2"));
+    let (first, last) = range.split_once('-').expect("such as 300-900");
+    let [first, last, every] = [first, last, every].map(|n| n.parse::<usize>().unwrap());
+    if (first..last).contains(&frame) && (*frame - first).is_multiple_of(every) {
+        let path = format!("{}/clip-{:05}.png", profiles.directory(), *frame);
+        capture(&mut commands, path, 4, Some(target.0.clone()));
+    }
+}
+
 // A Metal surface can occasionally yield a uniform readback. Flag it explicitly
 // and try the next rendered frame before accepting an image for visual review.
 pub(super) fn capture(

@@ -48,7 +48,28 @@ cp -rf source dest          # NOT: cp -r source dest
 
 ## Local verification
 
-See the [R0 guide](docs/r0.md), [R1 profile restrictions](docs/r1.md), [R2 storage](docs/profiles.md) and [R3 simulation](docs/simulation.md). Use one worktree per change and keep the interactive build separate from playtests. Run `just verify-local` for standard checks. Use disposable profiles for captures and benchmarks. Keep recordings, saves and raw reports outside Git. Record gaps in Beads and wait for milestone acceptance before advancing.
+Use one worktree per change and keep the interactive build separate from playtests. Run `just verify-local` for standard checks. Use disposable profiles for captures and benchmarks. Record gaps in Beads and wait for milestone acceptance before advancing.
+
+Read the matching guide before you change
+
+- saves or profiles: [storage](docs/profiles.md) and the [profile restrictions](docs/r1.md)
+- game rules or fixed scenarios: [simulation](docs/simulation.md)
+- keys, controller or mouse: [controls](docs/controls.md)
+- rooms, travel or model loading: [locations](docs/locations.md)
+- scenes, voices or captions: [narrative](docs/narrative.md)
+- content files or the heart wave: [content](docs/content.md)
+- models, voices, music or graphical tests: [development guide](docs/entwicklung.md)
+- version, app package, project page or download: [releases](docs/release.md)
+
+## Public repository
+
+Every pushed commit is public.
+
+- Present Leonie as a game character in texts, commits and pictures.
+- Keep family details, photos, recordings, saves and raw reports outside Git. Put unreleased story plans in Beads.
+- Keep Beads local: `bd dolt push` would publish these notes.
+- Add new runtime files to the list in `tools/package.py`. Record the origin of new assets or tools in the development guide.
+- Update the [player guide](docs/anleitung.md) and the [changelog](CHANGELOG.md) in the same change as visible behavior.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:cdcea925 -->
 ## Beads Issue Tracker
