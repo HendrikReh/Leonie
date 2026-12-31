@@ -246,7 +246,7 @@ impl Journey {
                         | I::Slide
                         | I::Door(_)
                         | I::Tub
-                        | I::Flush
+                        | I::Flush(_)
                         | I::Leave
                         | I::Return
                         | I::Play(_)
@@ -1119,7 +1119,7 @@ impl Journey {
         let (here, ina) = (self.feet.xz(), self.heart.companion.xz());
         // Up on the tower and in the air she first comes down by herself, and she
         // climbs out of the tub.
-        let low = self.grounded && self.riding().is_none() && !self.bathing() && self.feet.y < 0.9;
+        let low = self.grounded && self.riding().is_none() && !self.occupied() && self.feet.y < 0.9;
         if round.down.is_none() && low {
             round.down = Some(self.tick);
             let ground = Ground::new(round.area, self);

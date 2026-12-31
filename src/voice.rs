@@ -334,7 +334,7 @@ impl Line {
         }
         if let Some(action) = game.interaction() {
             return match action {
-                I::Door(_) | I::Tub | I::Flush => None,
+                I::Door(_) | I::Tub | I::Sit(_) | I::Flush(_) | I::Hands(_) | I::Shower => None,
                 I::Slide => Some(Self::Slide),
                 I::Up => Some(Self::Up),
                 I::Down => Some(Self::Down),

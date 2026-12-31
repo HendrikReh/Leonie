@@ -288,8 +288,11 @@ fn present(
                     } else {
                         vec3(0., 6.6, 6.4)
                     };
-                    // Closer to the nose that looks out of the foam
-                    let close = game.soak(0.);
+                    // Closer to the nose that looks out of the foam, to wet hands and
+                    // to the shower
+                    let ahead = fixed.overstep_fraction();
+                    let close = game.soak(0.).max(0.8 * game.settled(ahead));
+                    let close = close.max(0.45 * game.enjoys(ahead));
                     (
                         game.watched(pos).with_y(0.66 + pos.y * 0.48),
                         far.lerp(vec3(0., 3.1, 3.6), close),
@@ -453,7 +456,12 @@ fn present(
                     .with_rotation(turn);
                     continue;
                 }
-                let yaw = if walk > 0.1 {
+                let waits = game.ina_waits().filter(|(p, _)| {
+                    p.distance(game.heart.companion.xz()) < 0.1 // She has arrived.
+                });
+                let yaw = if let Some((_, Some(away))) = waits {
+                    away
+                } else if walk > 0.1 {
                     game.yaw
                 } else {
                     let base = game.look.bearing();
@@ -484,7 +492,8 @@ fn present(
                 if game.friends.held == Some(id) {
                     // On the lap while she sits, else on her back
                     let toy = game.play_ride().map(|r| r.kind);
-                    let offset = if matches!(toy, Some(Play::Swing(_) | Play::Chute)) {
+                    let sits = matches!(toy, Some(Play::Swing(_) | Play::Chute));
+                    let offset = if sits || game.seated() {
                         Vec3::new(0., 0.27, 0.19)
                     } else if toy.is_some() {
                         Vec3::new(0.13, 0.46, -0.25)

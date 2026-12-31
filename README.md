@@ -60,7 +60,15 @@ Gegenüber vom Kinderzimmer führt die blaue Tür ins Elternschlafzimmer. Auf de
 
 Hinter der Küche findest du die Abstellkammer und den Eingangsflur. Stell dich vor eine Tür und drücke <img src="assets/controls/triangle.png" width="28" alt="Dreieck"> oder **E**, oder klicke auf die eingeblendete Aktion. Lauf dann hindurch. Die Wohnungstür nach draußen bleibt zu.
 
-Am Ende des Flurs liegt hinter der türkisen Tür das Badezimmer. Die Wanne ist bis zum Rand voll mit trockenem Zauberschaum. Stell dich davor, klettere mit derselben Taste hinein und warte einen Moment: Leonie setzt sich in den Schaum, und Seifenblasen steigen auf. Heraus kommst du mit der Taste, mit einem Sprung oder indem du dich gegen den Wannenrand lehnst. Im Gäste-WC neben der Wohnungstür hängt eine goldene Kette mit einem Herz. Was passiert, wenn du daran ziehst?
+Am Ende des Flurs liegt hinter der türkisen Tür das Badezimmer. Die Wanne ist bis zum Rand voll mit trockenem Zauberschaum. Stell dich davor, klettere mit derselben Taste hinein und warte einen Moment: Leonie setzt sich in den Schaum, und Seifenblasen steigen auf. Heraus kommst du mit der Taste, mit einem Sprung oder indem du dich gegen den Wannenrand lehnst.
+
+Auch alles andere im Bad könnt ihr benutzen, immer mit derselben Taste:
+
+- **Waschbecken:** Steig im Bad auf den kleinen Tritt oder stell dich im Gäste-WC vor das rosa Becken. Leonie wäscht sich mit viel Schaum die Hände und schüttelt sie trocken. Setz ein Kuscheltier vorher ab.
+- **Dusche:** Stell dich in die Duschwanne und dreh die Sonnenblume auf. Der Zauberregen macht nicht nass. Bleib einen Moment stehen und schau, was über dem Regen erscheint. Wenn du hinausgehst, hört er von selbst auf.
+- **Toiletten:** Eine steht im Bad neben der Tür, eine im Gäste-WC neben der Wohnungstür. Leonie setzt sich, und Ina schaut höflich weg. Mit der Taste steht sie auf und spült. Du kannst auch links daneben einfach an der goldenen Kette ziehen.
+
+Während einer Runde Verstecken pausieren Dusche, Waschbecken und Toilettensitze. In die Wanne klettern und an den Ketten ziehen könnt ihr trotzdem.
 
 Kuschle einmal mit Ina. Dann kannst du im Wohnzimmer die Scheibe mit dem Schmetterling ganz links nach rechts schieben. Die beiden anderen Scheiben bleiben fest. Stell einen mitgebrachten Baustein vorher ab. Draußen bist du im selben Garten wie an der Herztür. Du kannst durch die Schiebetür zurücklaufen oder an der Herztür direkt ins Kinderzimmer gehen.
 
@@ -303,6 +311,8 @@ Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --p
 
 `src/owl.rs` regelt die weiße Eule: das Blinzeln auf dem Bild, das Erwachen, die Flugwege und ihre Sitzplätze. Sie wählt den nächsten freien Platz, den die Kamera gerade zeigt, und macht Leonie, Ina, Kuscheltieren und Bausteinen Platz. `src/room/owl.rs` zeigt sie an. Das Bild an der Wand zeichnet `owl()` in `art/zimmer/build.py` mit denselben Maßen wie das Modell. Wer das Bild verschiebt, muss auch `PAPER` in `src/owl.rs` anpassen.
 
+`src/bath.rs` regelt die Wanne, `src/wash.rs` Toiletten, Waschbecken und Dusche. Ihre Plätze stehen dort und in `art/wohnung/bad.py` mit denselben Zahlen. Wasserstrahlen, Ketten und Strudel sind im Modell eigene Teile, `src/room/home.rs` bewegt sie.
+
 Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
 ```sh
@@ -392,7 +402,7 @@ Mit `LEONIE_SPIEL_TEST=1` geht Leonie durch den Rosenbogen und benutzt jedes Spi
 
 Mit `LEONIE_RUNDEN_TEST=room`, `home` oder `garden` beginnt Leonie dort und spielt Verstecken in beiden Rollen, im Garten vorher auch Fangen. Mit `house` spielt sie zwölf Runden Verstecken durch alle Räume. Der Test wählt die Spiele über die Bilder aus, läuft auf Inas Wegekarte, öffnet die Türen auf dem Weg und prüft, dass jede Runde mit einer Umarmung endet und die nächste angeboten wird. `LEONIE_SEED=3` ändert die Verstecke. Er läuft mit Tastatur, `LEONIE_PAD_TEST=1` und `LEONIE_MOUSE_TEST=1`. Die Verstecke stehen in `src/games/spots.rs`, die Räume und ihre Türen in `src/games/rooms.rs`. Die Wegekarten misst `src/games/path.rs` beim ersten Spiel aus denselben festen Körpern, an denen auch Leonie anstößt.
 
-Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt ins Elternschlafzimmer und dort bis zum höchsten Sprung auf dem Bett, ins Schaumbad, danach durch beide Flure, die Abstellkammer, das Gäste-WC und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
+Mit `LEONIE_HOME_TEST=1` startet der Rundgang am Fuß der Rutsche. Er führt ins Elternschlafzimmer und dort bis zum höchsten Sprung auf dem Bett, ins Schaumbad, ans Waschbecken, unter die Dusche und auf die Toilette, danach durch beide Flure, die Abstellkammer, das Gäste-WC mit Toilette und Becken und die Wohnküche, gibt Leonie dort Ina zum Kuscheln und prüft beide Gartenwege. Verwende wie oben ein eigenes Testprofil. Mit `LEONIE_PAD_TEST=1` oder `LEONIE_MOUSE_TEST=1` läuft die Route mit simulierten Controller- oder Mauseingaben.
 
 Die Herzstein-Route prüft auch den Griff an Inas Seite, eine Pause während der ersten Umarmung und das erneute Laden des Testprofils. Mit `LEONIE_SCENE_TEST=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_OFFSCREEN=1 LEONIE_FILM=1` zeichnet der Test stattdessen die Szene ohne Pause mit 20 Bildern pro Sekunde auf. Mit `just playtest-local` erhält der Film einen eigenen Testordner.
 

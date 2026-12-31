@@ -103,6 +103,15 @@ impl Painter {
         };
         self.spot(Shape::Aura, at, size, 0., color, alpha);
     }
+    /// A matt drop of water or a flake of foam. `size` is half its width and height.
+    fn drop(&mut self, at: Vec3, size: Vec2, color: Vec3, alpha: f32) {
+        let (right, up) = (self.right * size.x, self.up * size.y);
+        if size.min_element() > 0.001 && alpha > 0.01 {
+            let at = at - self.origin;
+            self.sheet
+                .quad(Shape::Petal, at, right, up, color.extend(alpha));
+        }
+    }
     /// A long light along the direction it travels
     fn streak(&mut self, at: Vec3, along: Vec3, width: f32, color: Vec3, alpha: f32) {
         let side = along.cross(self.eye - at).normalize_or_zero() * width;
@@ -653,9 +662,11 @@ fn home(p: &mut Painter, game: &Journey) {
     if crate::home::bathroom(game.feet.xz()) || game.home.open(crate::home::Door::Bath) {
         froth(p, game);
     }
-    if crate::home::closet(game.feet.xz()) {
-        rushing(p, game);
+    for loo in 0..2 {
+        rushing(p, game, loo);
     }
+    scrubbing(p, game);
+    rain(p, game);
     if game.awake() {
         let feet = game.feet + Vec3::Y * 1.2;
         for m in p.field(71, 16, feet, vec3(4., 1.3, 3.), vec3(0.05, 0.04, 0.)) {
@@ -707,9 +718,9 @@ fn froth(p: &mut Painter, game: &Journey) {
 }
 
 /// Soap bubbles and hearts whirl out of the bowl while the water rushes.
-fn rushing(p: &mut Painter, game: &Journey) {
-    use crate::bath::{BOWL, FLUSH};
-    let Some(u) = game.rush(p.now * 100. - game.tick as f32) else {
+fn rushing(p: &mut Painter, game: &Journey, loo: usize) {
+    use crate::wash::{FLUSH, LOOS};
+    let Some(u) = game.rush(loo, p.now * 100. - game.tick as f32) else {
         return;
     };
     let s = u * FLUSH as f32 * 0.01;
@@ -722,9 +733,9 @@ fn rushing(p: &mut Painter, game: &Journey) {
         let turn = 1.3 * i as f32 + 3.6 * v;
         let wide = 0.09 + 0.52 * v;
         let at = vec3(
-            BOWL.x + wide * turn.sin(),
+            LOOS[loo].x + wide * turn.sin(),
             0.44 + 1.75 * v,
-            BOWL.y + 0.12 + wide * turn.cos(),
+            LOOS[loo].y + 0.12 + wide * turn.cos(),
         );
         if i % 3 == 0 {
             let hue = [ROSE, GOLD, MINT, LILAC][i as usize / 3 % 4];
@@ -743,6 +754,148 @@ fn rushing(p: &mut Painter, game: &Journey) {
             let (right, up) = (p.right * r, p.up * r);
             p.sheet
                 .quad(Shape::Soap, at - p.origin, right, up, color.extend(1.));
+        }
+    }
+}
+
+const WATER: Vec3 = vec3(0.62, 0.90, 1.12);
+/// The colours of the rainbow in the shower
+const BOW: [Vec3; 6] = [
+    vec3(1.12, 0.55, 0.60),
+    vec3(1.15, 0.80, 0.48),
+    vec3(1.15, 1.03, 0.55),
+    vec3(0.68, 1.02, 0.72),
+    vec3(0.56, 0.86, 1.14),
+    vec3(0.86, 0.70, 1.14),
+];
+
+/// Foam grows on her hands, small bubbles rise from it, and at the end the last drops
+/// fly off and her hands glitter.
+fn scrubbing(p: &mut Painter, game: &Journey) {
+    use crate::wash::{JETS, Stay};
+    let Some(Stay::Basin(i)) = game.staying() else {
+        return;
+    };
+    let ahead = p.now * 100. - game.tick as f32;
+    let hands = JETS[i] + vec3(-0.02, -0.05, 0.);
+    let foam = game.lather(i, ahead);
+    for k in 0..34u32 {
+        let h = |n: u32| noise(4100 + k * 7 + n);
+        if k < 18 {
+            // Most of the foam sticks to her hands.
+            let rub = 0.02 * (p.now * 15. + 3. * h(5)).sin();
+            let spread = vec3(h(0) - 0.5, 0.55 * h(1) - 0.1, h(2) - 0.5);
+            let at = hands + vec3(0.13, 0.12, 0.17) * spread + Vec3::Z * rub;
+            let size = foam * (0.020 + 0.018 * h(3));
+            p.drop(at, Vec2::splat(size), Vec3::splat(1.22), 1.);
+            continue;
+        }
+        let u = (p.now * (0.45 + 0.3 * h(4)) + h(5)).fract();
+        let drift = vec3(0.24 * (h(0) - 0.6), 0.75 * u, 0.3 * (h(2) - 0.5)) * vec3(u, 1., u);
+        let r = 0.034 * h(3).max(0.4) * (1. - u) * foam;
+        if r > 0.004 {
+            let color = vec3(p.now * 0.12 + h(3), 0., 0.);
+            let (right, up) = (p.right * r, p.up * r);
+            let at = hands + drift - p.origin;
+            p.sheet.quad(Shape::Soap, at, right, up, color.extend(1.));
+        }
+    }
+    let run = game.jet(i, ahead);
+    for k in 0..7u32 {
+        // It splashes where the water meets her hands.
+        let h = |n: u32| noise(4400 + k * 5 + n);
+        let u = (p.now * 2.6 + h(0)).fract();
+        let (a, far) = (TAU * h(1), 0.09 * u);
+        let up = 0.12 * u * (1. - u) - 0.05;
+        let at = JETS[i] + vec3(far * a.cos(), up, far * a.sin());
+        p.drop(at, vec2(0.008, 0.010), WATER, run * (1. - u));
+    }
+    if let Some(u) = game.shaken(i, ahead) {
+        for k in 0..16u32 {
+            let h = |n: u32| noise(4500 + k * 5 + n);
+            let a = TAU * h(0);
+            let far = u * (0.25 + 0.4 * h(1));
+            let up = 0.10 + 0.5 * u * h(2) - 0.55 * u * u;
+            let at = hands + vec3(far * a.cos(), up, far * a.sin());
+            if k % 3 == 0 {
+                p.spot(Shape::Star, at, 0.06, a, GOLD, 1. - u);
+            } else {
+                p.drop(at, vec2(0.011, 0.014), WATER, 1. - u);
+            }
+        }
+    }
+}
+
+/// Warm magic rain falls out of the sunflower, and a rainbow stands in it.
+fn rain(p: &mut Painter, game: &Journey) {
+    use crate::wash::{SPOUT, TRAY, in_tray};
+    let ahead = p.now * 100. - game.tick as f32;
+    let share = game.raining(ahead);
+    if share < 0.01 {
+        return;
+    }
+    let below = in_tray(game.feet.xz());
+    for i in 0..210u32 {
+        let h = |k: u32| noise(4700 + i * 7 + k);
+        if h(5) > share {
+            continue;
+        }
+        let u = (p.now * (1.05 + 0.25 * h(0)) + h(1)).fract();
+        let (a, wide) = (TAU * h(2), h(3).sqrt());
+        let spread = 0.12 + 0.36 * u;
+        let at = vec3(
+            TRAY.x + wide * spread * a.cos(),
+            SPOUT - SPOUT * u.powf(1.25),
+            TRAY.y + 0.02 + wide * spread * a.sin(),
+        );
+        // On her hat the drops jump aside.
+        let hat = game.feet.y + 1.34;
+        if below && at.y < hat && at.xz().distance(game.feet.xz()) < 0.24 {
+            let v = ((hat - at.y) / 0.35).min(1.);
+            let from = game.feet.xz();
+            let out = (at.xz() - from).normalize_or(Vec2::X) * (0.20 + 0.20 * v);
+            let y = hat - 0.10 + 0.34 * v * (1. - v) - 0.1 * v;
+            let q = vec3(from.x + out.x, y, from.y + out.y);
+            p.drop(q, vec2(0.012, 0.014), WATER, 1. - v);
+            continue;
+        }
+        // Every sixth drop shines in another colour.
+        let hue = if i % 6 == 0 {
+            BOW[i as usize / 6 % BOW.len()]
+        } else {
+            WATER
+        };
+        p.drop(at, vec2(0.0105, 0.026 + 0.026 * u), hue, 0.92);
+    }
+    // Rings on the tray
+    for i in 0..9u32 {
+        let turns = p.now * 1.7 + i as f32 * 0.37;
+        let g = |k: u32| noise(4900 + i * 5 + k + 811 * (turns.floor() as u32 % 4096));
+        let u = turns.fract();
+        let at = vec3(
+            TRAY.x + 0.62 * (g(0) - 0.5),
+            0.062,
+            TRAY.y + 0.76 * (g(1) - 0.5),
+        );
+        let r = 0.03 + 0.10 * u;
+        let color = vec3(0.30, 0.62, 0.90).extend(0.8 * share * (1. - u));
+        let (right, up) = (Vec3::X * r, Vec3::NEG_Z * r);
+        p.sheet.quad(Shape::Ring, at - p.origin, right, up, color);
+    }
+    // The rainbow of round beads grows from the left to the right.
+    let grown = ease(share, 0.2, 1.);
+    for (k, hue) in BOW.into_iter().enumerate() {
+        let r = 0.92 - 0.052 * k as f32;
+        for n in 0..54 {
+            let v = (n as f32 + 0.5) / 54.;
+            let a = PI * (1. - v);
+            let at = vec3(
+                TRAY.x - 0.42 + r * a.cos(),
+                0.92 + r * a.sin(),
+                TRAY.y - 0.34,
+            );
+            let there = ease(grown * 1.15 - v, 0., 0.15) * ease((PI * v).sin(), 0., 0.35);
+            p.drop(at, Vec2::splat(0.030 * there), hue, 0.9);
         }
     }
 }

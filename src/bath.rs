@@ -1,7 +1,11 @@
-//! The tub full of magic foam in the bathroom and the chain in the guest toilet. The
-//! foam is dry, so Leonie climbs in with her clothes on and soap bubbles rise.
-//! Everything runs on the fixed clock.
-use crate::{Journey, garden, heart::ease, movement::Goal};
+//! The tub full of magic foam in the bathroom. The foam is dry, so Leonie climbs in with
+//! her clothes on and soap bubbles rise. Everything runs on the fixed clock.
+use crate::{
+    Journey, garden,
+    heart::ease,
+    home::{PIECES, Piece},
+    movement::Goal,
+};
 use bevy::prelude::*;
 use std::f32::consts::PI;
 
@@ -9,8 +13,6 @@ pub const TUB: Vec2 = vec2(3.2, 5.14);
 pub const TUB_HALF: Vec2 = vec2(1., 0.53);
 /// The foam lies as high as the edge of the tub.
 pub const FOAM: f32 = 0.62;
-/// The middle of the toilet, which looks to the camera
-pub const BOWL: Vec2 = vec2(-10.35, 16.2);
 
 /// Leonie's feet in the foam
 const INSIDE: f32 = 0.12;
@@ -26,8 +28,6 @@ const SINK: u64 = 24;
 const LEAN: u16 = 42;
 /// The longest way of a bubble up to the ceiling
 pub const RISE: u64 = 460;
-/// So long the water runs after a pull at the chain.
-pub const FLUSH: u64 = 420;
 
 /// A way into the foam or out of it
 #[derive(Clone, Copy, Debug)]
@@ -52,8 +52,6 @@ pub struct Bath {
     stirred: Vec<(u64, u64)>,
     /// When she fell into the foam or climbed out of it
     pub splash: Option<(u64, bool)>,
-    /// When somebody pulled the chain
-    pub pulled: Option<u64>,
 }
 
 /// Whether a place lies above the tub or closer than `reach` to it
@@ -101,17 +99,6 @@ impl Journey {
             && self.bricks.carried.is_none()
             && over(self.feet.xz(), 0.66)
     }
-    /// In front of the chain, and the last water has run off
-    pub(crate) fn at_chain(&self) -> bool {
-        let rests = self.bath.pulled.is_none_or(|t| self.tick > t + FLUSH);
-        let d = self.feet.xz() - BOWL;
-        rests && self.feet.y < 0.2 && d.x.abs() < 0.95 && (0. ..1.35).contains(&d.y)
-    }
-    pub(crate) fn flush(&mut self) {
-        self.bath.pulled = Some(self.tick);
-        self.yaw = PI;
-    }
-
     pub(crate) fn hop_in(&mut self) {
         self.sink_from(self.feet, CLIMB);
     }
@@ -151,7 +138,11 @@ impl Journey {
         if stick.x.abs() > 0.5 && stick.x.abs() > stick.y.abs() {
             ways.insert(0, end(stick.x.signum()));
         }
-        let free = |p: &Vec2| self.home.contains(*p) && !self.bricks.blocks(*p, 0.3);
+        let clear = |p: Vec2| {
+            let gap = |q: &Piece| ((p - q.at).abs() - q.size * 0.5).max_element();
+            PIECES.iter().all(|q| gap(q) > 0.32)
+        };
+        let free = |p: &Vec2| self.home.contains(*p) && clear(*p) && !self.bricks.blocks(*p, 0.3);
         let to = ways.iter().copied().find(free).unwrap_or(ways[0]);
         self.leave_ground(Hop {
             start: self.tick,
@@ -265,12 +256,6 @@ impl Journey {
         let wave = (-t * 2.2).exp() * (t * 9.5).cos() * (t * 12.).min(1.);
         wave * if inwards { 1. } else { -0.6 }
     }
-    /// The water after a pull at the chain, from 0 to 1. `None` while it is at rest
-    pub fn rush(&self, ahead: f32) -> Option<f32> {
-        let t = (self.tick - self.bath.pulled?) as f32 + ahead;
-        (t < FLUSH as f32).then_some(t / FLUSH as f32)
-    }
-
     /// Ina sits beside her in the foam. Her place and how high her feet are
     pub(crate) fn ina_in_foam(&self) -> Option<Vec2> {
         self.in_foam().then(|| {
@@ -299,7 +284,7 @@ impl Journey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::home::{Door, Home, PIECES};
+    use crate::home::Home;
 
     fn beside() -> Journey {
         let mut g = Journey::default();
@@ -312,24 +297,6 @@ mod tests {
             g.tick += 1;
             g.bathe(stick, false);
         }
-    }
-
-    #[test]
-    fn the_nearest_thing_is_offered_first() {
-        use crate::movement::Interaction;
-        let mut g = beside();
-        let mut offers = |x: f32, z: f32| {
-            g.feet = vec3(x, 0.01, z);
-            g.interaction()
-        };
-        // Between the door and the tub, and the same in the guest toilet
-        assert_eq!(offers(1.2, 5.9), Some(Interaction::Door(Door::Bath)));
-        assert_eq!(offers(1.6, 5.9), Some(Interaction::Tub));
-        assert_eq!(offers(1.9, 5.2), Some(Interaction::Tub));
-        assert_eq!(offers(-11.9, 16.9), Some(Interaction::Door(Door::Guest)));
-        assert_eq!(offers(-11.1, 16.9), Some(Interaction::Flush));
-        g.home.swing_open(Door::Bath);
-        assert_eq!(g.interaction(), Some(Interaction::Flush));
     }
 
     #[test]
@@ -402,19 +369,6 @@ mod tests {
                 assert!(gap > 0.3, "{p} {}", piece.at);
             }
         }
-    }
-
-    #[test]
-    fn the_chain_works_again_after_the_water_has_run_off() {
-        let mut g = beside();
-        g.feet = vec3(BOWL.x, 0.01, BOWL.y + 0.9);
-        assert!(g.at_chain() && Home::default().contains(g.feet.xz()));
-        assert!(!Door::Guest.near(g.feet.xz()));
-        g.flush();
-        g.tick += FLUSH;
-        assert!(!g.at_chain());
-        g.tick += 1;
-        assert!(g.at_chain());
     }
 
     #[test]

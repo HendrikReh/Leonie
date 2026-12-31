@@ -10,7 +10,11 @@ PLAN, _ = plan()
 BATH, END, HALL, SOUTH_ = PLAN["BATH"], PLAN["BATH_END"], PLAN["HALL"], PLAN["PARENTS"]
 SIDE, CLOSET, WC_X, WC_Z = PLAN["SIDE"], PLAN["CLOSET"], PLAN["CLOSET_EAST"], PLAN["CLOSET_SOUTH"]
 TX, TZ, TA, TB = 3.2, 5.14, 1.0, 0.53  # the tub, as in src/bath.rs
-BX, BZ = -10.35, 16.2  # the toilet
+# Both toilets as in src/wash.rs: names, middle, wall behind it and colours
+LOOS = [
+    (("WC", "Spuelkasten", "WCwasser", "Kette"), -10.35, 16.2, CLOSET, srgb("f58fa8"), srgb("fff3f0")),
+    (("BadWC", "BadKasten", "BadWasser", "BadKette"), 1.4, 5.0, HALL, srgb("5fbccb"), srgb("f4fbfb")),
+]
 AQUA, LAGOON, DEEP = srgb("bfe7ea"), srgb("6fc3cf"), srgb("3f8fae")
 PEARLY, BUTTER, PETAL = srgb("fffaf4"), srgb("ffd257"), srgb("f7a9bd")
 FROTH = [srgb(c) for c in ("ffffff", "fdf6ff", "f1fbff", "fff4f8", "ffffff")]
@@ -109,7 +113,7 @@ def floors():
     tiles(d, SIDE, CLOSET, WC_X, WC_Z, 0.42, [srgb("fff4ec"), srgb("ffe3e3")], flower, srgb("9fdbd3"), 6)
     d.done()
     d = Ding("WCmatte")
-    rug_(d, BX, BZ + 0.86, 0.62, 0.40, srgb("f29ab0"), PEARLY, 4)
+    rug_(d, LOOS[0][1], LOOS[0][2] + 0.86, 0.62, 0.40, srgb("f29ab0"), PEARLY, 4)
     d.done()
 
 
@@ -279,13 +283,13 @@ def shower():
     d.done()
 
 
-def basin(d, at, r, tint, way):
+def basin(d, at, r, tint, way, reach):
     """A shell to wash hands in, open to `way`"""
     at = vec(*at)
     lathe(d, at, [(0.001, 0), (r * 0.42, 0), (r * 0.80, 0.055), (r, 0.115), (r * 0.985, 0.130), (r * 0.93, 0.125), (r * 0.72, 0.070), (r * 0.30, 0.030), (0.001, 0.028)], tint, "glasur", 48, None, lambda a: 0.045 * np.cos(12 * a))
     disc(d, at + vec(0, 0.030, 0), r * 0.13, GOLD, "lack", 14, 0.006)
     back = at - vec(*way) * (r * 1.02)
-    d.put(tube(spline([back, back + vec(0, 0.17, 0), back + vec(0, 0.245, 0) + vec(*way) * 0.05, back + vec(0, 0.215, 0) + vec(*way) * 0.15], 16), np.linspace(0.021, 0.016, 16), 12), mat("lack"), GOLD)
+    d.put(tube(spline([back, back + vec(0, 0.17, 0), back + vec(0, 0.245, 0) + vec(*way) * 0.06, back + vec(0, 0.255, 0) + vec(*way) * 0.6 * reach, back + vec(0, 0.200, 0) + vec(*way) * reach], 22), np.linspace(0.021, 0.016, 22), 12), mat("lack"), GOLD)
 
 
 def washstand():
@@ -305,7 +309,7 @@ def washstand():
         pompom(d, (x - 0.285, 0.55, q - s * 0.17), 0.020, GOLD, "lack")
         for e in SIDES:
             lathe(d, (x + e * 0.18, 0, z + s * 0.48), [(0.001, 0), (0.028, 0), (0.045, 0.10)], HONEY, "holz", 14)
-    basin(d, (x - 0.02, h, z), 0.205, PEARLY, (-1, 0, 0))
+    basin(d, (x - 0.02, h, z), 0.205, PEARLY, (-1, 0, 0), 0.329)
     # Two cups with brushes, soap and a small plant
     for k, (dz, tint) in enumerate([(-0.44, LAGOON), (0.36, PETAL)]):
         q = vec(x + 0.05, h, z + dz)
@@ -342,7 +346,7 @@ def washstand():
 def towels():
     rng = np.random.default_rng(84)
     d = Ding("Handtuchregal")
-    x, z, w, dp = 1.52, 4.765, 0.88, 0.32
+    x, z, w, dp = 4.66, 4.765, 0.62, 0.32
     for s in SIDES:
         brick(d, (x + s * (w / 2 - 0.02), 0.50, z), (0.04, 1.00, dp), PEARLY, "anstrich", 0.014)
     for y in (0.06, 0.38, 0.70, 1.00):
@@ -360,16 +364,16 @@ def towels():
         lathe(d, vec(q[0], q[1] + r, q[2] - 0.12), [(0.001, 0), (r * 0.96, 0), (r * 0.96, 0.235), (0.001, 0.235)], tint * 0.82, "flor", 20, np.array([(1, 0, 0), (0, 0, 1), (0, -1, 0)], F32))
 
     tints = [ROSE, srgb("ffb05f"), BUTTER, srgb("8ed3a8"), srgb("6fb7e6"), srgb("b49ae6")]
-    for k in range(6):
-        row, col = divmod(k, 3)
-        roll((x - 0.27 + 0.27 * col, 0.40 + 0.32 * row, z + 0.01), 0.115, tints[k], tints[k] * 0.4 + PEARLY * 0.6)
-    woven(d, (x - 0.18, 0.08, z), 0.17, 0.17, srgb("e0ad78"), rows=6, posts=16, oval=0.75)
     for k in range(4):
-        pompom(d, (x - 0.28 + 0.07 * k, 0.26, z + 0.02 * (-1) ** k), 0.055, PAINTS[k], "filz")
-    lathe(d, (x + 0.22, 0.08, z), [(0.001, 0), (0.07, 0), (0.09, 0.05), (0.085, 0.15), (0.05, 0.19), (0.05, 0.22), (0.001, 0.22)], srgb("ffc3cf"), "glasur", 22)
-    pot(d, (x - 0.16, 1.018, z + 0.03), 0.085, 0.14, LAGOON, band=PEARLY)
-    big_leaves(d, (x - 0.16, 1.14, z + 0.03), 9, rng, 0.25, 0.12)
-    duckling(d, (x + 0.20, 1.018, z + 0.01), 0.75, -0.9, tint=srgb("ffb3c7"))
+        row, col = divmod(k, 2)
+        roll((x - 0.135 + 0.27 * col, 0.40 + 0.32 * row, z + 0.01), 0.115, tints[k], tints[k] * 0.4 + PEARLY * 0.6)
+    woven(d, (x - 0.11, 0.08, z), 0.15, 0.17, srgb("e0ad78"), rows=6, posts=16, oval=0.75)
+    for k in range(4):
+        pompom(d, (x - 0.20 + 0.06 * k, 0.26, z + 0.02 * (-1) ** k), 0.055, PAINTS[k], "filz")
+    lathe(d, (x + 0.18, 0.08, z), [(0.001, 0), (0.07, 0), (0.09, 0.05), (0.085, 0.15), (0.05, 0.19), (0.05, 0.22), (0.001, 0.22)], srgb("ffc3cf"), "glasur", 22)
+    pot(d, (x - 0.14, 1.018, z + 0.02), 0.085, 0.14, LAGOON, band=PEARLY)
+    big_leaves(d, (x - 0.14, 1.14, z + 0.02), 8, rng, 0.19, 0.10)
+    duckling(d, (x + 0.15, 1.018, z + 0.01), 0.72, -0.9, tint=srgb("ffb3c7"))
     d.done()
 
 
@@ -404,7 +408,7 @@ def whale():
         t = np.linspace(0, 2 * np.pi, 25)
         d.put(tube(np.stack([x + r * np.cos(t), y + r * np.sin(t), np.full(25, z + 0.012)], 1).astype(F32), 0.011, 6), mat("lack"), [LAGOON, PETAL, LILAC][k % 3])
         d.put(egg_mesh((x - 0.35 * r, y + 0.40 * r, z + 0.012), (0.018, 0.012, 0.006), 8, 6), mat("lack"), PEARLY)
-    for x, y, s_, way, tone in [(1.66, 1.92, 0.15, 1, CORAL), (4.62, 1.76, 0.14, -1, BUTTER)]:
+    for x, y, s_, way, tone in [(1.98, 1.80, 0.13, 1, CORAL), (4.62, 1.76, 0.14, -1, BUTTER)]:
         patch(d, (x, y, z), ellipse(0, 0, s_, s_ * 0.62, 24), 0.035, tone, "filz", SOUTH)
         patch(d, (x - way * s_ * 1.15, y, z), np.array([(-0.35 * way, 0.55), (0.45 * way, 0.0), (-0.35 * way, -0.55)]) * s_, 0.020, tone * 0.9, "filz", SOUTH)
         d.put(egg_mesh((x + way * s_ * 0.52, y + 0.03, z + 0.034), (0.014, 0.017, 0.008), 10, 7), mat("lack"), INK)
@@ -461,26 +465,25 @@ def hearts(d, y):
 # --- guest toilet ----------------------------------------------------------------------------
 
 
-def toilet():
-    d = Ding("WC")
+def toilet(names, BX, BZ, back, seat, tone):
+    d = Ding(names[0])
     at = vec(BX, 0, BZ)
-    tone = srgb("fff3f0")
     # Foot, bowl and seat grow out of each other like a cup.
     bowl = [(0.13, 0.20, 0.0), (0.135, 0.205, 0.05), (0.115, 0.17, 0.14), (0.15, 0.20, 0.27), (0.195, 0.255, 0.38), (0.205, 0.265, 0.415)]
     shell_(d, at + vec(0, 0, 0.12), bowl, tone, "glasur", 2.3, 48)
     shell_(d, at + vec(0, 0, 0.12), [(0.205, 0.265, 0.415), (0.150, 0.205, 0.415), (0.115, 0.165, 0.33), (0.001, 0.001, 0.29)], srgb("fffaf6"), "glasur", 2.3, 48)
     ring_ = [(0.215, 0.275, 0.420), (0.222, 0.282, 0.440), (0.205, 0.265, 0.462), (0.165, 0.222, 0.462), (0.148, 0.205, 0.442), (0.150, 0.208, 0.420)]
-    shell_(d, at + vec(0, 0, 0.12), ring_, srgb("f58fa8"), "lack", 2.3, 48)
+    shell_(d, at + vec(0, 0, 0.12), ring_, seat, "lack", 2.3, 48)
     # The lid leans at the pipe, a heart with a smile.
     lean = np.array([(1, 0, 0), (0, 0.985, -0.174), (0, 0.174, 0.985)], F32)
-    patch(d, at + vec(0, 0.47, -0.155), ellipse(0, 0.20, 0.205, 0.235, 40), 0.030, srgb("f58fa8"), "lack", lean)
+    patch(d, at + vec(0, 0.47, -0.155), ellipse(0, 0.20, 0.205, 0.235, 40), 0.030, seat, "lack", lean)
     heart_patch(d, at + vec(0, 0.68, -0.155 - 0.036 + 0.035), 0.20, PEARLY, "lack", lean, 0.14)
     d.done()
     # High tank on the wall with a pipe
-    d = Ding("Spuelkasten")
-    wall_ = CLOSET + 0.09
+    d = Ding(names[1])
+    wall_ = back + 0.09
     brick(d, (BX, 1.92, wall_ + 0.115), (0.54, 0.36, 0.23), tone, "glasur", 0.06, fine=True)
-    brick(d, (BX, 2.115, wall_ + 0.115), (0.60, 0.05, 0.28), srgb("f58fa8"), "lack", 0.022, fine=True)
+    brick(d, (BX, 2.115, wall_ + 0.115), (0.60, 0.05, 0.28), seat, "lack", 0.022, fine=True)
     heart_patch(d, (BX, 1.92, wall_ + 0.235), 0.19, ROSE, "glasur", SOUTH, 0.12)
     for s in SIDES:
         star_patch(d, (BX + s * 0.17, 1.96, wall_ + 0.232), 0.045, BUTTER, "glasur", SOUTH, 0.12)
@@ -488,8 +491,8 @@ def toilet():
     for y in (0.95, 1.55):
         lathe(d, (BX, y, wall_ + 0.10), [(0.034, 0), (0.048, 0.006), (0.048, 0.034), (0.034, 0.040)], GOLD * 1.05, "lack", 18)
     # Lever and roll of paper
-    d.put(tube(np.array([(BX + 0.27, 2.02, wall_ + 0.12), (BX + 0.42, 2.05, wall_ + 0.12)], F32), 0.012, 9), mat("lack"), GOLD)
-    q = vec(BX - 0.46, 0.78, wall_ + 0.10)
+    d.put(tube(np.array([(BX - 0.27, 2.02, wall_ + 0.12), (BX - 0.42, 2.05, wall_ + 0.12)], F32), 0.012, 9), mat("lack"), GOLD)
+    q = vec(BX + 0.46, 0.78, wall_ + 0.10)
     d.put(tube(np.array([q + vec(-0.11, 0, 0), q + vec(0.11, 0, 0)], F32), 0.011, 8), mat("holz"), HONEY)
     lathe(d, q + vec(-0.075, 0, 0), [(0.020, 0), (0.070, 0), (0.070, 0.15), (0.020, 0.15)], PEARLY, "papier", 24, np.array([(0, 1, 0), (1, 0, 0), (0, 0, 1)], F32))
     v, u = grid(10, 6)
@@ -499,13 +502,13 @@ def toilet():
     d.done()
 
     # Water with a swirl, turned by the game
-    d = Ding("WCwasser", (BX, 0.345, BZ + 0.12))
+    d = Ding(names[2], (BX, 0.345, BZ + 0.12))
     f, g = np.meshgrid(np.linspace(0, 1, 16), np.linspace(0, 2 * np.pi, 49), indexing="ij")
     c = blend(np.repeat(srgb("7fcbe6")[None], f.size, 0), srgb("e4f8ff"), step(0.25, 0.75, np.sin(3 * g + 7 * f)).ravel() * step(0.02, 0.3, f.ravel()))
     cloth(d, "lack", np.stack([BX + 0.122 * f * np.cos(g), 0.345 - 0.012 * (1 - f) ** 2, BZ + 0.12 + 0.122 * f * np.sin(g)], -1), c, (0, 1, 0), 0)
     d.done()
-    d = Ding("Kette", (BX + 0.41, 2.04, CLOSET + 0.21))
-    x, z = BX + 0.41, CLOSET + 0.21
+    d = Ding(names[3], (BX - 0.41, 2.04, back + 0.21))
+    x, z = BX - 0.41, back + 0.21
     for k in range(11):
         y = 2.03 - 0.075 * k
         t = np.linspace(0, 2 * np.pi, 13)
@@ -520,14 +523,14 @@ def toilet():
 def small_basin():
     rng = np.random.default_rng(85)
     d = Ding("Gaestebecken")
-    x, z = -9.46, 16.95
-    lathe(d, (x, 0, z), [(0.001, 0), (0.15, 0), (0.155, 0.03), (0.085, 0.09), (0.065, 0.35), (0.085, 0.62), (0.12, 0.70), (0.001, 0.70)], srgb("fff3f0"), "glasur", 30)
+    x, z = -9.46, 17.15
+    lathe(d, (x, 0, z), [(0.001, 0), (0.15, 0), (0.155, 0.03), (0.085, 0.09), (0.065, 0.28), (0.085, 0.48), (0.12, 0.55), (0.001, 0.55)], srgb("fff3f0"), "glasur", 30)
     for k in range(3):
-        heart_patch(d, (x - 0.082 - 0.010 * abs(k - 1), 0.24 + 0.15 * k, z), 0.075, [ROSE, BUTTER, LAGOON][k], "glasur", WEST, 0.15)
-    basin(d, (x - 0.02, 0.70, z), 0.185, srgb("ffd3db"), (-1, 0, 0))
-    lathe(d, (x + 0.08, 0.80, z - 0.27), [(0.001, -0.05), (0.034, -0.05), (0.036, 0.07), (0.014, 0.10), (0.014, 0.13), (0.001, 0.13)], srgb("8ed3a8"), "lack", 16)
-    d.put(tube(np.array([(x + 0.08, 0.93, z - 0.27), (x + 0.08, 0.955, z - 0.27), (x + 0.03, 0.955, z - 0.27)], F32), 0.008, 7), mat("lack"), GOLD)
-    brick(d, (x + 0.09, 0.735, z - 0.27), (0.15, 0.03, 0.16), HONEY, "holz", 0.012)
+        heart_patch(d, (x - 0.082 - 0.010 * abs(k - 1), 0.19 + 0.12 * k, z), 0.070, [ROSE, BUTTER, LAGOON][k], "glasur", WEST, 0.15)
+    basin(d, (x - 0.02, 0.55, z), 0.185, srgb("ffd3db"), (-1, 0, 0), 0.299)
+    lathe(d, (x + 0.08, 0.65, z - 0.27), [(0.001, -0.05), (0.034, -0.05), (0.036, 0.07), (0.014, 0.10), (0.014, 0.13), (0.001, 0.13)], srgb("8ed3a8"), "lack", 16)
+    d.put(tube(np.array([(x + 0.08, 0.78, z - 0.27), (x + 0.08, 0.805, z - 0.27), (x + 0.03, 0.805, z - 0.27)], F32), 0.008, 7), mat("lack"), GOLD)
+    brick(d, (x + 0.09, 0.585, z - 0.27), (0.15, 0.03, 0.16), HONEY, "holz", 0.012)
     d.done()
     d = Ding("Rollenhocker")
     x, z = -9.55, 16.02
@@ -542,10 +545,39 @@ def small_basin():
     d.done()
 
 
+def steps():
+    """A step for small feet in front of the washstand"""
+    d = Ding("Tritt")
+    x, z, h = 5.32, 6.75, 0.24
+    brick(d, (x, h - 0.02, z), (0.33, 0.04, 0.49), HONEY * 1.05, "quer", 0.016, fine=True)
+    for s_ in SIDES:
+        brick(d, (x, (h - 0.04) / 2, z + s_ * 0.205), (0.28, h - 0.04, 0.04), srgb("ffd0d9"), "anstrich", 0.012)
+    brick(d, (x + 0.02, 0.13, z), (0.03, 0.10, 0.38), srgb("f7b9c6"), "anstrich", 0.010)
+    # Two little footprints show where to stand.
+    for s_ in SIDES:
+        patch(d, (x + 0.02, h + 0.001, z + s_ * 0.075), ellipse(0.0, 0, 0.075, 0.036, 20), 0.008, LAGOON, "filz", UP)
+        for k in range(4):
+            patch(d, (x + 0.112 - 0.006 * abs(k - 1.5), h + 0.001, z + s_ * 0.075 + (k - 1.5) * 0.020), ellipse(0, 0, 0.012, 0.009, 10), 0.008, LAGOON, "filz", UP)
+    d.done()
+
+
+def jets():
+    """The water of both taps hangs from its own node, so the game lets it run."""
+    for i, (x, y, z, deep) in enumerate([(-9.59, 0.745, 17.15, 0.145), (5.69, 1.035, 6.75, 0.145)]):
+        d = Ding(f"Strahl.{i}", (x, y, z))
+        v, u = grid(26, 25)
+        g = u * 2 * np.pi
+        r_ = 0.0125 + 0.0035 * np.sin(2 * g + v * 11) * step(0.05, 0.4, v) + 0.012 * step(0.86, 1.0, v)
+        p = np.stack([x + r_ * np.cos(g), y - deep * v, z + r_ * np.sin(g)], -1)
+        c = blend(np.repeat(srgb("8fd6ee")[None], v.size, 0), srgb("f2fcff"), step(0.2, 0.9, np.sin(2 * g + v * 11)).ravel())
+        cloth(d, "lack", p, c, (0, 0, 1), 0)
+        d.done()
+
+
 def pictures():
     d = Ding("WCbilder")
     z = CLOSET + 0.10
-    for k, (x, y, s, tint) in enumerate([(-11.02, 1.98, 1.0, LAGOON), (-11.50, 2.22, 0.8, BUTTER), (-11.52, 1.68, 0.8, ROSE), (-11.98, 1.95, 0.9, LILAC)]):
+    for k, (x, y, s, tint) in enumerate([(-11.14, 1.98, 1.0, LAGOON), (-11.60, 2.22, 0.8, BUTTER), (-11.62, 1.68, 0.8, ROSE), (-12.06, 1.95, 0.9, LILAC)]):
         picture(d, (x, y, z), (0.38 * s, 0.44 * s), "lack", lambda put: raum.drawing(put, 0.38, 0.44, (k * 2 + 1) % 5), SOUTH, 0.032, tint)
     # A garland of felt hearts sways along the paper.
     line = np.array([(-12.35 + 3.0 * f, 2.92 - 0.26 * np.sin(np.pi * ((f * 2) % 1)), z) for f in np.linspace(0, 1, 60)], F32)
@@ -555,7 +587,7 @@ def pictures():
         heart_patch(d, q + vec(0, -0.075, 0.005), 0.13, RAINBOW[k % 6], "filz", SOUTH, 0.2)
     d.done()
     d = Ding("WCspiegel")
-    at = vec(WC_X - 0.10, 1.66, 16.95)
+    at = vec(WC_X - 0.10, 1.48, 17.15)
     patch(d, at, heart_line(0, 0, 0.74, 60), 0.045, srgb("f58fa8"), "lack", WEST)
     patch(d, at + vec(-0.040, 0.012, 0), heart_line(0, 0, 0.60, 60), 0.012, srgb("dff3f9"), "lack", WEST)
     for k in range(3):
@@ -575,7 +607,10 @@ def all_pieces():
     washstand()
     towels()
     flower_bed()
-    toilet()
+    for loo in LOOS:
+        toilet(*loo)
+    steps()
+    jets()
     small_basin()
     raum.TRAIT[0] = " außen"
     awning("Baddeckel", BATH + 0.12, END + 0.12, HALL + 0.02, SOUTH_ + 0.12, "9fd3d8", bubbles)

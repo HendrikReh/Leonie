@@ -34,6 +34,7 @@ mod title;
 mod ui;
 mod view;
 mod voice;
+mod wash;
 mod world;
 
 use avian3d::prelude::PhysicsPlugins;

@@ -7,6 +7,7 @@ use crate::{
     garden,
     playground::{self, Play, Playground},
     voice::Line,
+    wash::Stay,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -141,8 +142,14 @@ pub enum Interaction {
     Door(crate::home::Door),
     /// Into the foam of the tub, or out of it
     Tub,
-    /// Pull the chain in the guest toilet
-    Flush,
+    /// Onto one of the two toilets
+    Sit(usize),
+    /// Pull its chain, from the seat after getting up
+    Flush(usize),
+    /// Wash hands at a basin, or stop it
+    Hands(usize),
+    /// Turn the shower on or off
+    Shower,
     /// Anything on the playground
     Play(Play),
 }
@@ -197,6 +204,7 @@ pub struct Journey {
     pub clearing: crate::glade::Clearing,
     pub owl: crate::owl::Owl,
     pub bath: crate::bath::Bath,
+    pub wash: crate::wash::Wash,
     pub guide: Option<(u64, Vec3)>,
     pub sparks: [bool; 5],
     pub jumps: Jumps,
@@ -241,6 +249,7 @@ impl Default for Journey {
             clearing: default(),
             owl: default(),
             bath: default(),
+            wash: default(),
             guide: None,
             sparks: [false; 5],
             jumps: default(),
@@ -360,6 +369,9 @@ impl Journey {
         if self.in_foam() {
             return Some(Interaction::Tub);
         }
+        if self.staying().is_some() {
+            return self.getting_up();
+        }
         let low = self.feet.y < 0.2;
         if self.passage.island && low && self.nearby(crate::portal::BACK, 1.14) {
             return Some(Interaction::BackGarden);
@@ -370,13 +382,10 @@ impl Journey {
         if self.in_the_wind() {
             return Some(Interaction::Wind);
         }
-        // Right beside the tub and at the chain the door is farther away than they are.
-        let washing = if self.at_tub() {
-            Some(Interaction::Tub)
-        } else {
-            self.at_chain().then_some(Interaction::Flush)
-        };
+        // Right beside the tub or a toilet the door is farther away than they are.
+        let washing = self.washing();
         if washing.is_none()
+            && !self.by_rushing_water()
             && let Some(d) = self.home_door()
         {
             return Some(Interaction::Door(d));
@@ -542,7 +551,10 @@ impl Journey {
             Interaction::Door(d) => self.home.toggle(d),
             Interaction::Tub if self.in_foam() => self.hop_out(Vec2::ZERO),
             Interaction::Tub => self.hop_in(),
-            Interaction::Flush => self.flush(),
+            Interaction::Sit(i) => self.settle(Stay::Loo(i)),
+            Interaction::Flush(i) => self.flush(i),
+            Interaction::Hands(i) => self.settle(Stay::Basin(i)),
+            Interaction::Shower => self.turn_shower(),
             Interaction::BackGarden => self.return_to_garden(),
             Interaction::Wind => self.take_the_wind(),
             Interaction::Leave => self.cross_door(true),
@@ -968,6 +980,7 @@ fn simulate(
     game.tick += 1;
     let position = game.feet.xz();
     game.home.step(position);
+    game.tend_shower();
     if let Some(t) = game.scene() {
         if t >= crate::heart::LENGTH {
             game.wake();
@@ -1017,7 +1030,7 @@ fn simulate(
     }
     game.visit_luna();
     game.heart.glide = input.glide;
-    if slam && game.can_stomp() && !game.bathing() {
+    if slam && game.can_stomp() && !game.occupied() {
         game.magic.slamming = true;
         game.jumps.clear();
     }
@@ -1047,6 +1060,10 @@ fn simulate(
     }
     if game.bathing() {
         game.bathe(direction, interact || jump.is_some());
+        return;
+    }
+    if game.staying().is_some() {
+        game.linger(direction, interact, jump.is_some());
         return;
     }
     if let Some(Ride::Play(ride)) = game.ride {

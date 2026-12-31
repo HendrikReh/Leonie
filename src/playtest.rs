@@ -265,7 +265,7 @@ pub(crate) fn drive(
             menu.open(Page::Playing);
             *game = Journey::default();
             game.bricks.town(&[]);
-            r.step = 400;
+            r.step = 500;
             r.wait = 30;
         } else if glide
             || portal
@@ -696,7 +696,11 @@ pub(crate) fn drive(
         game.heart.companion = game.feet + vec3(0.82, 0.58, 0.);
         game.yaw = 0.;
     };
-    if r.step >= 400 {
+    if r.step >= 500 {
+        assert!(
+            std::env::var_os("LEONIE_BAU_TEST").is_some(),
+            "another route ran into the steps of the building corner"
+        );
         use crate::bricks::{Choice, Kind, SET, U, cards::CARDS};
         // The gate of the fifth card on the rug: part, corner and height
         const GATE: [(Kind, i32, f32); 4] = [
@@ -712,7 +716,7 @@ pub(crate) fn drive(
             game.yaw = yaw;
         };
         let chest = vec3(5.72, 0., 3.12);
-        let step = r.step - 400;
+        let step = r.step - 500;
         // Five steps for each part: to the chest, browse, take, carry, set
         if step < 20 {
             let (kind, corner, high) = GATE[step / 5];
@@ -1089,7 +1093,65 @@ pub(crate) fn drive(
                 press(Space, South);
                 r.wait = 60;
             }
-            369 => assert!(!game.bathing() && feet.y < 0.05, "{feet}"),
+            369 => {
+                assert!(!game.bathing() && feet.y < 0.05, "{feet}");
+                // Then clean hands, a shower and the toilet
+                r.step = 389;
+            }
+            390 if x < 4.72 => walk(KeyD, DPadRight),
+            391 if z < 6.68 => walk(KeyS, DPadDown),
+            392 => {
+                assert_eq!(game.interaction(), Some(Interaction::Hands(1)), "{feet}");
+                press(KeyE, North);
+                r.wait = 105;
+            }
+            393 => {
+                assert!(game.jet(1, 0.) == 1. && game.lather(1, 0.) == 1.);
+                shoot("bad-haende");
+                r.wait = 220;
+            }
+            394 => assert!(!game.occupied() && feet.y < 0.05, "{feet}"),
+            395 if z > 5.36 => walk(KeyW, DPadUp),
+            396 if x < 5.45 => walk(KeyD, DPadRight),
+            397 => {
+                assert_eq!(game.interaction(), Some(Interaction::Shower), "{feet}");
+                press(KeyE, North);
+                r.wait = 80;
+            }
+            398 => {
+                assert!(game.raining(0.) == 1. && game.enjoys(0.) == 1.);
+                shoot("bad-dusche");
+                r.wait = 12;
+            }
+            399 => {
+                press(KeyE, North);
+                r.wait = 50;
+            }
+            400 => assert!(game.raining(0.) == 0.),
+            401 if x > 4.75 => walk(KeyA, DPadLeft),
+            402 if z < 6.1 => walk(KeyS, DPadDown),
+            403 if x > 1.5 => walk(KeyA, DPadLeft),
+            404 if z > 5.82 => walk(KeyW, DPadUp),
+            405 => {
+                assert_eq!(game.interaction(), Some(Interaction::Sit(1)), "{feet}");
+                press(KeyE, North);
+                r.wait = 60;
+            }
+            406 => {
+                assert!(game.seated() && game.settled(0.) == 1.);
+                shoot("bad-toilette");
+                r.wait = 12;
+            }
+            407 => {
+                press(KeyE, North);
+                r.wait = 60;
+            }
+            408 => {
+                assert!(!game.occupied() && game.rush(1, 0.).is_some());
+                shoot("bad-spuelung");
+            }
+            409 if z < 5.98 => walk(KeyS, DPadDown),
+            410 => r.step = 369,
             370 if x > -1.95 => walk(KeyA, DPadLeft),
             371 => {
                 assert!(game.home.open(Bath));
@@ -1132,16 +1194,42 @@ pub(crate) fn drive(
             384 if x < -10.4 => walk(KeyD, DPadRight),
             385 => {
                 assert!(crate::home::closet(feet.xz()));
-                assert_eq!(game.interaction(), Some(Interaction::Flush), "{feet}");
+                assert_eq!(game.interaction(), Some(Interaction::Sit(0)), "{feet}");
                 shoot("wc");
+                r.step = 419;
             }
-            386 => {
+            420 => {
                 press(KeyE, North);
-                r.wait = 75;
+                r.wait = 60;
             }
-            387 => {
-                assert!(game.rush(0.).is_some());
+            421 => {
+                assert!(game.seated());
+                shoot("wc-sitzt");
+                r.wait = 12;
+            }
+            422 => {
+                press(KeyE, North);
+                r.wait = 60;
+            }
+            423 => {
+                assert!(!game.occupied() && game.rush(0, 0.).is_some());
                 shoot("wc-spuelung");
+            }
+            424 if z < 17.12 => walk(KeyS, DPadDown),
+            425 if x < -10.08 => walk(KeyD, DPadRight),
+            426 => {
+                assert_eq!(game.interaction(), Some(Interaction::Hands(0)), "{feet}");
+                press(KeyE, North);
+                r.wait = 105;
+            }
+            427 => {
+                assert!(game.jet(0, 0.) == 1.);
+                shoot("wc-haende");
+                r.wait = 220;
+            }
+            428 => {
+                assert!(!game.occupied() && feet.y < 0.05, "{feet}");
+                r.step = 387;
             }
             388 if x > -14.2 => walk(KeyA, DPadLeft),
             389 => {
@@ -1194,13 +1282,14 @@ pub(crate) fn drive(
             }
             335 => {
                 println!(
-                    "Wohnung: Rundweg, Elternbett, Schaumbad, beide Flure, Gäste-WC, Kammer und Glasschiebetür bestanden ({device})"
+                    "Wohnung: Rundweg, Elternbett, Schaumbad, Waschbecken, Dusche, Toiletten, beide Flure, Kammer und Glasschiebetür bestanden ({device})"
                 );
                 r.finished = true;
             }
             301 | 303 | 305 | 307 | 309 | 310 | 312 | 314 | 316 | 317 | 320 | 321 | 324 | 326
             | 331 | 332 | 340 | 343 | 345 | 347 | 348 | 349 | 351 | 353 | 354 | 360 | 363 | 370
-            | 380 | 381 | 384 | 388 => {}
+            | 380 | 381 | 384 | 388 | 390 | 391 | 395 | 396 | 401 | 402 | 403 | 404 | 409 | 424
+            | 425 => {}
             _ => unreachable!(),
         }
         if next {
@@ -1210,7 +1299,7 @@ pub(crate) fn drive(
         } else if r.frame.is_multiple_of(240) {
             println!("unterwegs {} {:?}", r.step, feet);
         }
-        assert!(r.frame < 6500, "Wohnung {} {:?}", r.step, feet);
+        assert!(r.frame < 8500, "Wohnung {} {:?}", r.step, feet);
         return;
     }
     match r.step {
@@ -3451,10 +3540,17 @@ fn games_route(
         if keys {
             // Keys only know eight directions, so the flat angles come in short taps.
             let part = (tap % 8) as f32 / 8. + 0.01;
-            let tapped = v
-                .to_array()
-                .map(|a| if a.abs() > part { a.signum() } else { 0. });
-            return (Vec2::from_array(tapped), None);
+            // A corner of a wall stops her when she is only a few centimetres off.
+            let off = next.map_or(Vec2::ZERO, |p| p - here);
+            let tapped = |a: f32, off: f32| {
+                let nudge = tap.is_multiple_of(8) && off.abs() > 0.04;
+                if a.abs() > part || nudge {
+                    off.signum()
+                } else {
+                    0.
+                }
+            };
+            return (vec2(tapped(v.x, off.x), tapped(v.y, off.y)), None);
         }
         (v, None)
     };
@@ -4099,17 +4195,34 @@ pub(crate) fn gallery(
                     }
                 }
             }
-            bath if bath.starts_with("wanne") || bath.starts_with("kette") => {
-                // So many ticks in the foam, or after a pull at the chain
-                let ticks = bath[6..].parse::<u64>().unwrap();
-                if bath.starts_with("wanne") {
-                    game.stage_bath();
-                    let seat = game.ina_in_foam().unwrap();
-                    game.heart.companion = vec3(seat.x, crate::bath::SEAT + 0.58, seat.y);
-                } else {
-                    game.feet = vec3(crate::bath::BOWL.x, 0.01, crate::bath::BOWL.y + 0.85);
-                    game.heart.companion = game.feet + vec3(0.8, 0.57, 0.3);
-                    game.flush();
+            bath if ["wanne", "kette", "sitz", "hand", "regen"]
+                .iter()
+                .any(|b| bath.starts_with(b)) =>
+            {
+                // So many ticks in the foam, after a pull at the chain, on the seat, at
+                // the basin or below the shower. The guest toilet is 0, the bathroom 1.
+                use crate::wash::{LOOS, Stay, TRAY};
+                let (what, ticks) = bath.split_once('-').unwrap();
+                let ticks = ticks.parse::<u64>().unwrap();
+                let i = usize::from(what.ends_with('1'));
+                match &what[..4] {
+                    "wann" => {
+                        game.stage_bath();
+                        let seat = game.ina_in_foam().unwrap();
+                        game.heart.companion = vec3(seat.x, crate::bath::SEAT + 0.58, seat.y);
+                    }
+                    "kett" => {
+                        game.feet = vec3(LOOS[i].x, 0.01, LOOS[i].y + 0.85);
+                        game.heart.companion = game.feet + vec3(0.8, 0.57, 0.3);
+                        game.flush(i);
+                    }
+                    "sitz" => game.stage_stay(Stay::Loo(i)),
+                    "hand" => game.stage_stay(Stay::Basin(i)),
+                    _ => {
+                        game.feet = vec3(TRAY.x - 0.08, 0.01, TRAY.y + 0.05);
+                        game.heart.companion = game.feet + vec3(-0.95, 0.57, 0.1);
+                        game.turn_shower();
+                    }
                 }
                 game.tick += ticks;
                 if view[1] == "-" {

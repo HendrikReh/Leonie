@@ -162,6 +162,13 @@ impl Journey {
             self.heart.step += next.distance(was.xz()) * 4.6;
             return;
         }
+        if let Some((place, _)) = self.ina_waits() {
+            let way = vec3(place.x, 0.59, place.y) - self.heart.companion;
+            let step = way.clamp_length_max(0.045);
+            self.heart.companion += step;
+            self.heart.step += step.length() * 4.6;
+            return;
+        }
         if let Some((goal, _)) = self.ina_meets() {
             let way = (goal - self.heart.companion) * 0.055;
             let step = way.clamp_length_max(0.062);

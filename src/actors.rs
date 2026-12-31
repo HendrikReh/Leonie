@@ -247,6 +247,9 @@ pub(crate) fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     {
         return ("Slide", 1.25);
     }
+    if g.seated() {
+        return ("Slide", 1.25);
+    }
     if g.riding().is_some() || g.crawling() {
         return ("Idle", t % 3.);
     }
@@ -397,6 +400,16 @@ fn adjust(
     }
     if g.in_round() || g.in_foam() {
         games(&g, &rigs, &mut joints);
+    }
+    if g.staying().is_some() || g.enjoys(0.) > 0. {
+        for (name, by, mut bone) in &mut joints {
+            let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
+            if rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie)
+                && let Some((pose, share)) = g.wash_joint(joint, side)
+            {
+                bone.rotation = bone.rotation.slerp(pose, share);
+            }
+        }
     }
     if g.says(Who::Leonie) {
         // Until she has a voice here, only her mouth moves.

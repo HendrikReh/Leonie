@@ -618,6 +618,32 @@ def Flush(_):
     return k.room(s.x, 0.7, 0.16, 6500)
 
 
+@sound(-31, 2)
+def Faucet(i):
+    """A little brass handle turns with a squeak."""
+    n = 0.24
+    s = k.Score(0.6)
+    t = k.time(n)
+    f = (1180 + 160 * i) * 2 ** (0.35 * np.sin(np.pi * t / n))
+    phase = 2 * np.pi * np.cumsum(f) / k.RATE
+    s.add((np.sin(phase) + 0.35 * np.sin(2.01 * phase)) * k.swell(n, 0.05, 0.12) * (0.7 + 0.3 * np.sin(2 * np.pi * 38 * t)), 0.02, 0.22)
+    s.add(k.wood(420, 0.12, 2811 + i, 0.3), 0, 0.35)
+    s.add(k.bell(91 + 2 * i, 0.2, 0.05), 0.22)
+    return k.room(s.x, 0.4, 0.14, 6500)
+
+
+@sound(-27)
+def Clean(_):
+    """The last drops fly off and clean hands sparkle."""
+    s = k.Score(1.8)
+    r = k.rng(2821)
+    for i in range(16):
+        s.add(drop(r.uniform(900, 2100), r.uniform(0.010, 0.022)), 0.03 * i + r.uniform(0, 0.02), 0.20, r.uniform(-0.6, 0.6))
+    for i, note in enumerate((77, 81, 84, 89)):
+        s.add(k.musicbox(note, 1.2, 0.22), 0.30 + 0.085 * i, side=-0.3 + 0.2 * i)
+    return k.room(s.x, 1.0, 0.24, 6500)
+
+
 @sound(-24)
 def Bubbles(_):
     s = k.Score(2.2)
@@ -1191,6 +1217,41 @@ def PondAir(_):
         s.add(drop(f, d), r.uniform(0, n), 0.05 + 0.20 * r.random() ** 4, r.uniform(-0.7, 0.7))
     s.air(350, 1100, 431, 0.045)
     return s.room(0.8, 0.18, 4500)
+
+
+def falling(s, n, count, seed, low, high, wide):
+    """Drops that fall into water all the time"""
+    r = k.rng(seed)
+    for _ in range(count):
+        f = float(np.exp(r.uniform(np.log(low), np.log(high))))
+        d = r.uniform(0.010, 0.030) * (900 / f) ** 0.4
+        s.add(drop(f, d), r.uniform(0, n), 0.04 + 0.16 * r.random() ** 3, r.uniform(-wide, wide))
+
+
+@sound(-33, loop=True)
+def TapAir(_):
+    """Water runs out of a tap into a basin."""
+    n = 7
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(320, 1100, 2831, 0.22 * (1 + 0.25 * np.sin(2 * np.pi * 9 * t / n)))
+    s.air(1500, 5200, 2833, 0.10 * (1 + 0.3 * np.sin(2 * np.pi * 13 * t / n + 1)))
+    falling(s, n, 260, 2835, 420, 1500, 0.4)
+    return s.room(0.5, 0.18, 6000)
+
+
+@sound(-31, loop=True)
+def ShowerAir(_):
+    """Soft warm rain out of the sunflower, with a few bells in it"""
+    n = 11
+    s = k.Ring(n)
+    t = k.time(n)
+    s.air(500, 1800, 2841, 0.16 * (1 + 0.2 * np.sin(2 * np.pi * 5 * t / n)))
+    s.air(2200, 7000, 2843, 0.13 * (1 + 0.2 * np.sin(2 * np.pi * 7 * t / n + 2)))
+    falling(s, n, 620, 2845, 700, 2600, 0.8)
+    for i, note in enumerate((77, 81, 84, 89, 86, 81)):
+        s.add(k.bell(note, 1.4, 0.035), 0.4 + i * n / 6, side=(-1) ** i * 0.5)
+    return s.room(0.9, 0.24, 6500)
 
 
 @sound(-36, loop=True)

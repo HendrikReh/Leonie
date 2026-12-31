@@ -2,12 +2,13 @@
 //! what the camera sees of them and moves everything that lives there.
 use super::*;
 use crate::{
-    bath::{BOWL, TUB},
+    bath::TUB,
     heart::ease,
     home::{
         BACK, BATH, BATH_END, BIG_BED, CLOSET, CLOSET_EAST, CLOSET_SOUTH, Door, EAST, FRONT, HALL,
         KITCHEN, PARENTS, PIECES, PORCH, SIDE, Spring, WALLS, WEST, bathroom, closet, parents,
     },
+    wash::{FLUSH, LOOS},
 };
 use bevy::shape::{Aabb3d, RayCast3d};
 
@@ -385,14 +386,14 @@ fn section(id: &str) -> Option<Section> {
         "Baddeckel" => Awning,
         "WCdeckel" => Shade,
         "WCboden" => Matting,
-        "Wanne" | "Schaum" | "Ente" | "Dusche" | "Waschtisch" | "Handtuchregal" | "Badematte" => {
-            Low(TUB)
-        }
+        "Wanne" | "Schaum" | "Ente" | "Dusche" | "Waschtisch" | "Handtuchregal" | "Badematte"
+        | "BadWC" | "BadKasten" | "BadWasser" | "BadKette" | "Tritt" => Low(TUB),
+        "Strahl" => Low([LOOS[0], TUB][number?]),
         "Duschvorhang" => Stored(vec2(5.72, 5.78), vec2(0.84, 0.1)),
         "Wal" => wall(18),
         "Badspiegel" => wall(19),
         "WC" | "Spuelkasten" | "WCwasser" | "Kette" | "Gaestebecken" | "Rollenhocker"
-        | "WCmatte" => Low(BOWL),
+        | "WCmatte" => Low(LOOS[0]),
         "WCbilder" => Stored(vec2(-10.85, CLOSET + 0.1), vec2(3.3, 0.2)),
         "WCspiegel" => wall(22),
         "Elterndeckel" => Cover,
@@ -439,8 +440,10 @@ enum Act {
     // The bathroom and the guest toilet
     Foam,
     Duck,
-    Chain,
-    Swirl,
+    Chain(usize),
+    Swirl(usize),
+    /// The water of a tap
+    Jet(usize),
     // Actors of the film on the screen
     Sun,
     Cloud(f32),
@@ -462,8 +465,12 @@ fn act(id: &str) -> Option<Act> {
         "Topfdeckel" => Act::PotLid,
         "Schaum" => Act::Foam,
         "Ente" => Act::Duck,
-        "Kette" => Act::Chain,
-        "WCwasser" => Act::Swirl,
+        "Kette" => Act::Chain(0),
+        "BadKette" => Act::Chain(1),
+        "WCwasser" => Act::Swirl(0),
+        "BadWasser" => Act::Swirl(1),
+        "Strahl.0" => Act::Jet(0),
+        "Strahl.1" => Act::Jet(1),
         "Film.Sonne" => Act::Sun,
         "Film.Wolke.0" => Act::Cloud(0.),
         "Film.Wolke.1" => Act::Cloud(2.6),
@@ -539,10 +546,10 @@ pub(crate) fn live(
                 t.rotation = Quat::from_rotation_y(0.22 * (now * 0.31).sin())
                     * Quat::from_rotation_z(0.06 * (now * 1.7).cos() + 0.28 * wave);
             }
-            Act::Chain => {
+            Act::Chain(loo) => {
                 let (mut down, mut sway) = (0., 0.02 * (now * 1.1).sin());
-                if let Some(u) = game.rush(ahead) {
-                    let s = u * crate::bath::FLUSH as f32 * 0.01;
+                if let Some(u) = game.rush(loo, ahead) {
+                    let s = u * FLUSH as f32 * 0.01;
                     down = ease(s, 0., 0.16) - ease(s, 0.30, 0.52);
                     let free = (s - 0.4).max(0.);
                     sway += 0.20 * (free * 7.5).sin() * (-free * 1.3).exp() * (1. - u);
@@ -550,14 +557,21 @@ pub(crate) fn live(
                 t.translation = *home - Vec3::Y * 0.09 * down;
                 t.rotation = Quat::from_rotation_z(sway);
             }
-            Act::Swirl => {
+            Act::Swirl(loo) => {
                 // The water runs away in a whirl, then the bowl fills again.
-                let u = game.rush(ahead).unwrap_or(0.);
+                let u = game.rush(loo, ahead).unwrap_or(0.);
                 let away = ease(u, 0.10, 0.45) - ease(u, 0.58, 0.95);
                 let turn = 0.25 * now + 5. * TAU * ease(u, 0.02, 0.85);
                 t.translation = *home - Vec3::Y * 0.05 * away;
                 t.scale = vec3(1. - 0.42 * away, 1. + 3. * away, 1. - 0.42 * away);
                 t.rotation = Quat::from_rotation_y(-turn);
+            }
+            Act::Jet(basin) => {
+                // It grows down from the tap and ripples while it runs.
+                let run = game.jet(basin, ahead);
+                let wide = run * (1. + 0.05 * (now * 23.).sin());
+                t.scale = vec3(wide, run, wide);
+                t.rotation = Quat::from_rotation_y(5. * now);
             }
             Act::Sun => t.rotation = Quat::from_rotation_x(0.22 * now),
             Act::Cloud(phase) => {
@@ -897,6 +911,8 @@ mod tests {
             ("WC", 29, 0.08),
             ("Gaestebecken", 30, 0.06),
             ("Rollenhocker", 31, 0.06),
+            ("BadWC", 32, 0.08),
+            ("Tritt", 33, 0.04),
         ] {
             let p = &PIECES[piece];
             let (lo, hi) = bounds(id);
@@ -941,6 +957,11 @@ mod tests {
             "Kette",
             "WCbilder",
             "WCspiegel",
+            "BadKasten",
+            "BadWasser",
+            "BadKette",
+            "Strahl.0",
+            "Strahl.1",
         ] {
             bounds(id);
             assert!(

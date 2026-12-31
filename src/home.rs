@@ -2,8 +2,9 @@
 //! the bedroom lies to the left (-Z), the parents' room to the right.
 use crate::{
     Journey,
-    bath::{BOWL, FOAM, TUB, TUB_HALF},
+    bath::{FOAM, TUB, TUB_HALF},
     garden,
+    wash::{BASINS, LOOS, STEP},
 };
 use bevy::prelude::*;
 
@@ -126,11 +127,14 @@ pub(crate) const PIECES: &[Piece] = &[
     piece(TUB.x, TUB.y, 2. * TUB_HALF.x, 2. * TUB_HALF.y, FOAM),
     piece(5.72, 5.78, 0.84, 0.08, 2.1),
     piece(5.83, 6.75, 0.56, 1.2, 0.84),
-    piece(1.52, 4.76, 0.9, 0.34, 1.1),
+    piece(4.66, 4.76, 0.64, 0.34, 1.1),
     // The toilet, the small basin and the stool with the paper rolls
-    piece(BOWL.x, BOWL.y, 0.5, 0.86, 0.5),
-    piece(-9.46, 16.95, 0.42, 0.8, 0.84),
+    piece(LOOS[0].x, LOOS[0].y, 0.5, 0.86, 0.5),
+    piece(-9.46, 17.15, 0.42, 0.8, 0.7),
     piece(-9.55, 16.02, 0.4, 0.4, 0.5),
+    // The toilet in the bathroom and the step in front of the washstand
+    piece(LOOS[1].x, LOOS[1].y, 0.5, 0.86, 0.5),
+    piece(5.32, BASINS[1].z, 0.34, 0.5, STEP),
 ];
 /// Do the pillows of the big bed lie here?
 fn pillow(p: Vec2) -> bool {

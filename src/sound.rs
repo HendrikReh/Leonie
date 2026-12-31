@@ -62,13 +62,14 @@ clips! {
     Frog 1 2; Purr; InaSniff 1 2 3; InaHappy 1 2 3;
     Rustle 1 2; Caught;
     Tick 1 2; Cuckoo; Lid 1 2;
-    Foam 1 2 3; Pop 1 2 3; Flush;
+    Foam 1 2 3; Pop 1 2 3; Flush; Faucet 1 2; Clean;
     MenuMove; MenuOk; MenuBack;
     RoomAir; HomeAir; GardenAir; PondAir; IslandAir; GlideAir; WoodAir; WindAir;
+    TapAir; ShowerAir;
 }
 
 /// Seamless loops, present as long as Leonie is near enough
-const AIRS: [Clip; 8] = [
+const AIRS: [Clip; 10] = [
     Clip::RoomAir,
     Clip::HomeAir,
     Clip::GardenAir,
@@ -77,6 +78,8 @@ const AIRS: [Clip; 8] = [
     Clip::GlideAir,
     Clip::WoodAir,
     Clip::WindAir,
+    Clip::TapAir,
+    Clip::ShowerAir,
 ];
 
 /// Two takes of the same theme for every place, see tools/make_music.py
@@ -289,7 +292,13 @@ struct Seen {
     /// On the way over the edge of the tub, in the foam and at the chain
     hops: bool,
     splash: Option<(u64, bool)>,
-    pulled: Option<u64>,
+    pulled: [Option<u64>; 2],
+    /// Where she sits or washes, whether she is there already, and her clean hands
+    stay: Option<crate::wash::Stay>,
+    settled: bool,
+    taps: [bool; 2],
+    clean: bool,
+    rain: Option<u64>,
 }
 
 impl Seen {
@@ -349,7 +358,12 @@ impl Seen {
             choice_of_games: game.games.choice,
             hops: game.bathing() && !game.in_foam(),
             splash: game.bath.splash,
-            pulled: game.bath.pulled,
+            pulled: game.wash.pulled,
+            stay: game.staying(),
+            settled: game.settled(0.) == 1.,
+            taps: [0, 1].map(|i| game.jet(i, 0.) > 0.),
+            clean: (0..2).any(|i| game.shaken(i, 0.).is_some()),
+            rain: game.wash.rain,
         }
     }
 }
@@ -673,8 +687,32 @@ impl Ear {
                 self.play(Cue::new(Clip::Pop).tone(tone).gain(far * dice));
             }
         }
-        if now.pulled != was.pulled && now.pulled.is_some() {
+        if now.pulled != was.pulled {
             self.play(Cue::new(Clip::Flush));
+        }
+        // Up onto the seat or to the basin, water on and off, foam between the hands
+        if now.stay.is_some() && was.stay.is_none() {
+            self.play(Cue::new(Clip::Jump));
+        }
+        if now.settled && !was.settled {
+            let soft = matches!(now.stay, Some(crate::wash::Stay::Loo(_)));
+            self.play(Cue::new(if soft { Clip::Lid } else { ground(game) }).gain(0.7));
+        }
+        if now.taps != was.taps {
+            self.play(Cue::new(Clip::Faucet));
+        }
+        let rubs = (0..2).any(|i| game.lather(i, 0.) > 0.5);
+        if rubs && game.tick.is_multiple_of(42) {
+            self.play(Cue::new(Clip::Foam).gain(0.55));
+        }
+        if now.clean && !was.clean {
+            self.play(Cue::new(Clip::Clean));
+        }
+        if now.rain != was.rain {
+            self.play(Cue::new(Clip::Faucet).tone(-3));
+            if now.rain.is_some() && now.awake {
+                self.later(game, 150, Cue::new(Clip::InaHappy).gain(0.7));
+            }
         }
     }
 
@@ -1004,6 +1042,8 @@ fn air(clip: Clip, game: &Journey) -> f32 {
             near(game, gate::WIND.xz(), 1.9).powi(2) * (1. - high(game))
         }
         (Clip::GlideAir, _) if floating(game) => 1.,
+        (Clip::TapAir, Place::Home) => game.jet(0, 0.).max(game.jet(1, 0.)),
+        (Clip::ShowerAir, Place::Home) => game.raining(0.) * near(game, crate::wash::TRAY, 3.),
         _ => 0.,
     }
 }
@@ -1270,7 +1310,10 @@ fn airs(
             present[i] = true;
         }
         let goal = goal(air.0);
-        let seconds = if air.0 == Clip::GlideAir { 0.35 } else { 1. };
+        let seconds = match air.0 {
+            Clip::GlideAir | Clip::TapAir | Clip::ShowerAir => 0.35,
+            _ => 1.,
+        };
         air.1 = fade(air.1, goal, seconds, time.delta_secs());
         if goal == 0. && air.1 == 0. {
             commands.entity(entity).despawn();
@@ -1496,12 +1539,39 @@ mod tests {
         game.tick = 1000;
         game.feet = vec3(-10.35, 0.01, 17.);
         let mut ear = attentive(&game);
-        assert!(game.at_chain());
-        game.flush();
-        assert!(!game.at_chain());
+        game.flush(0);
         let heard: Vec<_> = (0..500).flat_map(|_| pass(&mut ear, &mut game)).collect();
         assert_eq!(count(&heard, Clip::Flush), 1, "{heard:?}");
-        assert!(game.at_chain());
+    }
+
+    #[test]
+    fn washing_hands_and_the_shower_sound_from_start_to_end() {
+        let count = |heard: &[Clip], clip| heard.iter().filter(|c| **c == clip).count();
+        let mut game = Journey::default();
+        game.tick = 1000;
+        game.grounded = true;
+        game.feet = vec3(4.8, 0.01, 6.75);
+        let mut ear = attentive(&game);
+        game.settle(crate::wash::Stay::Basin(1));
+        let (mut heard, mut loud) = (vec![], 0);
+        for _ in 0..450 {
+            game.linger(Vec2::ZERO, false, false);
+            loud += u32::from(air(Clip::TapAir, &game) == 1.);
+            heard.extend(pass(&mut ear, &mut game));
+        }
+        assert_eq!(count(&heard, Clip::Faucet), 2, "{heard:?}");
+        assert_eq!(count(&heard, Clip::Clean), 1, "{heard:?}");
+        assert!(count(&heard, Clip::Foam) > 2 && loud > 200);
+        assert_eq!(air(Clip::TapAir, &game), 0.);
+        game.feet = crate::wash::TRAY.extend(0.01).xzy();
+        game.turn_shower();
+        assert!(pass(&mut ear, &mut game).contains(&Clip::Faucet));
+        (0..60).for_each(|_| _ = pass(&mut ear, &mut game));
+        assert!(air(Clip::ShowerAir, &game) > 0.9);
+        game.turn_shower();
+        assert!(pass(&mut ear, &mut game).contains(&Clip::Faucet));
+        game.tick += 60;
+        assert_eq!(air(Clip::ShowerAir, &game), 0.);
     }
 
     #[test]

@@ -442,7 +442,12 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
                 Interaction::Door(d) => d.label(game.home.open(d)),
                 Interaction::Tub if game.in_foam() => "Heraus",
                 Interaction::Tub => "Hinein",
-                Interaction::Flush => "Spülen",
+                Interaction::Sit(_) => "Hinsetzen",
+                Interaction::Flush(_) => "Spülen",
+                Interaction::Hands(_) if game.staying().is_some() => "Fertig",
+                Interaction::Hands(_) => "Waschen",
+                Interaction::Shower if game.wash.rain.is_some() => "Abstellen",
+                Interaction::Shower => "Duschen",
                 Interaction::Chest if game.bricks.next().is_none() => "Bildkarte",
                 Interaction::Chest | Interaction::Lift(_) => "Nehmen",
                 Interaction::Stow => "In die Truhe",
@@ -472,7 +477,7 @@ fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> 
     if game.friends.held.is_some()
         && game.goal != Goal::Hug
         && game.riding().is_none()
-        && !game.bathing()
+        && !game.occupied()
     {
         buttons.push((
             Click::Place,
@@ -854,7 +859,13 @@ fn display(
                 Interaction::Door(d) => d.label(game.home.open(d)),
                 Interaction::Tub if game.in_foam() => "Aus der Wanne klettern",
                 Interaction::Tub => "In den Zauberschaum klettern",
-                Interaction::Flush => "An der Kette ziehen",
+                Interaction::Sit(_) => "Auf die Toilette setzen",
+                Interaction::Flush(_) if game.staying().is_some() => "Aufstehen und spülen",
+                Interaction::Flush(_) => "An der Kette ziehen",
+                Interaction::Hands(_) if game.staying().is_some() => "Fertig gewaschen",
+                Interaction::Hands(_) => "Hände waschen",
+                Interaction::Shower if game.wash.rain.is_some() => "Dusche abstellen",
+                Interaction::Shower => "Dusche anstellen",
                 Interaction::Down if !pad && !mouse => "Runterklettern oder S halten",
                 Interaction::Up if !pad && !mouse => "Hochklettern oder W halten",
                 _ => cue.map_or("Kuscheln", Line::text),
@@ -1021,7 +1032,7 @@ fn display(
     } else if game.friends.held.is_some()
         && game.goal != Goal::Hug
         && game.riding().is_none()
-        && !game.bathing()
+        && !game.occupied()
     {
         if game.outside() {
             (
