@@ -4,6 +4,7 @@ use crate::{
     home::{self, Door, EAST, FRONT, KITCHEN},
     movement::EXIT,
     playground,
+    voice::Line,
 };
 use bevy::prelude::*;
 
@@ -53,6 +54,22 @@ impl Room {
             Kitchen
         } else {
             Lounge
+        }
+    }
+    /// What Ina says about it from her hiding place
+    pub fn riddle(self) -> Line {
+        match self {
+            Bedroom => Line::RiddleBedroom,
+            Hall => Line::RiddleHall,
+            Lounge => Line::RiddleLounge,
+            Kitchen => Line::RiddleKitchen,
+            Pantry => Line::RiddlePantry,
+            Entry => Line::RiddleEntry,
+            Parents => Line::RiddleParents,
+            Bath => Line::RiddleBath,
+            Guest => Line::RiddleGuest,
+            Garden => Line::RiddleGarden,
+            Playground => Line::RiddlePlayground,
         }
     }
     pub fn outside(self) -> bool {

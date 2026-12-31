@@ -20,6 +20,7 @@ fn start(room: Room) -> Journey {
         Room::Playground => at(12., 0.01, 1.),
     };
     g.grounded = true;
+    g.games.told = true;
     beside(&mut g);
     assert_eq!(Room::of(g.feet.xz()), room);
     assert!(Everywhere.holds(&g) && Area::Garden.holds(&g) == room.outside());
@@ -268,6 +269,91 @@ fn leonie_finds_ina_in_every_room_and_they_hug() {
             assert_eq!(Room::of(found), Room::of(g.feet.xz()), "{round}");
         }
     }
+}
+
+#[test]
+fn ina_tells_once_after_every_start_where_she_hides() {
+    let mut g = start(Room::Lounge);
+    g.games.told = false;
+    let words = |g: &mut Journey| {
+        let mut said = vec![];
+        for _ in 0..Line::HideToday.lasts() + FIRST + 20 {
+            step(g, Vec2::X);
+            // Nobody asks where she is while she stands there.
+            assert!(g.round_speaks_for_itself());
+            assert_eq!(g.led(), Some(Vec2::ZERO));
+            said.extend(g.game_line().filter(|l| said.last() != Some(l)));
+        }
+        said
+    };
+    g.begin_round(Sport::Hide);
+    let first = words(&mut g);
+    assert_eq!(first, [Line::HideToday, Line::HideInvite, Line::One]);
+    g.quit_round();
+    // Leonie hides, and then it is Ina's turn once more.
+    g.begin_round(Sport::Hide);
+    assert_eq!(g.games.round.as_ref().unwrap().phase, Phase::Count);
+    g.quit_round();
+    g.begin_round(Sport::Hide);
+    assert!(!words(&mut g).contains(&Line::HideToday));
+
+    // Whoever runs off in between hears it the next time.
+    let mut g = start(Room::Lounge);
+    g.games.told = false;
+    g.begin_round(Sport::Hide);
+    step(&mut g, Vec2::ZERO);
+    g.quit_round();
+    g.games.played[0] = 0;
+    g.begin_round(Sport::Hide);
+    assert_eq!(g.games.round.as_ref().unwrap().phase, Phase::Tell);
+}
+
+#[test]
+fn a_riddle_names_the_room_to_whoever_looks_elsewhere() {
+    for room in Room::ALL {
+        let from = if room == Room::Lounge {
+            Room::Hall
+        } else {
+            Room::Lounge
+        };
+        let mut g = start(from);
+        g.begin_round(Sport::Hide);
+        let place = spots::ALL.iter().position(|s| s.room() == room).unwrap();
+        g.games.round.as_mut().unwrap().place = place;
+        let mut said = vec![];
+        for _ in 0..FIRST + 5 * BEAT + GIGGLE + 1500 {
+            step(&mut g, Vec2::ZERO);
+            said.extend(g.game_line().filter(|l| said.last() != Some(l)));
+        }
+        // Only once, and from afar just as clear
+        let riddles = said
+            .iter()
+            .filter(|l| Room::ALL.iter().any(|r| r.riddle() == **l));
+        assert_eq!(riddles.collect::<Vec<_>>(), [&room.riddle()], "{said:?}");
+        assert!(!said.contains(&Line::Giggle), "{said:?}");
+        assert_eq!(g.riddle(), Some(room.riddle()));
+        assert_eq!(g.carries(room.riddle()), 1.);
+    }
+}
+
+#[test]
+fn in_the_right_room_ina_only_giggles_until_leonie_leaves_it() {
+    let mut g = start(Room::Garden);
+    g.begin_round(Sport::Hide);
+    let place = spots::ALL.iter().rposition(|s| s.room() == Room::Garden);
+    g.games.round.as_mut().unwrap().place = place.unwrap();
+    let mut said = vec![];
+    let mut listen = |g: &mut Journey, ticks: u64| {
+        for _ in 0..ticks {
+            step(g, Vec2::ZERO);
+            said.extend(g.game_line().filter(|l| said.last() != Some(l)));
+        }
+        said.last().copied()
+    };
+    let end = listen(&mut g, FIRST + 5 * BEAT + GIGGLE + 100);
+    assert_eq!((end, g.riddle()), (Some(Line::Giggle), None));
+    g.feet = start(Room::Playground).feet;
+    assert_eq!(listen(&mut g, 700), Some(Line::RiddleGarden));
 }
 
 #[test]

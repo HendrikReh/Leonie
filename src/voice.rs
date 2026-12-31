@@ -194,6 +194,18 @@ lines! {
     TooFast, Ina, "Puh, bist du schnell!";
     Again, Ina, "Noch eine Runde?";
     AgainToo, Ina, "Spielen wir das noch mal?";
+    HideToday, Ina, "Heute verstecke ich mich im ganzen Haus und im Garten!";
+    RiddleBedroom, Ina, "Hier wohnen alle Kuscheltiere!";
+    RiddleHall, Ina, "Hier fliegen Schmetterlinge an der Wand!";
+    RiddleLounge, Ina, "Hier steht ein großes rotes Sofa!";
+    RiddleKitchen, Ina, "Hier riecht es nach Pfannkuchen!";
+    RiddleParents, Ina, "Hier steht das größte Bett im ganzen Haus!";
+    RiddleBath, Ina, "Hier ist alles voller Schaum!";
+    RiddleGuest, Ina, "Hier ist das allerkleinste Zimmer!";
+    RiddlePantry, Ina, "Hier stapeln sich bunte Kisten!";
+    RiddleEntry, Ina, "Hier hängen unsere Jacken!";
+    RiddleGarden, Ina, "Hier wachsen Pilze mit Punkten!";
+    RiddlePlayground, Ina, "Hier kann man schaukeln!";
 }
 
 /// Everything Leonie may say while she cuddles
@@ -256,6 +268,11 @@ impl Line {
             Self::HideInvite | Self::WhereIs => 305,
             Self::CountInvite | Self::InaRuns => 335,
             Self::InaFound | Self::FoundInaToo => 260,
+            Self::HideToday => 385,
+            Self::RiddleParents => 310,
+            Self::RiddleHall | Self::RiddleLounge => 285,
+            Self::RiddleBedroom | Self::RiddleGuest => 245,
+            Self::RiddleKitchen | Self::RiddlePantry | Self::RiddleGarden => 220,
             Self::InaFoundToo | Self::HereYouAreToo | Self::InaCaught | Self::HidePlace => 230,
             _ => 195,
         }
@@ -531,6 +548,9 @@ impl Narration {
                 self.heard.insert(line);
             }
             return Some(line);
+        }
+        if game.round_speaks_for_itself() {
+            return None;
         }
         let main = Line::main(game);
         let hint = if tips { Line::hint(game) } else { None };
@@ -845,6 +865,31 @@ mod tests {
             }
         }
         assert!(voice.heard.contains(&Line::WayBack));
+    }
+
+    #[test]
+    fn nobody_asks_for_ina_before_she_has_hidden() {
+        use crate::games::{Phase, Sport};
+        let mut j = Journey::checkpoint(true);
+        j.tick = 1000;
+        j.feet = vec3(-9.6, 0.01, 1.7);
+        j.heart.companion = j.feet + vec3(0.8, 0.57, 0.);
+        let mut voice = Narration::default();
+        voice.next(&j, false, false);
+        j.begin_round(Sport::Hide);
+        let mut heard = vec![];
+        for _ in 0..3400 {
+            if let Some(line) = voice.next(&j, false, false) {
+                heard.push(line);
+                let hunt = j.games.round.as_ref().unwrap().phase == Phase::Hunt;
+                assert!(line != Line::SeekIna || hunt, "{heard:?}");
+            }
+            j.tick += 1;
+            j.play_round();
+        }
+        assert_eq!(heard[..2], [Line::HideToday, Line::HideInvite]);
+        assert_eq!(heard[7..9], [Line::Coming, Line::SeekIna], "{heard:?}");
+        assert_eq!(heard.iter().filter(|l| **l == Line::SeekIna).count(), 1);
     }
 
     #[test]

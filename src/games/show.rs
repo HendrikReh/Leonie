@@ -84,7 +84,7 @@ impl Journey {
                 (0.5 * (1. - ease(to.length(), 6., 11.)), 3.2)
             }
             (Sport::Tag, _) => (0.3, 1.9),
-            (_, Phase::End) => (0.5, 1.),
+            (_, Phase::Tell | Phase::End) => (0.5, 1.),
             _ => return pos,
         };
         pos + (to * share).clamp_length_max(most)

@@ -217,7 +217,7 @@ pub(crate) fn drive(
         }
     }
     assert!(
-        r.frame < 20000,
+        r.frame < 28000,
         "Blocked on step {} at {:?}, grounded {}, menu {:?}",
         r.step,
         game.feet,
@@ -3636,6 +3636,7 @@ fn games_route(
             // One picture in every phase
             let nth = now.phase as usize + 1;
             let moment = match now.phase {
+                Phase::Tell => 200,
                 Phase::Count => 430,
                 Phase::Hunt => 260,
                 Phase::End => 70,
@@ -3647,6 +3648,18 @@ fn games_route(
                 shoot(&format!("{area}-{round}-{nth}"));
             }
             match (now.sport, now.leads) {
+                // Every other time she waits for the riddle before she looks.
+                (Sport::Hide, true)
+                    if area == "house" && round.is_multiple_of(4) && now.phase == Phase::Hunt =>
+                {
+                    if since > 1700 {
+                        (stick, press) = to(ina);
+                    }
+                    if (1690..1692).contains(&since) {
+                        println!("Riddle: {:?}", game.riddle());
+                        shoot(&format!("{area}-{round}-riddle"));
+                    }
+                }
                 (Sport::Hide, true) if now.phase == Phase::Hunt => (stick, press) = to(ina),
                 (Sport::Hide, false) if now.phase != Phase::End => {
                     let goal = spots::ALL[(seed * 7 + round * 3 + 1) % spots::ALL.len()].at;

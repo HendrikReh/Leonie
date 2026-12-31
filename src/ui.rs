@@ -529,12 +529,25 @@ fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, 
 }
 
 /// What the round is about, at the top of the picture
-fn round_title(game: &Journey) -> Option<&'static str> {
+fn round_title(game: &Journey) -> Option<String> {
     let round = game.games.round.as_ref()?;
-    Some(match (round.sport, round.leads, round.phase) {
+    let ina = |line: Line| format!("Ina: „{}“", line.text());
+    let words = match (round.sport, round.leads, round.phase) {
+        (_, _, Phase::Tell) => return Some(ina(Line::HideToday)),
+        (Sport::Hide, true, Phase::Count) => return Some(ina(Line::HideInvite)),
+        // Her riddle stays there to read until she is found.
+        (Sport::Hide, true, Phase::Hunt) if let Some(line) = game.riddle() => {
+            return Some(ina(line));
+        }
         (Sport::Hide, false, Phase::Hunt) => "Pst! Ina sucht dich.",
+        (Sport::Hide, true, Phase::End) => "Du hast Ina gefunden!",
+        (Sport::Hide, false, Phase::End) => "Ina hat dich gefunden!",
+        (Sport::Tag, true, Phase::End) => "Du hast Ina gefangen!",
+        (Sport::Tag, false, Phase::End) if round.gave_up() => "Du bist schneller als Ina!",
+        (Sport::Tag, false, Phase::End) => "Ina hat dich gefangen!",
         _ => game.task_line()?.text(),
-    })
+    };
+    Some(words.into())
 }
 
 /// Hug, hide and seek or tag: a row of pictures, so nobody has to read.
@@ -768,6 +781,7 @@ fn display(
     let spoken = game
         .spoken()
         .map(|(who, line)| format!("{}: „{}“", who.name(), line.text()));
+    let round = round_title(&game);
     let mut icon = None;
     let play = menu.page == Page::Playing;
     let title = match menu.page {
@@ -779,7 +793,7 @@ fn display(
         Page::Playing if let Some(line) = game.opening().and(game.gate_title()) => line.text(),
         Page::Playing if game.acting() && game.goal != Goal::Hug => "",
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
-        Page::Playing if let Some(title) = round_title(&game) => title,
+        Page::Playing if let Some(words) = &round => words,
         Page::Playing if game.in_home() && game.goal != Goal::Hug => {
             crate::home::room(game.feet.xz())
         }
@@ -1410,6 +1424,54 @@ fn display(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_title_follows_a_round_from_its_start_to_the_hug() {
+        let titles = |sport: Sport, first: bool| {
+            let mut game = Journey::checkpoint(true);
+            game.tick = 1000;
+            game.feet = crate::garden::at(-1.6, 0.01, 3.4);
+            game.heart.companion = game.feet + vec3(0.7, 0.58, 0.);
+            game.grounded = true;
+            if !first {
+                game.begin_round(sport);
+                game.quit_round();
+            }
+            game.begin_round(sport);
+            let mut all: Vec<String> = vec![];
+            for _ in 0..9000 {
+                all.extend(round_title(&game).filter(|t| all.last() != Some(t)));
+                let round = game.games.round.as_ref();
+                if round.is_some_and(|r| r.phase == Phase::Hunt) && game.riddle().is_some() {
+                    // Right beside her
+                    game.feet = game.heart.companion.with_y(0.01);
+                }
+                game.tick += 1;
+                game.play_round();
+                if !game.in_round() {
+                    break;
+                }
+            }
+            all
+        };
+        let all = titles(Sport::Hide, true);
+        assert_eq!(
+            all[..3],
+            [
+                "Ina: „Heute verstecke ich mich im ganzen Haus und im Garten!“",
+                "Ina: „Zähl bis fünf! Ich verstecke mich!“",
+                "Wo hat sich Ina versteckt?",
+            ]
+        );
+        assert_eq!(all.last().unwrap(), "Du hast Ina gefunden!");
+        assert!(all.iter().any(|t| t.starts_with("Ina: „Hier ")), "{all:?}");
+        let caught = titles(Sport::Tag, false);
+        assert_eq!(
+            caught,
+            ["Lauf schnell weg vor Ina!", "Ina hat dich gefangen!"]
+        );
+    }
+
     #[test]
     fn mouse_stomp_before_awakening_is_available_only_in_the_playground_outdoors() {
         let mut game = Journey::checkpoint(false);

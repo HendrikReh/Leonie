@@ -48,7 +48,8 @@ STYLES = {
 # one the speaker already has. Compare pitch and timbre before changing them.
 SEEDS = {"inaGarden": 51, "playChild": 235, "countIna": 63, "hideIna": 48, "foundIna": 48, "giggleIna": 43, "tagIna": 58, "tagInaTwo": 50,
          "heartIna": 46, "missingIna": 51, "heartChild": 51, "heartGuide": 44, "woodGuide": 42,
-         "owlIna": 45, "owlGuide": 44}
+         "owlIna": 45, "owlGuide": 44,
+         "riddleIna": 50, "riddleInaTwo": 48, "riddleInaThree": 58}
 # Keep the introductory sentences as context in each take. Cut points are
 # seconds in the auditioned recordings. Listen again after regenerating.
 GROUPS = {
@@ -89,6 +90,9 @@ GROUPS = {
                   [0,1.36,3.18,5.39,7.44,9.71,12.17,14.88]),
     "owlIna": (["Missing","OwlBlinked","OwlLives"], [0,2.57,6.6,9.84]),
     "owlGuide": (["Find","Follow","WakeOwl"], [0,1.2,3.2,5.44]),
+    "riddleIna": (["Missing","HideToday","RiddleBedroom","RiddleHall","RiddleLounge"], [0,2.0,5.56,7.76,10.24,12.88]),
+    "riddleInaTwo": (["Missing","RiddleKitchen","RiddleParents","RiddleBath","RiddleGuest"], [0,1.9,4.1,7.15,9.26,11.76]),
+    "riddleInaThree": (["Missing","RiddlePantry","RiddleEntry","RiddleGarden","RiddlePlayground"], [0,1.6,3.8,5.5,7.55,9.04]),
     # All of Luna's sentences come from one take, so she always has the same voice.
     "luna": (["Yarn","Professor","NotMe","SixBoughs","Somebody","GoldenWay","TwiceFloat"],
              [0,2.03,5.73,7.41,11.31,15.54,18.6,21.28]),

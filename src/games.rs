@@ -46,6 +46,8 @@ const WAVE: u64 = 3000;
 const TRAIL: u64 = 6000;
 /// Before that hearts lead to the door of the right room.
 const TO_THE_DOOR: u64 = 3000;
+/// First she giggles, then she says something about the room she is in.
+const RIDDLE: u64 = 90;
 /// Ina walks when Leonie can see or hear her closely, and hurries everywhere else.
 const STROLL: f32 = 3.1;
 const HURRY: f32 = 6.2;
@@ -69,6 +71,8 @@ pub enum Sport {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
+    /// Ina tells where she hides today. That happens once after every start.
+    Tell,
     /// Somebody counts, or the first steps away from the catcher
     Count,
     Hunt,
@@ -112,6 +116,8 @@ pub struct Round {
     teases: bool,
     gave_up: bool,
     warned: u64,
+    /// What Ina has said about her room
+    riddle: Option<Line>,
     /// Leonie is down on the ground, ready for the hug
     down: Option<u64>,
     /// Little hearts show the way to Ina.
@@ -119,6 +125,10 @@ pub struct Round {
 }
 
 impl Round {
+    /// Ina ran after Leonie until she could not go on.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up
+    }
     fn sits_in(&self, place: usize) -> bool {
         self.nest.is_some_and(|n| n.0 == place)
     }
@@ -161,6 +171,8 @@ pub struct Games {
     walked: u16,
     lines: Vec<(u64, Line)>,
     last: Option<Room>,
+    /// Ina has told that she hides everywhere.
+    told: bool,
 }
 
 fn wrap(angle: f32) -> f32 {
@@ -288,7 +300,11 @@ impl Journey {
             sport,
             leads,
             area,
-            phase: Phase::Count,
+            phase: if sport == Sport::Hide && leads && !games.told {
+                Phase::Tell
+            } else {
+                Phase::Count
+            },
             since: self.tick,
             place: 0,
             route: vec![],
@@ -301,6 +317,7 @@ impl Journey {
             teases: false,
             gave_up: false,
             warned: 0,
+            riddle: None,
             down: None,
             trail: vec![],
         });
@@ -313,6 +330,7 @@ impl Journey {
     /// Sets up a moment of a round for the gallery and the play routes.
     #[cfg(feature = "playtest")]
     pub fn stage_round(&mut self, sport: Sport, leads: bool, place: usize, ticks: u64) {
+        self.games.told = true;
         self.games.played[sport as usize] = u32::from(!leads);
         self.begin_round(sport);
         let round = self.games.round.as_mut().unwrap();
@@ -444,6 +462,19 @@ impl Journey {
             .find(|(start, line)| (*start..start + line.lasts()).contains(&self.tick))
             .map(|l| l.1)
     }
+    /// What Ina has said about the room in which she hides
+    pub fn riddle(&self) -> Option<Line> {
+        self.games.round.as_ref()?.riddle
+    }
+    /// The narrator only speaks about a round while there is something to do. She does
+    /// not ask for Ina before Ina has hidden, and keeps quiet while both laugh.
+    pub fn round_speaks_for_itself(&self) -> bool {
+        self.games.round.as_ref().is_some_and(|r| match r.phase {
+            Phase::Tell | Phase::End => true,
+            Phase::Count => r.sport == Sport::Hide && r.leads,
+            Phase::Hunt => r.sport == Sport::Hide && !r.leads,
+        })
+    }
     /// What has to be done as long as nobody speaks
     pub fn task_line(&self) -> Option<Line> {
         let round = self.games.round.as_ref()?;
@@ -462,6 +493,8 @@ impl Journey {
         }
         let round = self.games.round.as_ref()?;
         match (round.sport, round.phase) {
+            // She listens.
+            (_, Phase::Tell) => Some(Vec2::ZERO),
             // Eyes shut, or: she lets Ina have a head start.
             (_, Phase::Count) if round.leads => Some(Vec2::ZERO),
             (_, Phase::End) if round.down.is_some() => {
@@ -486,7 +519,7 @@ impl Journey {
         match round.phase {
             Phase::Count => ease(t, 30., 85.),
             Phase::Hunt => 1. - ease(t, 0., 45.),
-            Phase::End => 0.,
+            Phase::Tell | Phase::End => 0.,
         }
     }
     /// 1 while Ina holds her paws in front of her eyes
@@ -501,7 +534,7 @@ impl Journey {
         match round.phase {
             Phase::Count => ease(t, 60., 115.),
             Phase::Hunt => 1. - ease(t, 0., 45.),
-            Phase::End => 0.,
+            Phase::Tell | Phase::End => 0.,
         }
     }
     /// How far Leonie has ducked down in her hiding place
@@ -535,6 +568,7 @@ impl Journey {
             return 0.;
         };
         let glad = match round.phase {
+            Phase::Tell => true,
             Phase::Count => round.sport == Sport::Tag, // until she runs
             Phase::Hunt => round.teases,
             Phase::End => !round.gave_up || self.tick > round.since + 200,
@@ -704,6 +738,18 @@ impl Journey {
         let t = self.tick - round.since;
         let spot = &spots::ALL[round.place];
         let ina = self.heart.companion.xz();
+        if round.phase == Phase::Tell {
+            if t == 1 {
+                self.say(0, Line::HideToday);
+            }
+            self.look_at_ina();
+            self.move_ina(round.area, Vec2::ZERO, self.feet.xz());
+            if t > Line::HideToday.lasts() {
+                self.games.told = true;
+                round.turn_to(Phase::Count, self.tick);
+            }
+            return false;
+        }
         if round.phase == Phase::Count {
             // She turns to the camera to count.
             self.yaw -= wrap(self.yaw) * 0.12;
@@ -786,7 +832,11 @@ impl Journey {
         }
         if t >= GIGGLE && (t - GIGGLE).is_multiple_of(520) {
             self.sound(Noise::Giggle);
-            if t == GIGGLE {
+            if !same && round.riddle.is_none() {
+                let riddle = spot.room().riddle();
+                round.riddle = Some(riddle);
+                self.say(RIDDLE, riddle);
+            } else if t == GIGGLE {
                 self.say(0, Line::Giggle);
             }
         }
@@ -920,9 +970,13 @@ impl Journey {
         Room::of(here) == Room::of(ina) || here.distance(ina) < 4.
     }
     /// How loud a sentence of Ina's arrives, 1 when she stands beside Leonie. What
-    /// she calls in another room comes closer and closer.
+    /// she calls in another room comes closer and closer. Only her riddle is as clear
+    /// as if she whispered it into Leonie's ear.
     pub fn carries(&self, line: Line) -> f32 {
-        let away = line.speaker() == "Ina" && self.in_round() && !self.ina_is_near();
+        let away = line.speaker() == "Ina"
+            && self.in_round()
+            && !self.ina_is_near()
+            && self.riddle() != Some(line);
         let far = self.feet.xz().distance(self.heart.companion.xz());
         if away {
             (1. / (1. + (far / 11.).powi(2))).max(0.32)
@@ -1160,9 +1214,7 @@ impl Journey {
         };
         self.move_ina(round.area, want, here);
         if round.steps.is_empty() && self.speed < 0.3 {
-            // They look at each other.
-            let to = self.heart.companion.xz() - here;
-            self.yaw += wrap(to.x.atan2(to.y) - self.yaw) * 0.12;
+            self.look_at_ina();
         }
         let words = self
             .games
@@ -1173,6 +1225,11 @@ impl Journey {
             .unwrap_or(0);
         let met = round.steps.is_empty() && round.way.is_empty() && t > 150;
         met && self.tick >= words || self.tick > down + 700
+    }
+
+    fn look_at_ina(&mut self) {
+        let to = self.heart.companion.xz() - self.feet.xz();
+        self.yaw += wrap(to.x.atan2(to.y) - self.yaw) * 0.12;
     }
 
     // ---- Ina's feet --------------------------------------------------------
