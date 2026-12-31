@@ -21,7 +21,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 const FELT: u64 = 90;
 pub const LENGTH: u64 = 960;
 /// They let go of each other and look up, the petals begin to move.
-const LET_GO: u64 = 130;
+pub(crate) const LET_GO: u64 = 130;
 pub const OPEN: u64 = 150;
 /// The narrator says it when the wood can be seen.
 pub const TITLE: (u64, u64, Line) = (580, 960, Line::WoodGate);
@@ -34,7 +34,10 @@ const fn by(x: f32, y: f32, z: f32) -> Vec3 {
 /// The end of the first branch, where the bud hangs
 const TWIG: Vec3 = by(0.62, 8.16, -1.08);
 /// Middle of the open gate, just behind the rim of the nest
-pub const GATE: Vec3 = by(0.30, 7.36, -1.16);
+pub const GATE: Vec3 = {
+    let v = crate::portal::GATE_OFFSET;
+    by(v.x, v.y, v.z)
+};
 const BUD_SIZE: f32 = 0.70;
 /// Petals of the outer and the inner ring, and the green ones behind them
 pub const PETALS: [usize; 3] = [9, 8, 6];
@@ -56,11 +59,10 @@ const SHOTS: [(f32, f32, Vec3, Vec3); 4] = [
 
 #[derive(Default)]
 pub struct Bud {
-    start: Option<u64>,
     /// When the petals began to open
-    opened: Option<u64>,
+    pub(crate) opened: Option<u64>,
     /// The first heart wave below the bud, and the last one
-    glow: Option<(u64, u64)>,
+    pub(crate) glow: Option<(u64, u64)>,
     wind: Option<(u64, Vec3)>,
 }
 
@@ -110,10 +112,10 @@ pub fn pose(ring: usize, i: usize, t: f32, glimmer: f32, now: f32) -> Transform 
 impl Journey {
     /// Ticks since the bud has felt the hug
     pub fn opening(&self) -> Option<u64> {
-        self.bud.start.map(|start| self.tick - start)
+        self.elapsed_in(crate::timeline::Scene::Gate)
     }
     fn under_the_bud(&self) -> bool {
-        self.passage.island && self.passage.luna && self.climb.on == Some(TOP)
+        self.passage.island() && self.passage.luna && self.climb.on == Some(TOP)
     }
     /// A heart wave in the nest only makes the bud glow.
     pub(crate) fn wake_bud(&mut self) -> bool {
@@ -151,36 +153,20 @@ impl Journey {
         {
             return;
         }
-        self.bud.start = Some(self.tick);
+        self.begin(crate::timeline::Scene::Gate);
         self.magic.press = None;
         self.magic.cuddle = false;
         self.halt();
     }
     /// One tick of the scene in the nest
-    pub(crate) fn open_gate(&mut self, t: u64) {
-        if t < LET_GO {
-            return; // Still in each other's arms
-        }
-        if t == LET_GO {
-            self.goal = Goal::Follow;
-        }
-        if t == OPEN {
-            self.passage.gate = true;
-            self.bud.opened = Some(self.tick);
-        }
-        if t >= LENGTH {
-            self.bud.start = None;
-            self.bud.glow = None;
-            self.speed = 0.;
-            return;
-        }
+    pub(crate) fn walk_to_gate(&mut self, _: u64) {
         self.step_to(MARK, GATE);
     }
     pub(crate) fn ina_at_the_gate(&self) -> Option<(Vec3, f32)> {
         let t = self.opening().filter(|t| *t >= LET_GO)?;
         // She cannot believe it and looks at Leonie.
         let look = if (430..760).contains(&t) {
-            self.feet + Vec3::Z * 0.55
+            self.player.feet + Vec3::Z * 0.55
         } else {
             GATE
         };
@@ -188,7 +174,7 @@ impl Journey {
     }
     pub(crate) fn gate_camera(&self, t: f32) -> (Vec3, Vec3) {
         // Out of the hug, which has its own close picture
-        let hug = (self.feet + Vec3::Y * 0.74, vec3(0., 0.85, 3.62));
+        let hug = (self.player.feet + Vec3::Y * 0.74, vec3(0., 0.85, 3.62));
         let first = ease(t, 0., 110.);
         let start = (hug.0.lerp(SHOTS[0].2, first), hug.1.lerp(SHOTS[0].3, first));
         SHOTS[1..].iter().fold(start, |(focus, offset), shot| {
@@ -253,22 +239,22 @@ impl Journey {
     }
     /// What the narrator says about the gate. See glade.rs for the way through.
     pub fn gate_title(&self) -> Option<Line> {
-        if let Some(t) = self.opening() {
-            return (TITLE.0..TITLE.1).contains(&t).then_some(TITLE.2);
+        if self.opening().is_some() {
+            return self.story_cue().map(|cue| cue.line);
         }
         let close = self.passage.gate
-            && self.passage.island
+            && self.passage.island()
             && self.climb.on == Some(TOP)
             && self.goal != Goal::Hug
             && !self.acting();
-        (close && self.feet.xz().distance(GATE.xz()) < 0.95).then_some(Line::IntoWood)
+        (close && self.player.feet.xz().distance(GATE.xz()) < 0.95).then_some(Line::IntoWood)
     }
     /// The goal at the tree since Luna is there, and what there is in the wood
     pub(crate) fn wood_line(&self) -> Option<Line> {
         self.gate_title()
             .or_else(|| self.glade_title())
             .or_else(|| {
-                let here = self.passage.island && self.passage.luna;
+                let here = self.passage.island() && self.passage.luna;
                 (here && !self.acting()).then(|| {
                     if self.passage.gate {
                         if self.climb.on == Some(TOP) {
@@ -286,9 +272,9 @@ impl Journey {
     }
     /// Leonie stands in the warm wind on the grass.
     pub fn in_the_wind(&self) -> bool {
-        self.passage.island
+        self.passage.island()
             && self.passage.gate
-            && self.feet.y < 0.2
+            && self.player.feet.y < 0.2
             && self.nearby(WIND, REACH)
             && !self.in_round()
     }
@@ -298,7 +284,7 @@ impl Journey {
         }
         self.halt();
         self.magic.press = None;
-        self.bud.wind = Some((self.tick, self.feet));
+        self.bud.wind = Some((self.tick, self.player.feet));
     }
     pub fn rising(&self) -> bool {
         self.bud.wind.is_some()
@@ -321,33 +307,32 @@ impl Journey {
             nest,
         ];
         let v = ease(u, 0., 1.) * 0.55 + u * 0.45;
-        let was = self.feet;
-        self.feet = curve(&way, v);
-        self.yaw = crate::luna::turn(self.yaw, toward(was, self.feet), 0.05);
+        let was = self.player.feet;
+        self.player.feet = curve(&way, v);
+        self.player.yaw = crate::luna::turn(self.player.yaw, toward(was, self.player.feet), 0.05);
         self.heart.glide = true;
-        self.grounded = false;
+        self.player.grounded = false;
         if u >= 1. {
-            self.feet = nest;
+            self.player.feet = nest;
             self.bud.wind = None;
             self.arrive(TOP);
         }
     }
 
     /// Sets up a moment of the scene for the gallery and the tests.
-    #[cfg(feature = "playtest")]
-    pub fn stage_gate(&mut self, ticks: u64) {
-        self.feet = perch(TOP).at + vec3(-0.1, 0.01, 0.3);
-        self.previous = self.feet;
-        self.heart.companion = self.feet + vec3(0.88, 0.58, 0.08);
+    pub(crate) fn stage_gate(&mut self, ticks: u64) {
+        self.player.feet = perch(TOP).at + vec3(-0.1, 0.01, 0.3);
+        self.player.previous = self.player.feet;
+        self.heart.companion = self.player.feet + vec3(0.88, 0.58, 0.08);
         self.arrive(TOP);
         self.goal = Goal::Hug;
         self.hug_start = self.tick - FELT;
         self.try_gate();
         for _ in 0..ticks {
             self.tick += 1;
-            self.previous = self.feet;
+            self.player.previous = self.player.feet;
             if let Some(t) = self.opening() {
-                self.open_gate(t);
+                self.direct(t);
             }
             self.follow();
             self.flutter();

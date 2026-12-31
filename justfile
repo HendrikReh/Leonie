@@ -43,7 +43,7 @@ validate-assets:
     python3 art/ina/validate.py
 
 # Run the standard checks without opening a game window.
-verify: check-local test-local clippy-local validate-assets test-reports
+verify: check-local test-local clippy-local validate-assets test-reports check-spatial
 
 alias verify-local := verify
 
@@ -113,3 +113,54 @@ test-profiles: build build-playtest
     python3 tests/profile_admin.py
 
 alias preview-r1 := preview-r2
+alias preview-r6 := preview-r2
+alias preview-r7 := preview-r2
+
+# Check both content packages and their asset and behavior contracts.
+check-content:
+    cargo test --release --locked --target-dir "{{root}}/checks" -- content::
+
+# F8 inspects the current game. F9 validates and replaces both files together.
+dev-content-local:
+    #!/bin/zsh
+    set -eu
+    cargo build --release --locked --features content-dev --target-dir "{{root}}/checks"
+    mkdir -p "{{root}}/playtest"
+    scratch="$(mktemp -d '{{root}}/playtest/content.XXXXXXXX')"
+    cp -f tests/fixtures/v1/recovery/writer-b.json "$scratch/settings.json"
+    LEONIE_DATA_DIR="$scratch" "{{root}}/checks/release/leonie"
+
+# Compare the fixed game against the R2 reference without opening a window.
+test-scenarios:
+    cargo test --release --locked --target-dir "{{root}}/checks" scenario::
+
+alias preview-r3 := preview-r2
+
+alias preview-r4 := preview-r2
+
+test-remap:
+    LEONIE_OFFSCREEN=1 LEONIE_PAD_TEST=1 LEONIE_SCREENSHOTS=1 LEONIE_REMAP_TEST=1 just playtest-local
+
+alias preview-r5 := preview-r2
+
+check-spatial:
+    python3 -B art/spatial/manifest.py
+    python3 -B -m unittest discover -s art/spatial
+
+export-spatial:
+    python3 -B art/spatial/manifest.py --write
+
+test-playground-export:
+    #!/bin/zsh
+    set -eu
+    mkdir -p '{{root}}/reports'
+    dir="$(mktemp -d '{{root}}/reports/playground.XXXXXXXX')"
+    for pass in a b; do
+        LEONIE_EXPORT_DIR="$dir/$pass" /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --threads 3 --python-exit-code 1 --python art/spielplatz/build.py
+        python3 -B art/spatial/manifest.py --pilot "$dir/$pass/Spielplatz.glb"
+    done
+    cmp "$dir/a/Spielplatz.json" "$dir/b/Spielplatz.json"
+
+# Assert scene ownership, visibility and stable asset counts through ten returns.
+test-residency:
+    LEONIE_OFFSCREEN=1 LEONIE_SIZE=480x300 LEONIE_RESIDENCY_TEST=1 just playtest-local

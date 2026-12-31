@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    Menu, garden,
+    garden,
     movement::{BED, EXIT, TENT},
     voice::Line,
 };
@@ -14,9 +14,9 @@ fn pass(j: &mut Journey, ticks: u64) {
 }
 /// The two come in from the garden.
 fn return_home(j: &mut Journey) {
-    j.feet = garden::GATE.with_y(0.01);
+    j.player.feet = garden::GATE.with_y(0.01);
     pass(j, 1);
-    j.interact(Interaction::Return, &mut Menu::default());
+    j.interact(Interaction::Return);
     assert!(j.in_bedroom() && !j.outside());
 }
 fn seat(j: &Journey) -> Option<usize> {
@@ -78,7 +78,7 @@ fn on_the_way_back_it_blinks_and_ina_sees_it() {
     assert!(j.owl_waits() && j.garden_hint() == Some(Line::WakeOwl));
     assert_eq!(j.glance(), 0.);
     // Doors and ladders still say what they are for.
-    j.feet = EXIT + Vec3::Z * 0.8;
+    j.player.feet = EXIT + Vec3::Z * 0.8;
     assert_eq!(j.interaction(), Some(Interaction::Leave));
     assert!(!j.owl_waits());
 }
@@ -87,7 +87,7 @@ fn on_the_way_back_it_blinks_and_ina_sees_it() {
 fn the_first_wave_lets_it_out_once_and_the_camera_goes_along() {
     let mut j = Journey::checkpoint(true);
     return_home(&mut j);
-    j.feet = RUG;
+    j.player.feet = RUG;
     pass(&mut j, 30);
     // Nobody has to wait for the words.
     j.wave(false);
@@ -99,7 +99,7 @@ fn the_first_wave_lets_it_out_once_and_the_camera_goes_along() {
             scene += 1;
             assert!(j.on_stage() && j.interaction().is_none());
             assert_eq!(j.led(), Some(Vec2::ZERO));
-            assert!(j.feet.distance(RUG) < 0.01);
+            assert!(j.player.feet.distance(RUG) < 0.01);
         }
         hoots += u32::from(j.owl.hoot == Some(j.tick));
         if let Some((noise, _)) = j.owl_noise()
@@ -127,7 +127,7 @@ fn the_first_wave_lets_it_out_once_and_the_camera_goes_along() {
     assert_eq!(heard, [Heard::Paper, Heard::Wing, Heard::Hoot, Heard::Feet]);
     assert!(!j.on_stage() && seat(&j).is_some());
     // The way into the garden is as free as before.
-    j.feet = EXIT + Vec3::Z * 0.8;
+    j.player.feet = EXIT + Vec3::Z * 0.8;
     assert_eq!(j.interaction(), Some(Interaction::Leave));
 }
 
@@ -137,12 +137,12 @@ fn in_the_garden_it_is_a_picture_again_and_the_next_visit_wakes_it_anew() {
     j.stage_owl(RUG, 40, 900);
     assert!(j.owl.known && seat(&j).is_some());
     for visit in 0..3 {
-        j.feet = EXIT + Vec3::Z;
-        j.interact(Interaction::Leave, &mut Menu::default());
+        j.player.feet = EXIT + Vec3::Z;
+        j.interact(Interaction::Leave);
         pass(&mut j, 5);
         assert!(j.outside() && j.bird(0.).is_none() && j.owl.state == State::Paper);
         return_home(&mut j);
-        j.feet = RUG;
+        j.player.feet = RUG;
         pass(&mut j, 700);
         assert!(j.bird(0.).is_none() && !j.owl_waits() && j.owl_words().is_none());
         assert_eq!(j.glance(), 0., "visit {visit}");
@@ -160,17 +160,17 @@ fn in_the_garden_it_is_a_picture_again_and_the_next_visit_wakes_it_anew() {
 fn a_wave_in_the_den_or_in_the_air_waits_for_a_free_view() {
     let mut j = Journey::checkpoint(true);
     return_home(&mut j);
-    j.feet = vec3(crate::movement::DEN, 0.01, -3.);
+    j.player.feet = vec3(crate::movement::DEN, 0.01, -3.);
     assert!(j.crawling());
     pass(&mut j, 1);
     j.wave(false);
     pass(&mut j, 200);
     assert!(j.bird(0.).is_none() && !j.on_stage());
-    j.feet = RUG;
-    j.grounded = false;
+    j.player.feet = RUG;
+    j.player.grounded = false;
     pass(&mut j, 20);
     assert!(!j.on_stage());
-    j.grounded = true;
+    j.player.grounded = true;
     pass(&mut j, 2);
     assert!(j.on_stage());
 }
@@ -190,7 +190,7 @@ fn every_wave_calls_it_closer_and_nobody_is_ever_in_its_way() {
     ];
     j.stage_owl(RUG, 40, 900);
     for feet in places {
-        j.feet = feet;
+        j.player.feet = feet;
         pass(&mut j, 2);
         let first = wait_until_seated(&mut j);
         j.wave(false);
@@ -220,7 +220,7 @@ fn it_makes_room_at_once_when_somebody_climbs_up_to_it() {
     j.stage_owl(vec3(0.35, 0.01, -2.6), 40, 900);
     let perch = seat(&j).unwrap();
     assert_eq!(perch, 0, "the front rail of the bed is the nearest");
-    j.feet = (PERCHES[0].at - Vec3::Z * 0.6).with_y(BED + 0.01);
+    j.player.feet = (PERCHES[0].at - Vec3::Z * 0.6).with_y(BED + 0.01);
     pass(&mut j, 2);
     assert!(matches!(j.owl.state, State::Flying { .. }));
     assert_ne!(wait_until_seated(&mut j), perch);
@@ -266,8 +266,8 @@ fn alone_it_falls_asleep_and_a_friend_wakes_it_gently() {
     pass(&mut j, 4200);
     assert_eq!(j.bird(0.).unwrap().shut, 1.);
     let perch = PERCHES[seat(&j).unwrap()].at;
-    j.feet = (perch + vec3(1.3, 0., 1.3)).with_y(0.01);
-    j.speed = 2.;
+    j.player.feet = (perch + vec3(1.3, 0., 1.3)).with_y(0.01);
+    j.player.speed = 2.;
     for _ in 0..80 {
         pass(&mut j, 1);
         let shut = j.bird(0.).unwrap().shut;
@@ -301,9 +301,9 @@ fn it_sits_where_the_camera_shows_it() {
     let (mut all, mut seen, mut waved) = (0, 0, 0);
     for x in -11..=11 {
         for z in -6..=12 {
-            j.feet = vec3(x as f32 * 0.5, 0.01, z as f32 * 0.5);
-            j.previous = j.feet;
-            j.heart.companion = j.feet + vec3(0.88, 0.58, 0.);
+            j.player.feet = vec3(x as f32 * 0.5, 0.01, z as f32 * 0.5);
+            j.player.previous = j.player.feet;
+            j.heart.companion = j.player.feet + vec3(0.88, 0.58, 0.);
             if j.crawling() || j.in_home() {
                 continue;
             }

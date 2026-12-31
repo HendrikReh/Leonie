@@ -1,4 +1,10 @@
-# R2 profile storage and privacy
+# Leonie profile storage and privacy
+
+## R4 control settings
+
+The directory stays `Profiles-v2`. Global records and players with default controls use V2 with the original field set. A changed keyboard or pad mapping adds `data.Player.preferences.bindings` and makes just that player's current record V3. V3 stores fixed-length arrays of named physical inputs. Their action order is frozen by `KEYS` and `BUTTONS` in [bindings.rs](../src/bindings.rs). Changing the order or the serialized names requires migration. Invalid lengths, unknown controls, duplicate assignments and mismatched versions fail validation. Sparse V1 imports use the defaults.
+
+Returning both maps to defaults writes a V2 primary again. Backups and archives can contain both versions. Continue to use R4 after any remap. A pre-R4 client refuses a V3 primary and can block writes when a V3 backup remains. For rollback keep a separate pre-R4 copy with its matching binary. Do not copy individual older records over current progress. Test previews use a fresh directory.
 
 ## Ownership and lifetimes
 
@@ -7,7 +13,7 @@ The game keeps the existing two visible slots. Permanent IDs `p01` and `p02` ide
 | Lifetime | Contents | Pause, restart and relaunch |
 | --- | --- | --- |
 | Global | Selected profile ID | A switch saves the new selection and clears queued input. |
-| Profile preferences | Jump aids, input device, tips, speech, text, camera sensitivity and inversion, music and sound levels | Keep per ID through pause, restart, replay, switch and exit. |
+| Profile preferences | Jump aids, input device, bindings, tips, speech, text, camera sensitivity and inversion, music and sound levels | Keep per ID through pause, restart, replay, switch and exit. |
 | Campaign | Highest milestone, garden hearts, rescues, dust, bloom, Luna, homes, gate and bear | Merge achievements monotonically. Repeated scenes can set the same flags without granting a second reward. |
 | Checkpoint | Bedroom, stone, awakened garden or Heart Tree | Continue starts safely. The clearing resumes at the tree. The active replay never moves the permanent return point. |
 | Creative | Brick arrangement, picture stars, indoor toy positions except Ina, sand cakes and treasure state | Carry into restart and replay. Deliberate edits persist even in replay. |
@@ -23,7 +29,7 @@ Each owner has a separate lock outside its replaceable directory and a dedicated
 
 ## Recovery and maintenance
 
-The three owner directories are `p01`, `p02` and `global`. Each has a `current.json` and up to three prior generations. Rotation chooses the slot using the last committed revision. Before replacement the worker checks the primary and backups against the bytes that it owns, writes and syncs a unique sibling, reads it back and renames it. Retrying an interrupted replacement reuses the same backup slot. Approval requires matching V2 owner, version, record shape including nested keys and a successful typed round trip. V1 alone accepts missing historical fields.
+The three owner directories are `p01`, `p02` and `global`. Each has a `current.json` and up to three prior generations. Rotation chooses the slot using the last committed revision. Before replacement the worker checks the primary and backups against the bytes that it owns, writes and syncs a unique sibling, reads it back and renames it. Retrying an interrupted replacement reuses the same backup slot. Approval requires matching V2 or V3 owner, version, record shape including nested keys and a successful typed round trip. V1 alone accepts missing historical fields.
 
 A missing or damaged published primary selects the newest compatible backup by revision for read-only preview. Unknown versions and access failures block writes. A warning about one player record leaves the other independently writable. A second game process is read-only for the entire session. The separate German administration command requires the game to be closed. Recovery preserves damaged bytes before installing the preview. If no compatible copy exists, preserve the originals and inspect them outside the game.
 

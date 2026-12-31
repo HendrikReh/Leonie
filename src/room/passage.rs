@@ -43,16 +43,6 @@ pub(super) fn build(k: &mut Kit) {
     k.parent = None;
 }
 
-/// Ends of the branches in art/insel/build.py, mirrored to both sides
-const TIPS: [(f32, f32); 7] = [
-    (3.38, 3.82),
-    (3.72, 3.02),
-    (2.06, 5.01),
-    (2.96, 4.80),
-    (0.76, 5.35),
-    (1.56, 5.48),
-    (2.48, 3.86),
-];
 /// More clusters along the boughs: place and size
 const INNER: [(f32, f32, f32, f32); 9] = [
     (2.62, 3.12, 0.10, 0.92),
@@ -162,7 +152,7 @@ pub(crate) fn animate(
         0x151537
     } else if game.at_tree() {
         0x8987c8
-    } else if game.passage.glade {
+    } else if game.passage.glade() {
         0x5f9f8c
     } else {
         0xffd5bd
@@ -176,10 +166,10 @@ pub(crate) fn animate(
             Flower(crate::luna::MISSING, _) => island && !game.blossom_gone(),
             IslandSet | Drift(..) | Core | Flower(..) => island,
             GardenScenery => {
-                (game.outside() || game.in_home()) && !tunnel && !island && !game.passage.glade
+                (game.outside() || game.in_home()) && !tunnel && !island && !game.passage.glade()
             }
             Bedroom => !game.outside(),
-            Gate => gate > 0. && !tunnel && !island,
+            Gate => gate > 0. && game.location().place == crate::location::Place::Garden,
             Dust(i) => tunnel && game.passage.dust & (1 << i) == 0,
         };
         vis.set_if_neq(if shown {
@@ -236,7 +226,7 @@ pub(crate) fn animate(
                 t.scale = Vec3::splat(0.96 + 0.10 * thump(0.16) + 0.06 * thump(0.36));
             }
             Apple => {
-                let d = game.feet.xz().distance(BACK.xz());
+                let d = game.player.feet.xz().distance(BACK.xz());
                 t.translation =
                     BACK + Vec3::Y * ((1. - ease(d, 0.5, 1.68)) * 1.36 + 0.12 * (now * 2.6).sin());
                 t.rotation = Quat::from_rotation_y(now * 0.7);

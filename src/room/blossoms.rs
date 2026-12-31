@@ -76,12 +76,16 @@ fn nest(k: &mut Kit, size: f32) {
 }
 
 pub(crate) fn animate(
+    mut active: Local<Option<bool>>,
     game: Res<Journey>,
     menu: Res<crate::Menu>,
     mut items: Query<(&Bloom, &mut Transform, &mut Visibility, &mut Halo)>,
 ) {
     // The start screen gives nothing away.
     let here = game.at_tree() && !menu.at_title();
+    if active.replace(here) == Some(false) && !here {
+        return;
+    }
     let now = game.tick as f32 * 0.01;
     let next = game.climb.next();
     for (&Bloom(i), mut t, mut visible, mut halo) in &mut items {
@@ -98,9 +102,9 @@ pub(crate) fn animate(
         let pop = 1. + 0.22 * (PI * open).sin();
         t.translation = perch(i).at + Vec3::Y * game.dip(i);
         t.scale = Vec3::splat((open * pop).max(0.001));
-        let calls = next == Some(i) && game.passage.island && !game.acting() && !game.rising();
+        let calls = next == Some(i) && game.passage.island() && !game.acting() && !game.rising();
         // Close by, the light would cover her face.
-        let near = ease(game.feet.distance(perch(i).at), 1., 2.6);
+        let near = ease(game.player.feet.distance(perch(i).at), 1., 2.6);
         let goal = if calls {
             (0.85 + 0.25 * (now * 3.2).sin()) * (0.25 + 0.75 * near)
         } else {

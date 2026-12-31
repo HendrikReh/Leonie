@@ -1,6 +1,6 @@
 //! The playground behind the rose arch: a swing for two, a tower with five ways
 //! up and down, and a sandbox. Nothing here counts points or can be done wrong.
-//! art/spielplatz/build.py reads the measurements below.
+//! Blender and Rust use the measurements from art/spatial/playground.py.
 use crate::{
     Journey,
     garden::{X, Z, at},
@@ -17,34 +17,7 @@ mod tests;
 pub use ina::Fun;
 pub use sand::Sandbox;
 
-pub const ARCH: Vec3 = at(10.4, 0., -0.9);
-/// The arch looks towards somebody who comes from the pond.
-pub const ARCH_TURN: f32 = -0.69;
-/// Middle of the beam. The seats swing along x, the beam runs along z.
-pub const SWING: Vec3 = at(14.1, 2.75, 2.2);
-pub const ROPE: f32 = 2.25;
-/// Distance of both seats from the middle of the beam
-pub const SEAT: f32 = 0.85;
-pub const TOWER: Vec3 = at(17.2, 0., -3.0);
-pub const DECK: f32 = 1.9;
-pub const DECK_HALF: Vec2 = vec2(1.2, 1.0);
-/// Heights of the slide every half metre from the edge of the deck
-pub const CHUTE: [f32; 9] = [1.90, 1.80, 1.47, 1.28, 1.00, 0.62, 0.42, 0.28, 0.24];
-pub const CHUTE_STEP: f32 = 0.5;
-/// Where the ladder and the net begin and end, from the middle of the tower
-pub const LADDER_X: f32 = -0.6;
-pub const NET_X: f32 = 0.6;
-pub const NET_FOOT: f32 = 2.0;
-/// The two rails to hang from: height, distance of the first grip and length
-pub const RAIL: f32 = 2.75;
-pub const RAIL_Z: f32 = -0.45;
-pub const RAIL_LONG: f32 = 2.6;
-/// The pole, from the middle of the tower
-pub const POLE: Vec2 = vec2(1.72, 0.55);
-pub const SAND: Vec3 = at(18.9, 0., 4.0);
-pub const SAND_HALF: Vec2 = vec2(2.1, 1.55);
-pub const SAND_TOP: f32 = 0.10;
-pub const RIM: f32 = 0.20;
+include!("generated/playground.rs");
 
 /// How far the feet sit below the rails while she hangs from them
 const REACH: f32 = 1.09;
@@ -305,15 +278,15 @@ pub struct Pose {
 
 impl Journey {
     pub fn at_playground(&self) -> bool {
-        self.outside() && !self.away() && area(self.feet)
+        self.outside() && !self.away() && area(self.player.feet)
     }
 
     /// What the button does here
     pub fn play_choice(&self) -> Option<Play> {
-        if !self.at_playground() || !self.grounded {
+        if !self.at_playground() || !self.player.grounded {
             return None;
         }
-        let p = self.feet;
+        let p = self.player.feet;
         let d = p.xz() - TOWER.xz();
         if on_deck(p) {
             let (left, right) = (d.x + DECK_HALF.x, DECK_HALF.x - d.x);
@@ -369,12 +342,12 @@ impl Journey {
 
     /// Walking on in the direction of a way down or up is enough.
     pub fn play_approach(&self, dir: Vec2) -> Option<Play> {
-        if dir.length() < 0.35 || !self.at_playground() || !self.grounded {
+        if dir.length() < 0.35 || !self.at_playground() || !self.player.grounded {
             return None;
         }
-        let d = self.feet.xz() - TOWER.xz();
+        let d = self.player.feet.xz() - TOWER.xz();
         let along = dir.x.abs() > dir.y.abs();
-        if !on_deck(self.feet) {
+        if !on_deck(self.player.feet) {
             return match self.play_choice() {
                 Some(act) if act.climbs() && dir.y < 0. && !along => Some(act),
                 _ => None,
@@ -392,39 +365,39 @@ impl Journey {
     }
 
     pub fn play_start(&mut self, kind: Play, auto: bool) -> Ride {
-        let mut ride = Ride::new(kind, self.feet);
+        let mut ride = Ride::new(kind, self.player.feet);
         ride.auto = auto;
         self.playground.still = 0;
         match kind {
             Ladder { up } | Net { up } => {
                 ride.s = if up { 0. } else { 1. };
-                self.yaw = PI;
+                self.player.yaw = PI;
             }
             Rails { home } => {
                 ride.s = if home { RAIL_LONG } else { 0. };
-                self.yaw = if home { -PI } else { PI } * 0.5;
+                self.player.yaw = if home { -PI } else { PI } * 0.5;
             }
             Chute => {
-                self.yaw = -PI * 0.5;
+                self.player.yaw = -PI * 0.5;
                 ride.v = 0.7;
-                let u = TOWER.x - DECK_HALF.x - self.feet.x;
-                if !on_deck(self.feet) {
+                let u = TOWER.x - DECK_HALF.x - self.player.feet.x;
+                if !on_deck(self.player.feet) {
                     ride.s = u.max(0.02);
                 }
             }
             Swing(i) => {
                 ride.auto = false;
-                self.yaw = PI * 0.5;
+                self.player.yaw = PI * 0.5;
                 // A little push, so the seat never hangs quite still.
                 let p = &mut self.playground.swings[i];
                 if p.rate.abs() < 0.3 {
                     p.rate += 0.5;
                 }
             }
-            Pole => self.yaw = PI * 0.5,
+            Pole => self.player.yaw = PI * 0.5,
             Bake | Adorn | Dig | Hide => self.sand_start(kind),
         }
-        self.speed = 0.;
+        self.player.speed = 0.;
         ride
     }
 
@@ -437,7 +410,7 @@ impl Journey {
         jump: bool,
     ) -> Option<Ride> {
         ride.age += 1;
-        self.speed = 0.;
+        self.player.speed = 0.;
         let hold = ride.hold();
         match ride.kind {
             Swing(i) => {
@@ -449,7 +422,7 @@ impl Journey {
                     if ride.auto { 1.5 } else { 0. },
                 );
                 let p = *p;
-                self.feet = ride.from.lerp(self.playground.board(i), hold);
+                self.player.feet = ride.from.lerp(self.playground.board(i), hold);
                 if jump && ride.age > 12 {
                     let v = vec3(p.angle.cos(), p.angle.sin(), 0.) * ROPE * p.rate;
                     self.playground.leapt = Some(self.tick);
@@ -458,8 +431,8 @@ impl Journey {
                 }
                 if ride.auto && p.power() < 0.012 {
                     let next = pivot(i).with_y(0.) + Vec3::X * 0.62;
-                    self.feet = next + Vec3::Y * 0.01;
-                    self.previous = self.previous.lerp(self.feet, 0.4);
+                    self.player.feet = next + Vec3::Y * 0.01;
+                    self.player.previous = self.player.previous.lerp(self.player.feet, 0.4);
                     return None;
                 }
             }
@@ -492,10 +465,10 @@ impl Journey {
                 } else {
                     lip.lerp(top, (t - 0.84) / 0.16)
                 };
-                self.feet = ride.from.lerp(way, hold);
-                self.step = self.feet.y / 0.36 * PI;
+                self.player.feet = ride.from.lerp(way, hold);
+                self.player.step = self.player.feet.y / 0.36 * PI;
                 if t <= 0. && !up || t >= 1. && up {
-                    self.feet = way;
+                    self.player.feet = way;
                     return None;
                 }
             }
@@ -523,16 +496,16 @@ impl Journey {
                 let start = if ride.age > 60 || !home { 1. } else { 0. };
                 ride.v += (goal * 1.35 * grip * start - ride.v) * 0.06;
                 ride.s += ride.v * 0.01 * hold;
-                self.step = ride.s * PI * 1.9;
-                let turn = if ride.v < 0. { -PI } else { PI } * 0.5 - self.yaw;
-                self.yaw +=
+                self.player.step = ride.s * PI * 1.9;
+                let turn = if ride.v < 0. { -PI } else { PI } * 0.5 - self.player.yaw;
+                self.player.yaw +=
                     turn.sin().atan2(turn.cos()) * if ride.v.abs() > 0.1 { 0.1 } else { 0. };
                 let up = if home {
                     smooth(ride.age as f32 / 60.)
                 } else {
                     hold
                 };
-                self.feet = ride.from.lerp(hang(ride.s), up);
+                self.player.feet = ride.from.lerp(hang(ride.s), up);
                 if ride.s < -0.06 {
                     self.leap(vec3(-2.1, 3.1, 0.));
                     return None;
@@ -552,11 +525,11 @@ impl Journey {
                     ride.s += ride.v * 0.01;
                 }
                 let turn = PI * 0.5 + ride.s * 2.1;
-                self.yaw = turn;
+                self.player.yaw = turn;
                 let way = pole() + vec3(-turn.sin() * 0.30, DECK - ride.s, -turn.cos() * 0.30);
-                self.feet = ride.from.lerp(way, hold);
+                self.player.feet = ride.from.lerp(way, hold);
                 if way.y <= 0.02 {
-                    self.feet.y = 0.01;
+                    self.player.feet.y = 0.01;
                     return None;
                 }
             }
@@ -570,7 +543,7 @@ impl Journey {
                 ride.v = ride.v.clamp(0.8, 5.);
                 ride.s += ride.v * 0.01 * hold;
                 let way = chute_point(ride.s);
-                self.feet = ride.from.lerp(way, hold);
+                self.player.feet = ride.from.lerp(way, hold);
                 if ride.s >= CHUTE_END {
                     self.leap(vec3(-1.6 - ride.v * 0.2, 1.2, 0.));
                     return None;
@@ -587,11 +560,11 @@ impl Journey {
 
     /// Whoever stands still on the slide sits down and slides.
     pub fn play_sit(&mut self, dir: Vec2) -> bool {
-        let u = TOWER.x - DECK_HALF.x - self.feet.x;
-        let on = self.grounded
+        let u = TOWER.x - DECK_HALF.x - self.player.feet.x;
+        let on = self.player.grounded
             && (0.3..CHUTE_END - 0.7).contains(&u)
-            && (self.feet.z - TOWER.z).abs() < 0.61
-            && (self.feet.y - chute(u)).abs() < 0.09;
+            && (self.player.feet.z - TOWER.z).abs() < 0.61
+            && (self.player.feet.y - chute(u)).abs() < 0.09;
         if !on || dir.length() > 0.2 {
             self.playground.still = 0;
             return false;
@@ -641,7 +614,7 @@ impl Journey {
         let ride = self.play_ride()?;
         let s = if side == "R" { 1. } else { -1. };
         let t = self.tick as f32 * 0.01;
-        let step = self.step.sin() * -s;
+        let step = self.player.step.sin() * -s;
         let (x, y, z) = match ride.kind {
             Swing(i) => {
                 // Legs stretch on the way forward and fold on the way back.

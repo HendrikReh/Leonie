@@ -56,17 +56,13 @@ type Feathered<'w> = (
 pub(crate) fn animate(
     game: Res<Journey>,
     menu: Res<crate::Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut plumes: Query<Feathered>,
     mut moods: Query<&mut Mood>,
 ) {
     // The start screen shows the room before the story.
     let here = !menu.at_title();
-    let ahead = if !menu.at_title() {
-        fixed.overstep_fraction()
-    } else {
-        0.
-    };
+    let ahead = frame.story_fraction();
     let bird = game.bird(ahead).filter(|_| here);
     let blink = if here { game.paper_blink(ahead) } else { 0. };
     let shine = if here { game.paper_glow(ahead) } else { 0. };
@@ -111,14 +107,14 @@ pub(crate) fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::{Page, pause_clock};
+    use crate::controls::Page;
     use bevy::time::{TimePlugin, TimeUpdateStrategy};
     use std::time::Duration;
 
     #[test]
     fn pause_mid_blink_keeps_fractional_pose() {
         let mut game = Journey::checkpoint(true);
-        game.feet = crate::movement::SPAWN;
+        game.player.feet = crate::movement::SPAWN;
         game.live_owl();
         game.tick += crate::owl::BLINK + 3;
         assert_ne!(game.paper_blink(0.), game.paper_blink(0.6));
@@ -126,11 +122,10 @@ mod tests {
         app.add_plugins(TimePlugin)
             .insert_resource(game)
             .init_resource::<crate::Menu>()
-            .insert_resource(Time::<Fixed>::from_hz(100.))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 16,
             )))
-            .add_systems(PreUpdate, pause_clock)
+            .add_plugins(crate::clock::Clocks)
             .add_systems(Update, animate);
         let lids = app
             .world_mut()

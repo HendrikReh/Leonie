@@ -1,3 +1,9 @@
+mod remap;
+#[cfg(test)]
+mod remap_tests;
+use crate::actions::Action;
+use crate::bindings::Bindings;
+use crate::intent::{Actor, CompanionInput, Pilot};
 use crate::{Journey, Profiles, settings::Device};
 use bevy::{
     input::{InputSystems, mouse::AccumulatedMouseScroll},
@@ -11,7 +17,7 @@ impl Plugin for Controls {
     fn build(&self, app: &mut App) {
         app.init_resource::<MouseInput>().add_systems(
             PreUpdate,
-            (read_mouse, read_input, pause_clock)
+            (read_mouse, read_input, read_companion)
                 .chain()
                 .after(InputSystems),
         );
@@ -32,6 +38,24 @@ pub struct Actions {
     pub cycle: i32,
     pub place: bool,
 }
+impl Actions {
+    pub(crate) fn take_tick(&mut self) -> Self {
+        Self {
+            direction: self.direction,
+            look: self.look,
+            glide: self.glide,
+            embrace: self.embrace,
+            charge: self.charge,
+            center: std::mem::take(&mut self.center),
+            jump: self.jump.take(),
+            slam: std::mem::take(&mut self.slam),
+            interact: std::mem::take(&mut self.interact),
+            cycle: std::mem::take(&mut self.cycle),
+            place: std::mem::take(&mut self.place),
+        }
+    }
+}
+
 /// Rows of the settings that can be heard while they are changed
 pub const OPTION_MUSIC: usize = 8;
 pub const OPTION_SOUNDS: usize = 9;
@@ -51,20 +75,11 @@ pub struct Menu {
     pub cursor: usize,
     pub active: Device,
     pub from_pause: bool,
+    can_skip: bool,
     stick_held: bool,
     horizontal_held: bool,
-    connected: bool,
-}
-
-// First has already advanced virtual time when input opens the menu. Discard
-// that frame's delta before Bevy adds it to the fixed-step remainder.
-pub(crate) fn pause_clock(menu: Res<Menu>, mut clock: ResMut<Time<Virtual>>) {
-    if menu.paused() {
-        clock.pause();
-        clock.advance_by(std::time::Duration::ZERO);
-    } else if clock.is_paused() {
-        clock.unpause();
-    }
+    connected: Option<Entity>,
+    pub(crate) editor: Option<remap::Editor>,
 }
 
 impl Menu {
@@ -74,22 +89,26 @@ impl Menu {
     pub fn device(&self, profiles: &Profiles) -> Device {
         match profiles.prefs().device {
             Device::Auto => self.active,
-            Device::Controller if !self.connected => Device::Keyboard,
+            Device::Controller if self.connected.is_none() => Device::Keyboard,
             explicit => explicit,
         }
     }
     pub fn missing_pad(&self, profiles: &Profiles) -> bool {
-        profiles.prefs().device == Device::Controller && !self.connected
+        profiles.prefs().device == Device::Controller && self.connected.is_none()
     }
     /// The start screen, or the settings opened from there
     pub fn at_title(&self) -> bool {
         self.page == Page::Title || self.page == Page::Options && !self.from_pause
     }
     pub fn open(&mut self, page: Page) {
+        self.editor = None;
         self.page = page;
         self.cursor = 0;
     }
     pub fn entries(&self, profiles: &Profiles) -> Vec<String> {
+        if let Some(editor) = self.editor {
+            return editor.rows(profiles.prefs().bindings);
+        }
         let switch = |v: bool| if v { "Ein" } else { "Aus" };
         let a = profiles.aids();
         match self.page {
@@ -115,12 +134,18 @@ impl Menu {
                 }
                 entries
             }
-            Page::Pause => vec![
-                "Weiterspielen".into(),
-                "Einstellungen".into(),
-                "Neu starten".into(),
-                "Startmenü".into(),
-            ],
+            Page::Pause => {
+                let mut rows = vec![
+                    "Weiterspielen".into(),
+                    "Einstellungen".into(),
+                    "Neu starten".into(),
+                    "Startmenü".into(),
+                ];
+                if self.can_skip {
+                    rows.push("Szene überspringen".into());
+                }
+                rows
+            }
             Page::Options => vec![
                 format!("Später abspringen     {}", switch(a.late)),
                 format!("Sprung vormerken     {}", switch(a.early)),
@@ -132,6 +157,7 @@ impl Menu {
                 format!("Y-Achse umkehren     {}", switch(profiles.prefs().invert_y)),
                 format!("Musik     {}", profiles.prefs().music.label()),
                 format!("Geräusche     {}", profiles.prefs().sounds.label()),
+                "Tastenbelegung".into(),
                 "Zurück".into(),
             ],
 
@@ -159,8 +185,9 @@ struct Buttons {
     restart: bool,
 }
 
-fn gamepad(p: &Gamepad) -> Buttons {
+fn gamepad(p: &Gamepad, map: Bindings) -> Buttons {
     use GamepadButton::*;
+    let button = |a| map.button(a).code();
     let d = Vec2::new(
         (p.pressed(DPadRight) as i8 - p.pressed(DPadLeft) as i8) as f32,
         (p.pressed(DPadDown) as i8 - p.pressed(DPadUp) as i8) as f32,
@@ -179,42 +206,47 @@ fn gamepad(p: &Gamepad) -> Buttons {
     Buttons {
         axis,
         look,
-        center: p.just_pressed(RightThumb),
-        jump: p.just_pressed(South),
-        glide: p.pressed(South),
-        slam: p.just_pressed(East),
-        embrace: p.pressed(North),
-        charge: p.pressed(West),
-        confirm: p.just_pressed(South),
-        use_it: p.just_pressed(North),
-        cycle: p.just_pressed(RightTrigger) as i32 - p.just_pressed(LeftTrigger) as i32,
-        place: p.just_pressed(West),
-        back: p.just_pressed(East),
-        pause: p.just_pressed(Start),
+        center: p.just_pressed(button(Action::Center)),
+        jump: p.just_pressed(button(Action::Jump)),
+        glide: p.pressed(button(Action::Jump)),
+        slam: p.just_pressed(button(Action::Stomp)),
+        embrace: p.pressed(button(Action::Use)),
+        charge: p.pressed(button(Action::Place)),
+        confirm: p.just_pressed(button(Action::Jump)),
+        use_it: p.just_pressed(button(Action::Use)),
+        cycle: p.just_pressed(button(Action::Next)) as i32
+            - p.just_pressed(button(Action::Previous)) as i32,
+        place: p.just_pressed(button(Action::Place)),
+        back: p.just_pressed(button(Action::Stomp)),
+        pause: p.just_pressed(button(Action::Pause)),
         restart: false,
     }
 }
 
-fn keyboard(k: &ButtonInput<KeyCode>) -> Buttons {
+fn keyboard(k: &ButtonInput<KeyCode>, map: Bindings) -> Buttons {
     use KeyCode::*;
+    let key = |a| map.key(a).code();
     let axis = Vec2::new(
-        (k.any_pressed([KeyD, ArrowRight]) as i8 - k.any_pressed([KeyA, ArrowLeft]) as i8) as f32,
-        (k.any_pressed([KeyS, ArrowDown]) as i8 - k.any_pressed([KeyW, ArrowUp]) as i8) as f32,
+        (k.any_pressed([key(Action::Right), ArrowRight]) as i8
+            - k.any_pressed([key(Action::Left), ArrowLeft]) as i8) as f32,
+        (k.any_pressed([key(Action::Backward), ArrowDown]) as i8
+            - k.any_pressed([key(Action::Forward), ArrowUp]) as i8) as f32,
     );
     Buttons {
         axis,
-        jump: k.just_pressed(Space),
-        glide: k.pressed(Space),
-        slam: k.just_pressed(KeyCode::KeyC),
-        embrace: k.pressed(KeyE),
-        charge: k.pressed(KeyF),
+        jump: k.just_pressed(key(Action::Jump)),
+        glide: k.pressed(key(Action::Jump)),
+        slam: k.just_pressed(key(Action::Stomp)),
+        embrace: k.pressed(key(Action::Use)),
+        charge: k.pressed(key(Action::Place)),
         confirm: k.any_just_pressed([Enter, Space]),
-        use_it: k.just_pressed(KeyE),
-        cycle: k.just_pressed(KeyR) as i32 - k.just_pressed(KeyQ) as i32,
-        place: k.just_pressed(KeyF),
+        use_it: k.just_pressed(key(Action::Use)),
+        cycle: k.just_pressed(key(Action::Next)) as i32
+            - k.just_pressed(key(Action::Previous)) as i32,
+        place: k.just_pressed(key(Action::Place)),
         back: k.just_pressed(Escape),
-        pause: k.just_pressed(KeyP),
-        restart: k.just_pressed(F5),
+        pause: k.just_pressed(key(Action::Pause)),
+        restart: k.just_pressed(key(Action::Restart)),
         ..default()
     }
 }
@@ -222,13 +254,7 @@ fn keyboard(k: &ButtonInput<KeyCode>) -> Buttons {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
     Row(usize),
-    Jump,
-    Slam,
-    Action,
-    Place,
-    Next,
-    Previous,
-    Pause,
+    Do(Action),
 }
 
 #[derive(Resource, Default)]
@@ -242,6 +268,34 @@ pub(crate) struct MouseInput {
     active: bool,
 }
 
+impl MouseInput {
+    fn decode(&self, click: Option<Click>, right: bool, held_right: bool, wheel_y: f32) -> Buttons {
+        Buttons {
+            jump: right || click == Some(Click::Do(Action::Jump)),
+            glide: held_right || self.held == Some(Click::Do(Action::Jump)),
+            slam: click == Some(Click::Do(Action::Stomp)),
+            charge: self.held == Some(Click::Do(Action::Place)),
+            embrace: self.held == Some(Click::Do(Action::Use)),
+            use_it: click == Some(Click::Do(Action::Use)),
+            place: click == Some(Click::Do(Action::Place)),
+            cycle: match click {
+                Some(Click::Do(Action::Previous)) => -1,
+                Some(Click::Do(Action::Next)) => 1,
+                _ if wheel_y != 0. => -wheel_y.signum() as i32,
+                _ => 0,
+            },
+            pause: click == Some(Click::Do(Action::Pause)),
+            confirm: self.row.is_some(),
+            ..default()
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn tap(&mut self, action: Action) {
+        self.held = Some(Click::Do(action));
+        self.active = true;
+        self.buttons = self.decode(self.held, false, false, 0.);
+    }
+}
 pub(crate) fn read_mouse(
     mut mouse: ResMut<MouseInput>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -279,28 +333,11 @@ pub(crate) fn read_mouse(
     };
     let wheel_y = wheel.delta.y;
     mouse.active = left || right || wheel_y != 0.;
-    let mut b = Buttons {
-        jump: right || click == Some(Click::Jump),
-        glide: buttons.pressed(MouseButton::Right) || mouse.held == Some(Click::Jump),
-        slam: click == Some(Click::Slam),
-        charge: mouse.held == Some(Click::Place),
-        embrace: mouse.held == Some(Click::Action),
-        use_it: click == Some(Click::Action),
-        place: click == Some(Click::Place),
-        cycle: match click {
-            Some(Click::Previous) => -1,
-            Some(Click::Next) => 1,
-            _ if wheel_y != 0. => -wheel_y.signum() as i32,
-            _ => 0,
-        },
-        pause: click == Some(Click::Pause),
-        confirm: mouse.row.is_some(),
-        ..default()
-    };
+    let mut b = mouse.decode(click, right, buttons.pressed(MouseButton::Right), wheel_y);
     if mouse.steering
         && let Some(cursor) = cursor
         && let Ok((camera, transform)) = cameras.single()
-        && let Ok(feet) = camera.world_to_viewport(transform, game.feet)
+        && let Ok(feet) = camera.world_to_viewport(transform, game.player.feet)
     {
         let delta = cursor - feet;
         if delta.length() > 10. {
@@ -310,9 +347,31 @@ pub(crate) fn read_mouse(
     mouse.buttons = b;
 }
 
+/// A short-lived assignment affects only Ina. No device is assigned by
+/// the solo UI. Re-sampling each frame also clears a vanished controller.
+pub(crate) fn read_companion(
+    pads: Query<(&Gamepad, &Pilot)>,
+    menu: Res<Menu>,
+    game: Res<Journey>,
+    mut companion: ResMut<CompanionInput>,
+) {
+    companion.0 = None;
+    if menu.page != Page::Playing || !game.awake() {
+        return;
+    }
+    if let Some((pad, _)) = pads.iter().find(|(_, owner)| owner.0 == Actor::Ina) {
+        // Only steering is enabled for handoff. No menu, interaction,
+        // campaign, or camera buttons can leak from the companion.
+        companion.0 = Some(Actions {
+            direction: gamepad(pad, default()).axis.clamp_length_max(1.),
+            ..default()
+        });
+    }
+}
+
 pub(crate) fn read_input(
     inputs: (Res<ButtonInput<KeyCode>>, Res<MouseInput>),
-    pads: Query<&Gamepad>,
+    pads: Query<(Entity, &Gamepad, Option<&Pilot>)>,
     mut menu: ResMut<Menu>,
     mut actions: ResMut<Actions>,
     mut game: ResMut<Journey>,
@@ -320,15 +379,30 @@ pub(crate) fn read_input(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (keys, mouse) = inputs;
-    let kb = keyboard(&keys);
+    menu.can_skip = game.skippable(&profiles);
+    let playing = menu.page == Page::Playing;
+    let map = if playing {
+        profiles.prefs().bindings
+    } else {
+        default()
+    };
+    let kb = keyboard(&keys, map);
     let mut controller = Buttons::default();
     let mut source = None;
-    if let Some(pad) = pads.iter().next() {
-        controller = gamepad(pad);
-        if !menu.connected && menu.active == Device::Auto {
+    let mut candidates = pads
+        .iter()
+        .filter(|(_, _, pilot)| pilot.is_none_or(|p| p.0 == Actor::Leonie));
+    let selected = if let Some(id) = menu.connected {
+        candidates.find(|(entity, _, _)| *entity == id)
+    } else {
+        candidates.next()
+    };
+    if let Some((id, pad, _)) = selected {
+        controller = gamepad(pad, map);
+        if menu.connected.is_none() && menu.active == Device::Auto {
             menu.active = Device::Controller;
         }
-        menu.connected = true;
+        menu.connected = Some(id);
         if controller.axis != Vec2::ZERO
             || controller.look != Vec2::ZERO
             || controller.center
@@ -342,13 +416,18 @@ pub(crate) fn read_input(
             source = Some(Device::Controller);
         }
     } else {
-        if menu.connected
+        if menu.connected.is_some()
             && menu.page == Page::Playing
             && menu.device(&profiles) == Device::Controller
         {
             menu.open(Page::Pause);
+            menu.connected = None;
+            menu.active = Device::Keyboard;
+            *actions = default();
+            game.player.jumps.clear();
+            return;
         }
-        menu.connected = false;
+        menu.connected = None;
         if menu.active == Device::Controller {
             menu.active = Device::Keyboard;
         }
@@ -362,7 +441,6 @@ pub(crate) fn read_input(
     if mouse.active {
         source = Some(Device::Mouse);
     }
-    let playing = menu.page == Page::Playing;
     if let Some(device) = source
         && (!playing || profiles.prefs().device == Device::Auto)
     {
@@ -382,14 +460,14 @@ pub(crate) fn read_input(
     if !playing && let Some(row) = mouse.row {
         menu.cursor = row;
     }
-    // Circle remains Back in menus and Pause on the ground.
+    // The stomp button also pauses on the ground. Menus always use Circle.
     if playing && game.can_stomp() && b.slam {
         b.back = false;
     }
     if playing && keys.just_pressed(KeyCode::Escape) {
         b.back = true;
     }
-    if b.restart {
+    if playing && b.restart {
         *game = profiles.start_over();
         *actions = Actions::default();
         menu.open(Page::Playing);
@@ -415,7 +493,7 @@ pub(crate) fn read_input(
         return;
     }
     *actions = Actions::default();
-    game.jumps.clear();
+    game.player.jumps.clear();
     let stick = b.axis.y.abs() > 0.5;
     let nav = stick && !menu.stick_held;
     menu.stick_held = stick;
@@ -426,6 +504,17 @@ pub(crate) fn read_input(
         && previous == Page::Options
         && (6..=OPTION_SOUNDS).contains(&menu.cursor);
     menu.horizontal_held = horizontal;
+    if menu.editor.is_some() {
+        menu.edit(
+            &mut profiles,
+            b,
+            nav,
+            &keys,
+            selected.map(|(_, pad, _)| pad),
+            mouse.row.is_some(),
+        );
+        return;
+    }
     let back_page = if menu.from_pause {
         Page::Pause
     } else {
@@ -450,6 +539,10 @@ pub(crate) fn read_input(
             }
             (Page::Title, 4) | (Page::Pause, 2) => {
                 *game = profiles.start_over();
+                menu.open(Page::Playing);
+            }
+            (Page::Pause, 4) if menu.can_skip && game.skip_story(&profiles) => {
+                menu.can_skip = false;
                 menu.open(Page::Playing);
             }
             (Page::Pause, 0) => menu.open(Page::Playing),
@@ -488,6 +581,10 @@ pub(crate) fn read_input(
                     _ => prefs.sounds.change(adjust && b.axis.x < 0.),
                 }
                 profiles.save();
+            }
+            (Page::Options, 10) => {
+                menu.editor = Some(default());
+                menu.cursor = 0;
             }
             (Page::Options, _) => menu.open(back_page),
             _ => menu.open(Page::Title),
@@ -557,11 +654,11 @@ mod tests {
         let mut p = Gamepad::default();
         p.analog_mut().set(GamepadAxis::RightStickX, 0.12);
         p.analog_mut().set(GamepadAxis::RightStickY, -0.08);
-        assert_eq!(gamepad(&p).look, Vec2::ZERO);
+        assert_eq!(gamepad(&p, default()).look, Vec2::ZERO);
         p.analog_mut().set(GamepadAxis::RightStickX, 1.);
         p.analog_mut().set(GamepadAxis::RightStickY, 1.);
         p.digital_mut().press(GamepadButton::RightThumb);
-        let b = gamepad(&p);
+        let b = gamepad(&p, default());
         assert!(b.center && b.look.is_normalized() && b.look.y > 0.);
         assert_eq!(b.axis, Vec2::ZERO);
     }
@@ -570,9 +667,9 @@ mod tests {
     fn left_stick_points_toward_garden() {
         let mut p = Gamepad::default();
         p.analog_mut().set(GamepadAxis::LeftStickY, 0.8);
-        assert!(gamepad(&p).axis.y < -0.7);
+        assert!(gamepad(&p, default()).axis.y < -0.7);
         p.analog_mut().set(GamepadAxis::LeftStickY, 0.08);
-        assert_eq!(gamepad(&p).axis, Vec2::ZERO);
+        assert_eq!(gamepad(&p, default()).axis, Vec2::ZERO);
     }
 
     #[test]
@@ -588,7 +685,7 @@ mod tests {
         ] {
             p.digital_mut().press(b);
         }
-        let b = gamepad(&p);
+        let b = gamepad(&p, default());
         assert!(b.jump && b.use_it && b.confirm && b.pause && b.place);
         assert_eq!(b.cycle, 1);
         assert_eq!(b.axis, Vec2::NEG_Y);

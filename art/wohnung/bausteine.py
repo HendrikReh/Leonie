@@ -1,15 +1,16 @@
 """Small building blocks of the flat: rounded boards, turned wood, books, jars,
 pictures and plants. Coordinates are those of the game, in metres. The floor
-plan itself is read from src/home.rs, so walls and furniture meet the routes.
+plan itself is read from art/spatial/layout/home.json, so walls and furniture meet the routes.
 """
 
-import re
 import sys
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "art/spatial"))
+import locations
 sys.path[:0] = [str(ROOT / "art/zimmer"), str(ROOT / "art/welt")]
 from weich import (  # noqa: F401
     BERRY,
@@ -101,12 +102,8 @@ def patch(d, at, outline, thick, color, name, turn=None):
 
 
 def plan():
-    """Constants and walls of src/home.rs"""
-    text = (ROOT / "src/home.rs").read_text()
-    names = {n: float(v) for n, v in re.findall(r"pub const (\w+): f32 = (-?[\d.]+);", text)}
-    rows = re.search(r"pub const WALLS[^=]*= \[(.*?)\];", text, re.S).group(1)
-    walls = [tuple(float(names.get(c.strip(), 0) or c) for c in row.split(",")) for row in re.findall(r"\(([^()]+)\)", rows)]
-    return names, walls
+    data = locations.load("home")
+    return data["dimensions"], data["walls"]
 
 
 def rounded(r):

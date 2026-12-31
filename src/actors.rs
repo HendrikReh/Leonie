@@ -33,11 +33,7 @@ impl Plugin for Actors {
     }
 }
 
-#[derive(Component, Clone, Copy, PartialEq)]
-pub(crate) enum Actor {
-    Leonie,
-    Ina,
-}
+pub(crate) use crate::intent::Actor;
 impl Actor {
     fn file(self) -> &'static str {
         match self {
@@ -138,7 +134,8 @@ fn follow_light(
     };
     for (light, mut transform, mut point) in &mut lights {
         point.intensity = light.1 * strength;
-        transform.translation = game.feet + Vec3::Y * 0.91 + Quat::from_rotation_y(yaw) * light.0;
+        transform.translation =
+            game.player.feet + Vec3::Y * 0.91 + Quat::from_rotation_y(yaw) * light.0;
     }
 }
 
@@ -233,7 +230,7 @@ pub(crate) fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
                 ("Plush", t % 2.)
             };
         }
-        return if g.speed > 0.1 && g.ina_seat().is_none() {
+        return if g.player.speed > 0.1 && g.ina_seat().is_none() {
             run(g.heart.step)
         } else {
             ("Plush", t % 2.)
@@ -262,17 +259,17 @@ pub(crate) fn sample(actor: Actor, g: &Journey) -> (&'static str, f32) {
     if g.airborne() {
         return (
             "Jump",
-            (0.64 - 0.055 * g.vertical_speed()).clamp(0.24, 0.96),
+            (0.64 - 0.055 * g.player.vertical_speed()).clamp(0.24, 0.96),
         );
     }
-    if let Some((start, _)) = g.heart.pulse
-        && g.tick - start < 86
-        && g.speed < 0.1
+    if let Some(wave) = g.heart.pulse
+        && g.tick - wave.start < 86
+        && g.player.speed < 0.1
     {
-        return ("Magic", (g.tick - start) as f32 * 0.027);
+        return ("Magic", (g.tick - wave.start) as f32 * 0.027);
     }
-    if g.speed > 0.1 {
-        run(g.step)
+    if g.player.speed > 0.1 {
+        run(g.player.step)
     } else {
         ("Idle", t % 3.)
     }
@@ -343,7 +340,7 @@ fn adjust(
             }
             continue;
         }
-        let swing = g.step.sin() * if side == "L" { 1. } else { -1. };
+        let swing = g.player.step.sin() * if side == "L" { 1. } else { -1. };
         if toy > 0. {
             if joint == "Root"
                 && let Some(low) = g.play_squat()
@@ -374,8 +371,8 @@ fn adjust(
             "Arm" if climb => -1.88 + swing * 0.62,
             "Thigh" if climb => -0.55 - swing * 0.52,
             "Shin" if climb => 0.65 + swing * 0.55,
-            "Thigh" if track == "Carry" && g.speed > 0.1 => swing * 0.62,
-            "Shin" if track == "Carry" && g.speed > 0.1 => 0.65 * swing.max(0.),
+            "Thigh" if track == "Carry" && g.player.speed > 0.1 => swing * 0.62,
+            "Shin" if track == "Carry" && g.player.speed > 0.1 => 0.65 * swing.max(0.),
             _ => continue,
         };
         bone.rotation = Quat::from_rotation_x(angle);
@@ -383,7 +380,7 @@ fn adjust(
     // Both hands on the wood, the back leans into it
     let push = g.bricks.lean;
     if push > 0.01 && matches!(track, "Run" | "Idle") {
-        let effort = 0.05 * (g.step * 2.).sin();
+        let effort = 0.05 * (g.player.step * 2.).sin();
         for (name, by, mut bone) in &mut joints {
             let (joint, side) = name.as_str().split_once('.').unwrap_or((name.as_str(), ""));
             let inwards = if side == "L" { -0.16 } else { 0.16 };
@@ -412,7 +409,7 @@ fn adjust(
         }
     }
     if g.says(Who::Leonie) {
-        // Until she has a voice here, only her mouth moves.
+        // Only the live dialogue track owns this gesture.
         let open = 0.05 + 0.11 * (g.tick as f32 * 0.17).sin().abs();
         for (name, by, mut bone) in &mut joints {
             if name.as_str() == "Jaw" && rigs.get(by.0).is_ok_and(|rig| rig.0 == Actor::Leonie) {
@@ -562,7 +559,7 @@ fn lid(open: f32) -> f32 {
     ((1. - open) * 0.70).clamp(0., 0.64)
 }
 
-fn clip_names(actor: Actor) -> &'static [&'static str] {
+pub(crate) fn clip_names(actor: Actor) -> &'static [&'static str] {
     match actor {
         Actor::Leonie => &[
             "Idle", "Wave", "Run", "Jump", "Slide", "Carry", "Hug", "Magic",
@@ -652,7 +649,7 @@ mod tests {
                 (vec3(0., 0.01, 1.), false),
                 (vec3(crate::movement::DEN, 0.01, -3.1), true),
             ] {
-                game.feet = feet;
+                game.player.feet = feet;
                 assert_eq!(game.crawling(), crawls);
                 assert_eq!(wears(&game, "leonie.witch"), awake);
                 assert_eq!(wears(&game, "leonie.day"), !awake);

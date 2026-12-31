@@ -19,9 +19,8 @@ use crate::{
 use bevy::prelude::*;
 use std::f32::consts::TAU;
 
-pub const CENTER: Vec3 = vec3(200., 0., 0.);
-/// So far from the middle anybody can walk.
-const WALK: f32 = 6.3;
+include!("generated/glade.rs");
+
 const DT: f32 = 0.01;
 
 const fn by(x: f32, y: f32, z: f32) -> Vec3 {
@@ -30,10 +29,6 @@ const fn by(x: f32, y: f32, z: f32) -> Vec3 {
 
 // --- the way through a blossom ----------------------------------------------------
 
-/// Foot of the blossom that leads back, the turn of its face, and its middle
-pub const DOOR: Vec3 = by(-4.7, 0., -3.6);
-pub const DOOR_YAW: f32 = 0.917;
-pub const MOUTH: f32 = 0.98;
 /// In the soft light the place changes. Then she steps out of the other blossom.
 const CUT: u64 = 80;
 pub const PASS: u64 = 175;
@@ -79,22 +74,6 @@ struct Way {
 
 // --- the hill ---------------------------------------------------------------------
 
-pub const HILL: Vec3 = by(-0.2, 0., -0.9);
-/// Middle of his head and where he would look
-pub const HEAD: Vec3 = by(1.55, 0.46, 0.40);
-pub const HEAD_YAW: f32 = 0.36;
-/// Middle and half size of back, rump, shoulders, head, nose and paws. The first
-/// three are the ones in art/lichtung/build.py.
-const BODIES: [(Vec3, Vec3); 8] = [
-    (by(-0.40, 0., -1.00), vec3(2.35, 1.95, 1.75)),
-    (by(-1.65, 0., -0.75), vec3(1.35, 1.45, 1.35)),
-    (by(0.95, 0., -0.80), vec3(1.35, 1.62, 1.35)),
-    (by(1.55, 0., 0.40), vec3(0.90, 1.16, 0.90)),
-    (by(1.84, 0., 1.17), vec3(0.42, 0.62, 0.42)),
-    (by(0.86, 0., 1.05), vec3(0.36, 0.36, 0.55)),
-    (by(2.32, 0., 0.98), vec3(0.42, 0.36, 0.52)),
-    (by(-1.92, 0., 0.70), vec3(0.36, 0.78, 0.26)),
-];
 /// Leonie's own width
 const WAIST: f32 = 0.26;
 /// One calm breath: in, a short rest, out, a longer one
@@ -137,8 +116,6 @@ pub const WORDS: [(u64, u64, Who, Line); 2] = [
     (140, 400, Who::Ina, Line::HillBreathes),
     (640, 900, Who::Leonie, Line::Hush),
 ];
-const MARK: Vec3 = by(-0.45, 0.01, 2.10);
-const INA: Vec3 = by(-1.40, 0.62, 2.40);
 /// Start, length of the way there, focus and distance
 const SHOTS: [(f32, f32, Vec3, Vec3); 4] = [
     (0., 1., by(0.15, 1.05, 0.1), vec3(-0.4, 1.7, 8.4)),
@@ -154,9 +131,6 @@ pub const FLOWERS: usize = 8;
 pub const PETALS: [usize; 2] = [7, 6];
 /// End of the stalk, where the blossom begins
 const NECK: Vec3 = vec3(0., 2.54, 0.46);
-/// Turn around the clearing, 0 in front. From left to right they are a scale.
-const TURNS: [f32; FLOWERS] = [-1.28, -1.74, -2.74, -3.16, -3.60, -4.06, -4.50, -4.96];
-
 pub struct Flower {
     pub at: Vec3,
     pub yaw: f32,
@@ -183,8 +157,7 @@ pub struct Clearing {
     /// When she came out of the blossom
     came: u64,
     /// The scene at the hill, and when he has lost his blanket
-    scene: Option<u64>,
-    bared: Option<u64>,
+    pub(crate) bared: Option<u64>,
     /// When waves have reached each flower: the first and all those it still feels.
     /// The newest may be on their way.
     lit: [Vec<u64>; FLOWERS],
@@ -282,7 +255,7 @@ fn deep(t: f32) -> f32 {
 impl Journey {
     /// On the island or in the wood, far away from the garden
     pub fn away(&self) -> bool {
-        self.passage.island || self.passage.glade
+        self.passage.island() || self.passage.glade()
     }
 
     // --- there and back -------------------------------------------------------------
@@ -292,10 +265,10 @@ impl Journey {
         self.clearing.way.map(|way| self.tick - way.start)
     }
     fn blossom_here(&self) -> Option<End> {
-        if self.passage.glade {
+        if self.passage.glade() {
             Some(WOOD)
         } else {
-            let open = self.passage.island && self.climb.on == Some(TOP) && self.wood(0.) >= 1.;
+            let open = self.passage.island() && self.climb.on == Some(TOP) && self.wood(0.) >= 1.;
             open.then_some(NEST)
         }
     }
@@ -313,21 +286,22 @@ impl Journey {
             }
             self.clearing.held = false;
         }
-        let q = self.feet - end.mouth;
+        let q = self.player.feet - end.mouth;
         let close = q.dot(ahead) < 0.74 && q.cross(ahead).y.abs() < 0.8;
-        if !close
+        if (!self.passage.glade() && self.access.glade_blocked)
+            || !close
             || away > -0.35
-            || !self.grounded
+            || !self.player.grounded
             || self.goal != Goal::Follow
             || self.on_stage()
-            || (self.feet.y - end.floor).abs() > 0.2
+            || (self.player.feet.y - end.floor).abs() > 0.2
         {
             return dir;
         }
         self.clearing.way = Some(Way {
             start: self.tick,
-            into: !self.passage.glade,
-            leonie: self.feet,
+            into: !self.passage.glade(),
+            leonie: self.player.feet,
             ina: self.heart.companion,
         });
         self.magic.press = None;
@@ -344,13 +318,13 @@ impl Journey {
         let (here, there) = if way.into { (NEST, WOOD) } else { (WOOD, NEST) };
         if t == CUT {
             self.cross(way.into);
-            self.feet = there.mouth;
-            self.previous = self.feet;
-            self.yaw = there.yaw;
+            self.player.feet = there.mouth;
+            self.player.previous = self.player.feet;
+            self.player.yaw = there.yaw;
         }
-        let was = self.feet;
+        let was = self.player.feet;
         let now = t as f32;
-        self.feet = if t < CUT {
+        self.player.feet = if t < CUT {
             let front = (here.mouth + here.ahead() * 0.72).with_y(here.floor);
             way.leonie
                 .lerp(front, ease(now, 0., 34.))
@@ -362,20 +336,23 @@ impl Journey {
         };
         if t < CUT {
             let into = toward(here.ahead(), Vec3::ZERO);
-            self.yaw = turn(self.yaw, into, 0.16);
+            self.player.yaw = turn(self.player.yaw, into, 0.16);
         }
-        self.speed = (self.feet - was).xz().length() / DT;
-        self.step += self.speed * DT * 3.2;
-        self.grounded = true;
+        self.player.speed = (self.player.feet - was).xz().length() / DT;
+        self.player.step += self.player.speed * DT * 3.2;
+        self.player.grounded = true;
         if t >= PASS {
             self.clearing.way = None;
             self.clearing.held = true;
-            self.speed = 0.;
+            self.player.speed = 0.;
         }
     }
     fn cross(&mut self, into: bool) {
-        self.passage.glade = into;
-        self.passage.island = !into;
+        self.passage.route = if into {
+            crate::location::Route::Glade
+        } else {
+            crate::location::Route::Island
+        };
         self.heart.pulse = None;
         self.passage.bloom_tick = None;
         if into {
@@ -463,7 +440,7 @@ impl Journey {
             }
             (next, land)
         });
-        self.clearing.sliding = on_moss && !self.grounded;
+        self.clearing.sliding = on_moss && !self.player.grounded;
         if self.clearing.sliding {
             // Down over the soft moss, never like a stone
             self.brake(2.4);
@@ -485,25 +462,26 @@ impl Journey {
         self.clearing.sighs = Some((first, tick));
     }
     /// A heart wave runs over the clearing and wakes the flowers it reaches.
-    pub(crate) fn wake_flowers(&mut self, big: bool) {
-        if !self.passage.glade || self.passing().is_some() {
+    pub(crate) fn wake_flowers(&mut self, wave: crate::content::Pulse) {
+        if !self.passage.glade() || self.passing().is_some() {
             return;
         }
-        let reach = if big { 5.5 } else { 3. };
-        let arrives = |far: f32| self.tick + (155. * (far / reach).min(1.)) as u64;
+        use crate::content::Target;
+        let bloom = self.content.stone.reaction(Target::GiantFlower);
+        let bear = self.content.stone.reaction(Target::Mossback);
         for i in 0..FLOWERS {
-            let far = flower(i).at.xz().distance(self.feet.xz());
-            if far < reach + 0.4 {
-                let hit = arrives(far);
+            let far = flower(i).at.xz().distance(self.player.feet.xz());
+            if bloom.accepts(wave.mode, far, true) {
+                let hit = wave.arrival(far);
                 let (now, lit) = (self.tick, &mut self.clearing.lit[i]);
                 let first = lit.first().copied();
                 lit.retain(|&t| Some(t) == first || now < t + FELT);
                 lit.push(hit);
             }
         }
-        let far = gap(self.feet).max(0.);
-        if far < reach {
-            self.sigh(arrives(far));
+        let far = gap(self.player.feet).max(0.);
+        if bear.accepts(wave.mode, far, true) {
+            self.sigh(wave.arrival(far));
         }
     }
     /// Ticks since the waves have reached this flower, the first one before all others
@@ -530,7 +508,7 @@ impl Journey {
         let t = (0..FLOWERS)
             .map(|i| self.woken(i, ahead))
             .fold(f32::MAX, f32::min);
-        (self.passage.glade && t >= 0.).then_some(t)
+        (self.passage.glade() && t >= 0.).then_some(t)
     }
     pub fn flower_open(&self, i: usize, ahead: f32) -> f32 {
         ease(self.woken(i, ahead), 0., 130.)
@@ -558,7 +536,7 @@ impl Journey {
             .sum();
         let nod = nod.clamp(-1.2, 1.2);
         let root = Quat::from_rotation_y(f.yaw);
-        let side = (toward(f.at, self.feet) - f.yaw).sin();
+        let side = (toward(f.at, self.player.feet) - f.yaw).sin();
         let tilt = 0.62 - 0.44 * open - 0.22 * nod + 0.035 * (now * 0.9).sin();
         Transform::from_translation(f.at + root * NECK * f.size)
             .with_rotation(
@@ -607,7 +585,7 @@ impl Journey {
     }
     /// What can be heard of his breath from this very tick on
     pub fn lungs(&self) -> Option<Lungs> {
-        if !self.passage.glade {
+        if !self.passage.glade() {
             return None;
         }
         if let Some(t) = self.listening() {
@@ -703,44 +681,35 @@ impl Journey {
 
     /// Ticks since Ina has noticed something about the hill
     pub fn listening(&self) -> Option<u64> {
-        self.clearing.scene.map(|start| self.tick - start)
+        self.elapsed_in(crate::timeline::Scene::Bear)
     }
     /// The first time that Leonie comes close to the hill
     pub(crate) fn try_hill(&mut self) {
-        if !self.passage.glade
+        if !self.passage.glade()
             || self.passage.bear
             || self.listening().is_some()
-            || !self.grounded
+            || !self.player.grounded
             || self.goal != Goal::Follow
             || self.friends.held.is_some()
             || self.tick < self.clearing.came + 260
-            || gap(self.feet) > 0.85
+            || gap(self.player.feet) > 0.85
         {
             return;
         }
-        self.clearing.scene = Some(self.tick);
+        self.begin(crate::timeline::Scene::Bear);
         self.magic.press = None;
         self.heart.glide = false;
         self.halt();
     }
     /// One tick of it
-    pub(crate) fn listen(&mut self, t: u64) {
-        if t == BARE {
-            self.passage.bear = true;
-            self.clearing.bared = Some(self.tick);
-        }
-        if t >= LENGTH {
-            self.clearing.scene = None;
-            self.speed = 0.;
-            return;
-        }
+    pub(crate) fn walk_to_hill(&mut self, t: u64) {
         // From behind the hill she walks around it, on the shorter side.
         let half = vec2(3.7, 3.2);
         let angle = |p: Vec3| {
             let q = (p - HILL).xz() / half;
             q.x.atan2(q.y)
         };
-        let (from, to) = (angle(self.feet), angle(MARK));
+        let (from, to) = (angle(self.player.feet), angle(MARK));
         let way = (to - from + TAU / 2.).rem_euclid(TAU) - TAU / 2.;
         let goal = if way.abs() > 0.75 {
             let a = from + 0.45 * way.signum();
@@ -751,18 +720,13 @@ impl Journey {
         let whispers = (WORDS[1].0 - 40..WORDS[1].1).contains(&t);
         let look = if whispers { self.heart.companion } else { HEAD };
         self.step_to(goal, look);
-        self.feet = around(self.feet).with_y(0.01);
+        self.player.feet = around(self.player.feet).with_y(0.01);
     }
     pub(crate) fn ina_at_the_hill(&self) -> Option<(Vec3, f32)> {
         let t = self.listening()?;
         let tells = (WORDS[0].0..WORDS[0].1 - 90).contains(&t) || t + 40 >= WORDS[1].0;
-        let look = if tells { self.feet } else { HEAD };
+        let look = if tells { self.player.feet } else { HEAD };
         Some((INA, toward(self.heart.companion, look)))
-    }
-    pub(crate) fn hill_words(&self) -> Option<(Who, Line)> {
-        let t = self.listening()?;
-        let word = WORDS.iter().find(|w| (w.0..w.1).contains(&t))?;
-        Some((word.2, word.3))
     }
     /// Leonie lays a finger on her lips.
     pub fn hushes(&self, ahead: f32) -> f32 {
@@ -788,17 +752,17 @@ impl Journey {
         let behind = ease(-p.z, 0.8, 3.4);
         (
             CENTER + vec3(p.x * 0.72, 1.20 + 0.32 * p.y, p.z * 0.66 - 0.75),
-            vec3(0., 4.25 + 1.5 * behind, 9.3 - 0.5 * behind),
+            GLADE_VIEW + vec3(0., 1.5 * behind, -0.5 * behind),
         )
     }
     /// The picture of a hug comes from another side when the bear would be in it.
     pub(crate) fn hug_turn(&self) -> f32 {
-        if !self.passage.glade || self.goal != Goal::Hug {
+        if !self.passage.glade() || self.goal != Goal::Hug {
             return 0.;
         }
         let clear = |yaw: f32| {
             let arm = Quat::from_rotation_y(yaw) * vec3(0., 0.85, 3.62);
-            let eye = self.feet + Vec3::Y * 0.74 + arm;
+            let eye = self.player.feet + Vec3::Y * 0.74 + arm;
             (3..=10).all(|k| {
                 let p = eye - arm * (1. - k as f32 * 0.1);
                 BODIES.iter().all(|b| outwards(p, *b, 0.45).is_none())
@@ -812,7 +776,7 @@ impl Journey {
     }
     /// What the narrator says while nobody else speaks
     pub fn glade_title(&self) -> Option<Line> {
-        if !self.passage.glade || self.acting() || self.goal == Goal::Hug {
+        if !self.passage.glade() || self.acting() || self.goal == Goal::Hug {
             return None;
         }
         let since = self.tick - self.clearing.came;
@@ -830,14 +794,13 @@ impl Journey {
     }
 
     /// Puts them on the clearing for the gallery and the tests.
-    #[cfg(any(test, feature = "playtest"))]
-    pub fn stage_glade(&mut self, feet: Vec3) {
-        self.passage.island = true;
+    pub(crate) fn stage_glade(&mut self, feet: Vec3) {
+        self.passage.route = crate::location::Route::Island;
         self.cross(true);
         self.clearing.came = self.tick.saturating_sub(600);
-        self.feet = feet;
-        self.previous = feet;
-        self.grounded = true;
+        self.player.feet = feet;
+        self.player.previous = feet;
+        self.player.grounded = true;
         self.goal = Goal::Follow;
         self.heart.companion = feet + vec3(0.88, 0.58, 0.08);
     }
@@ -852,37 +815,36 @@ impl Journey {
     pub fn stage_way(&mut self, into: bool, ticks: u64) {
         let end = if into { NEST } else { WOOD };
         if into {
-            self.passage.island = true;
+            self.passage.route = crate::location::Route::Island;
             self.arrive(TOP);
         } else {
             self.stage_glade(end.stand());
         }
-        self.feet = end.stand();
-        self.previous = self.feet;
-        self.heart.companion = self.feet + vec3(0.88, 0.58, 0.08);
+        self.player.feet = end.stand();
+        self.player.previous = self.player.feet;
+        self.heart.companion = self.player.feet + vec3(0.88, 0.58, 0.08);
         self.clearing.way = Some(Way {
             start: self.tick,
             into,
-            leonie: self.feet,
+            leonie: self.player.feet,
             ina: self.heart.companion,
         });
         for _ in 0..ticks {
             self.tick += 1;
-            self.previous = self.feet;
+            self.player.previous = self.player.feet;
             self.pass();
             self.follow();
             self.flutter();
         }
     }
-    #[cfg(any(test, feature = "playtest"))]
-    pub fn stage_hill(&mut self, ticks: u64) {
+    pub(crate) fn stage_hill(&mut self, ticks: u64) {
         self.stage_glade(MARK + vec3(-0.9, 0., 0.3));
-        self.clearing.scene = Some(self.tick);
+        self.begin(crate::timeline::Scene::Bear);
         for _ in 0..ticks {
             self.tick += 1;
-            self.previous = self.feet;
+            self.player.previous = self.player.feet;
             if let Some(t) = self.listening() {
-                self.listen(t);
+                self.direct(t);
             }
             self.follow();
             self.flutter();

@@ -33,8 +33,7 @@ pub fn ease(t: f32, a: f32, b: f32) -> f32 {
 pub struct Heart {
     pub woke_at: u64,
     pub release: Option<u64>,
-    start: Option<u64>,
-    pub pulse: Option<(u64, Vec3)>,
+    pub pulse: Option<crate::content::Pulse>,
     pub companion: Vec3,
     pub step: f32,
     pub air_used: bool,
@@ -42,7 +41,7 @@ pub struct Heart {
 }
 impl Journey {
     pub fn scene(&self) -> Option<u64> {
-        self.heart.start.map(|start| self.tick - start)
+        self.elapsed_in(crate::timeline::Scene::Awakening)
     }
     pub fn awake(&self) -> bool {
         self.friends.awake
@@ -54,11 +53,8 @@ impl Journey {
         self.awake()
     }
     pub fn scene_line(&self) -> Option<Line> {
-        let age = self.scene()?;
-        CUES.iter()
-            .rev()
-            .find(|(t, _)| age >= *t && age < *t + 270)
-            .map(|p| p.1)
+        self.scene()?;
+        self.story_cue().map(|cue| cue.line)
     }
     pub fn start_scene(&mut self) {
         if self.awake()
@@ -69,33 +65,35 @@ impl Journey {
             return;
         }
         self.friends.pickup(Toy::Ina);
-        self.heart.start = Some(self.tick);
+        self.begin(crate::timeline::Scene::Awakening);
         self.goal = Goal::Follow;
-        self.feet = PLACE;
-        self.previous = PLACE;
-        self.yaw = 0.76;
-        self.speed = 0.;
-        self.grounded = true;
+        self.player.feet = PLACE;
+        self.player.previous = PLACE;
+        self.player.yaw = 0.76;
+        self.player.speed = 0.;
+        self.player.grounded = true;
     }
     pub fn wake(&mut self) {
-        self.heart.release = self.heart.start.map(|_| self.tick);
-        self.heart.start = None;
+        self.heart.release = self.scene().map(|_| self.tick);
+        self.story = None;
         self.heart.woke_at = self.tick;
         self.friends.held = None;
         self.friends.placed[Toy::Ina as usize] = None;
         self.friends.awake = true;
         self.heart.companion = PLACE + Vec3::new(0.91, 0.58, 0.17);
         self.goal = Goal::Follow;
-        self.cast();
+        self.cast(false);
     }
     pub fn checkpoint(awake: bool) -> Self {
-        let mut game = Self::default();
-        game.tick = 300;
+        let mut game = Self {
+            tick: 300,
+            ..default()
+        };
         game.garden.lit = [Some(0); 3];
         game.garden.found_tree = true;
         game.guide = Some((0, PLACE));
-        game.feet = PLACE;
-        game.previous = PLACE;
+        game.player.feet = PLACE;
+        game.player.previous = PLACE;
         game.goal = Goal::Follow;
         if awake {
             game.wake();
@@ -105,16 +103,21 @@ impl Journey {
         }
         game
     }
-    pub fn cast(&mut self) {
+    pub fn cast(&mut self, charged: bool) -> crate::content::Pulse {
+        let wave = self
+            .content
+            .stone
+            .pulse(charged, self.tick, self.player.feet);
         if self.awake() {
-            self.heart.pulse = Some((self.tick, self.feet));
+            self.heart.pulse = Some(wave);
         }
+        wave
     }
     /// Awake Ina's place in the den while Leonie has something on her back. The
     /// long bricks need the room where Ina is otherwise, so she comes after them.
     /// Where a wall is in the way she goes beside Leonie or ahead of her.
     fn behind_the_load(&self) -> Vec3 {
-        let facing = Quat::from_rotation_y(self.yaw);
+        let facing = Quat::from_rotation_y(self.player.yaw);
         let places = [
             (0.45, -0.76),
             (-0.45, -0.76),
@@ -127,7 +130,7 @@ impl Journey {
         let first = places.clone().next().unwrap_or_default();
         places
             .find(|way| {
-                let p = (self.feet + way).xz();
+                let p = (self.player.feet + way).xz();
                 if p.y < EDGE - 0.2 {
                     (-5.85..-1.85).contains(&p.x) && p.y > -3.95
                 } else {
@@ -137,11 +140,14 @@ impl Journey {
             .unwrap_or(first)
     }
     pub fn follow(&mut self) {
+        self.follow_with(&crate::intent::Intent::Automatic);
+    }
+    pub(crate) fn follow_with(&mut self, intent: &crate::intent::Intent) {
         if !self.awake() {
             return;
         }
-        if self.passage.start.is_some() {
-            self.heart.companion = self.feet + vec3(0.94, 0.61, 0.06);
+        if self.passage.start().is_some() {
+            self.heart.companion = self.player.feet + vec3(0.94, 0.61, 0.06);
             return;
         }
         if self.in_round() {
@@ -192,8 +198,8 @@ impl Journey {
             self.heart.step += near.min(0.085) * 4.6;
             return;
         }
-        let delta = self.feet - self.heart.companion;
-        let mut target = self.feet + Vec3::Y * 0.58;
+        let delta = self.player.feet - self.heart.companion;
+        let mut target = self.player.feet + Vec3::Y * 0.58;
         let gap = delta.xz().length();
         let turned = Quat::from_rotation_y(self.look.bearing());
         if self.goal == Goal::Hug && self.friends.held.is_none() {
@@ -201,36 +207,48 @@ impl Journey {
         } else if self.crawling() && self.loaded() {
             target += self.behind_the_load();
         } else if self.riding().is_some() || self.crawling() {
-            target += Quat::from_rotation_y(self.yaw) * Vec3::new(0.27, 0.17, -0.36);
+            target += Quat::from_rotation_y(self.player.yaw) * Vec3::new(0.27, 0.17, -0.36);
         } else {
             // Come back into view when Leonie stops, including after a cuddle.
-            if self.speed < 0.1 && self.grounded {
+            if self.player.speed < 0.1 && self.player.grounded {
                 let left = if self.on_bed() {
-                    self.feet.x > -2.72
-                } else if self.passage.island {
+                    self.player.feet.x > -2.72
+                } else if self.passage.island() {
                     // On the blossoms the way on stays free.
-                    self.climb.on.is_some() || self.feet.x > crate::portal::CENTER.x + 4.4
-                } else if self.passage.glade {
-                    self.feet.x > crate::glade::CENTER.x + 4.4
+                    self.climb.on.is_some() || self.player.feet.x > crate::portal::CENTER.x + 4.4
+                } else if self.passage.glade() {
+                    self.player.feet.x > crate::glade::CENTER.x + 4.4
                 } else if self.in_home() {
-                    !self.home.contains(self.feet.xz() + Vec2::X * 0.88)
+                    !self.home.contains(self.player.feet.xz() + Vec2::X * 0.88)
                 } else if self.outside() {
-                    let x = self.feet.x - garden::X;
+                    let x = self.player.feet.x - garden::X;
                     (8. ..11.6).contains(&x) || x > 20.
                 } else {
-                    self.feet.x > 5.
+                    self.player.feet.x > 5.
                 };
                 target += turned * Vec3::new(if left { -0.88 } else { 0.88 }, 0., 0.08);
             } else {
                 let away = (-delta.xz()).try_normalize().unwrap_or(Vec2::X);
                 target += Vec3::new(away.x, 0., away.y) * gap.clamp(0.72, 1.08);
             }
+            // Free steering shares the existing constraints and the same
+            // step speed. Scripted positions and distant reunion win.
+            if let crate::intent::Intent::Directed(input) = intent
+                && gap <= 4.5
+                && !self.on_stage()
+                && self.led().is_none()
+                && !self.in_tunnel()
+            {
+                let steer = self.look.on_screen(input.direction.clamp_length_max(1.));
+                let offset = (-delta.xz() + steer * 0.072).clamp_length_max(4.);
+                target = self.player.feet + vec3(offset.x, 0.58, offset.y);
+            }
             if self.on_bed() {
                 target.x = target.x.clamp(-5.84, -1.87);
                 target.z = target.z.clamp(-3.88, -2.14);
-            } else if self.passage.island {
+            } else if self.passage.island() {
                 target = crate::portal::island_floor(target);
-            } else if self.passage.glade {
+            } else if self.passage.glade() {
                 target = crate::glade::around(target);
             } else if self.outside() {
                 let east = if self.at_playground() { 21.9 } else { 9. };
@@ -238,7 +256,7 @@ impl Journey {
                 target.z = target.z.clamp(garden::Z - 4.65, garden::Z + 7.82);
                 target.y = target.y.max(0.58 + garden::floor(target));
             } else if self.in_home() {
-                target = self.home.constrain(self.feet, target);
+                target = self.home.constrain(self.player.feet, target);
             }
         }
         if let Some(p) = self.beckon() {
@@ -290,7 +308,7 @@ mod tests {
         j.start_scene();
         assert_eq!(j.scene(), None);
         j = Journey::checkpoint(false);
-        j.feet = garden::STONE.with_y(0.01);
+        j.player.feet = garden::STONE.with_y(0.01);
         j.friends.held = None;
         j.friends.placed[Toy::Ina as usize] = Some(garden::GATE);
         j.start_scene();
@@ -305,8 +323,8 @@ mod tests {
         assert_eq!(j.scene(), None);
         assert!(j.awake());
         assert_ne!(j.friends.choice(crate::movement::TENT), Some(Toy::Ina));
-        j.feet = crate::movement::TENT;
+        j.player.feet = crate::movement::TENT;
         j.follow();
-        assert!(j.heart.companion.distance(j.feet) < 1.5);
+        assert!(j.heart.companion.distance(j.player.feet) < 1.5);
     }
 }

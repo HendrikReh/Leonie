@@ -50,9 +50,8 @@ const DT: f32 = 0.01;
 
 #[derive(Default)]
 pub struct Homes {
-    start: Option<u64>,
     /// When Fips moved in, for the others who follow him
-    moved: Option<u64>,
+    pub(crate) moved: Option<u64>,
 }
 
 /// Somebody at home, or on the way there
@@ -87,7 +86,7 @@ pub fn around(mut p: Vec3) -> Vec3 {
 impl Journey {
     /// Ticks since Ina has seen the house
     pub fn moving(&self) -> Option<u64> {
-        self.homes.start.map(|start| self.tick - start)
+        self.elapsed_in(crate::timeline::Scene::MoveIn)
     }
     pub(crate) fn try_moving(&mut self) {
         if self.passage.home
@@ -95,48 +94,39 @@ impl Journey {
             || self.moving().is_some()
             || !self.lumies.has(Lumie::Fips)
             || self.climb.on != Some(REST)
-            || !self.grounded
+            || !self.player.grounded
             || self.goal != Goal::Follow
         {
             return;
         }
-        self.homes.start = Some(self.tick);
+        self.begin(crate::timeline::Scene::MoveIn);
         self.magic.press = None;
         self.heart.glide = false;
         self.halt();
     }
     /// One tick of the scene at the resting place
-    pub(crate) fn move_in(&mut self, t: u64) {
-        if t == IN {
-            self.passage.home = true;
-            self.homes.moved = Some(self.tick);
-        }
-        if t >= LENGTH {
-            self.homes.start = None;
-            self.speed = 0.;
-            return;
-        }
+    pub(crate) fn walk_to_house(&mut self, _: u64) {
         let look = self.lodging(Lumie::Fips, 0.).map_or(HOUSE, |f| f.at);
         self.step_to(MARK, look);
     }
     /// Leonie takes her place in a scene and looks at something.
     pub(crate) fn step_to(&mut self, mark: Vec3, look: Vec3) {
-        let way = (mark - self.feet).xz();
+        let way = (mark - self.player.feet).xz();
         let v = if way.length() < 0.04 {
             Vec2::ZERO
         } else {
             (way * 5.).clamp_length(0.5, 3.2)
         };
-        self.feet += vec3(v.x, 0., v.y) * DT;
-        self.feet.y += (mark.y - self.feet.y) * 0.2;
-        self.speed = v.length();
-        let (yaw, haste) = if self.speed > 0. {
+        self.player.feet += vec3(v.x, 0., v.y) * DT;
+        self.player.feet.y += (mark.y - self.player.feet.y) * 0.2;
+        self.player.speed = v.length();
+        let (yaw, haste) = if self.player.speed > 0. {
             (v.x.atan2(v.y), 0.2)
         } else {
-            (toward(self.feet, look), 0.09)
+            (toward(self.player.feet, look), 0.09)
         };
-        self.yaw = turn(self.yaw, yaw, haste);
-        self.step += self.speed * DT * 3.2;
+        self.player.yaw = turn(self.player.yaw, yaw, haste);
+        self.player.step += self.player.speed * DT * 3.2;
     }
     pub(crate) fn ina_shows_the_house(&self) -> Option<(Vec3, f32)> {
         self.moving()?;
@@ -151,7 +141,7 @@ impl Journey {
 
     /// Whether this place in the tree has found its owner
     pub fn lives(&self, who: Lumie) -> bool {
-        self.passage.home && self.passage.island && self.lumies.has(who)
+        self.passage.home && self.passage.island() && self.lumies.has(who)
     }
     /// Where a Lumie is at home, and how far it has come
     pub fn lodging(&self, who: Lumie, ahead: f32) -> Option<Lodging> {
@@ -179,9 +169,9 @@ impl Journey {
         Some(match who {
             Lumie::Fips => {
                 // Out of the door for a look when Leonie is close to him
-                let near = 1. - ease(self.feet.distance(HOUSE), 1.8, 3.2);
+                let near = 1. - ease(self.player.feet.distance(HOUSE), 1.8, 3.2);
                 let nod = 0.03 * (s * 2.3).sin() + 0.10 * near * (s * 4.1).sin().abs();
-                let look = toward(HOUSE, self.feet) - HOUSE_YAW;
+                let look = toward(HOUSE, self.player.feet) - HOUSE_YAW;
                 let look = ((look + PI).rem_euclid(TAU) - PI).clamp(-0.6, 0.6);
                 Lodging {
                     at: doorway(0.30 + 0.12 * near) + Vec3::Y * nod,
@@ -254,7 +244,7 @@ impl Journey {
         if !self.lives(Lumie::Knoepfchen) {
             return 0.;
         }
-        let near = 1. - ease(self.feet.distance(DOOR.with_y(0.)), 2.1, 2.9);
+        let near = 1. - ease(self.player.feet.distance(DOOR.with_y(0.)), 2.1, 2.9);
         let now = self.tick as f32 + ahead;
         let round = (now / 1100.).floor();
         let early = 500. * noise(round as u32 ^ 0x2b);
@@ -275,19 +265,18 @@ impl Journey {
     }
 
     /// Sets up a moment of the scene for the gallery and the tests.
-    #[cfg(any(test, feature = "playtest"))]
-    pub fn stage_house(&mut self, ticks: u64) {
-        self.feet = crate::climb::perch(REST).at + Vec3::Y * 0.01;
-        self.previous = self.feet;
-        self.heart.companion = self.feet + vec3(0., 0.58, -0.88);
+    pub(crate) fn stage_house(&mut self, ticks: u64) {
+        self.player.feet = crate::climb::perch(REST).at + Vec3::Y * 0.01;
+        self.player.previous = self.player.feet;
+        self.heart.companion = self.player.feet + vec3(0., 0.58, -0.88);
         self.goal = Goal::Follow;
         self.arrive(REST);
         self.try_moving();
         for _ in 0..ticks {
             self.tick += 1;
-            self.previous = self.feet;
+            self.player.previous = self.player.feet;
             if let Some(t) = self.moving() {
-                self.move_in(t);
+                self.direct(t);
             }
             self.follow();
             self.flutter();

@@ -36,7 +36,9 @@ pub enum Area {
 impl Area {
     /// Whether Leonie is on this ground
     pub fn holds(self, game: &Journey) -> bool {
-        !game.away() && game.passage.start.is_none() && (self == Self::Everywhere || game.outside())
+        !game.away()
+            && game.passage.start().is_none()
+            && (self == Self::Everywhere || game.outside())
     }
 
     fn within(self, p: Vec2) -> bool {

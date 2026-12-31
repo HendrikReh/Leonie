@@ -8,11 +8,22 @@ use bevy::{
     prelude::*,
 };
 
+mod residency;
+#[cfg(feature = "playtest")]
+pub(crate) use residency::probe;
+pub(crate) use residency::{Access, LocalScene};
+use residency::{Owned, Stock};
 pub struct Props;
 impl Plugin for Props {
     fn build(&self, app: &mut App) {
         app.init_resource::<Stock>()
-            .add_systems(PreUpdate, furnish)
+            .add_systems(
+                PreUpdate,
+                (residency::manage, residency::local_scenes, furnish)
+                    .chain()
+                    .after(crate::controls::read_input),
+            )
+            .add_systems(Update, residency::reveal)
             .add_systems(Update, (breathe, swing).after(Presenting));
     }
 }
@@ -110,15 +121,6 @@ pub struct Mood {
 #[derive(Component)]
 pub struct Asleep;
 
-#[derive(Resource)]
-struct Stock(Vec<Handle<Gltf>>);
-impl FromWorld for Stock {
-    fn from_world(world: &mut World) -> Self {
-        let server = world.resource::<AssetServer>();
-        Self(FILES.iter().map(|f| server.load(*f)).collect())
-    }
-}
-
 type Paint = (String, Handle<StandardMaterial>);
 type Waiting<'w, 's> =
     Query<'w, 's, (Entity, &'static Prop, Option<&'static Ghost>), Without<Furnished>>;
@@ -129,45 +131,23 @@ struct Furnished;
 fn furnish(
     mut commands: Commands,
     stock: Res<Stock>,
-    files: Res<Assets<Gltf>>,
-    nodes: Res<Assets<GltfNode>>,
     shapes: Res<Assets<GltfMesh>>,
-    server: Res<AssetServer>,
     waiting: Waiting,
     rests: Query<&Transform>,
     mut count: Local<u32>,
-    mut index: Local<HashMap<String, GltfNode>>,
-    mut paints: Local<HashMap<AssetId<GltfMaterial>, Paint>>,
 ) {
-    if waiting.is_empty() {
-        return;
-    }
-    if index.is_empty() {
-        if !stock
+    for (entity, prop, ghost) in &waiting {
+        let Some((id, lib)) = stock
             .0
             .iter()
-            .all(|f| server.is_loaded_with_dependencies(f))
-        {
-            return;
-        }
-        for file in stock.0.iter().filter_map(|f| files.get(f)) {
-            for (name, node) in &file.named_nodes {
-                if let Some(node) = nodes.get(node) {
-                    index.insert(name.to_string(), node.clone());
-                }
-            }
-            for (name, material) in &file.named_materials {
-                // Bevy keeps the finished material beside the one from the file.
-                let finished = material
-                    .path()
-                    .and_then(|path| server.get_handle(format!("{path}/std")));
-                if let Some(handle) = finished {
-                    paints.insert(material.id(), (name.to_string(), handle));
-                }
-            }
-        }
-    }
-    for (entity, prop, ghost) in &waiting {
+            .enumerate()
+            .find(|(_, l)| l.nodes.contains_key(prop.0))
+        else {
+            // Unloaded libraries have no strong references, including their index.
+            continue;
+        };
+        let index = &lib.nodes;
+        let paints = &lib.paints;
         let show = |commands: &mut Commands, parent: Entity, node: &GltfNode| {
             let Some(mesh) = node.mesh.as_ref().and_then(|m| shapes.get(m)) else {
                 return;
@@ -197,10 +177,20 @@ fn furnish(
                 ));
             }
         };
-        let Some(node) = index.get(prop.0) else {
-            panic!("no model named {}", prop.0);
-        };
+        let node = &index[prop.0];
         commands.entity(entity).insert(Furnished);
+        if residency::managed(id) {
+            let root = commands
+                .spawn((
+                    ChildOf(entity),
+                    Owned(id),
+                    Transform::IDENTITY,
+                    Visibility::Hidden,
+                ))
+                .id();
+            show(&mut commands, root, node);
+            continue;
+        }
         show(&mut commands, entity, node);
         let mut alive = false;
         for (name, node) in index.iter() {

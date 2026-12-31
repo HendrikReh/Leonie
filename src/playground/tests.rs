@@ -4,9 +4,9 @@ use std::f32::consts::TAU;
 
 fn standing(x: f32, y: f32, z: f32) -> Journey {
     let mut j = Journey::checkpoint(true);
-    j.feet = at(x, y, z);
-    j.previous = j.feet;
-    j.grounded = true;
+    j.player.feet = at(x, y, z);
+    j.player.previous = j.player.feet;
+    j.player.grounded = true;
     j
 }
 /// One tick of the clock for everything that moves by itself
@@ -26,15 +26,23 @@ fn ride(j: &mut Journey, kind: Play, stick: impl Fn(&Ride) -> Vec2) -> u32 {
                 return n;
             }
         }
-        assert!(j.feet.is_finite() && contains(j.feet.xz()), "{:?}", j.feet);
+        assert!(
+            j.player.feet.is_finite() && contains(j.player.feet.xz()),
+            "{:?}",
+            j.player.feet
+        );
         tick(j);
     }
     panic!("{kind:?} never ends, {ride:?}");
 }
 fn land(j: &mut Journey) {
     for _ in 0..400 {
-        if j.grounded {
-            assert!(contains(j.feet.xz()), "Outside at {:?}", j.feet);
+        if j.player.grounded {
+            assert!(
+                contains(j.player.feet.xz()),
+                "Outside at {:?}",
+                j.player.feet
+            );
             return;
         }
         tick(j);
@@ -48,7 +56,7 @@ fn land(j: &mut Journey) {
             (next, land)
         });
     }
-    panic!("Still in the air at {:?}", j.feet);
+    panic!("Still in the air at {:?}", j.player.feet);
 }
 
 #[test]
@@ -88,7 +96,7 @@ fn the_arch_leads_to_every_toy() {
         assert!(area(p.with_y(0.)), "{p:?}");
     }
     let mut asleep = Journey::checkpoint(false);
-    asleep.feet = SAND;
+    asleep.player.feet = SAND;
     assert!(asleep.at_playground(), "Open from the first visit on");
 }
 
@@ -136,11 +144,15 @@ fn a_leap_from_the_swing_flies_forward_and_getting_off_is_gentle() {
         ride = j.play_on(ride, Vec2::X, false, false).unwrap();
         tick(&mut j);
     }
-    let from = j.feet;
+    let from = j.player.feet;
     assert!(j.play_on(ride, Vec2::X, false, true).is_none());
-    assert!(!j.grounded && j.playground.leapt.is_some());
+    assert!(!j.player.grounded && j.playground.leapt.is_some());
     land(&mut j);
-    assert!(j.feet.x > from.x + 1.2, "{from:?} -> {:?}", j.feet);
+    assert!(
+        j.player.feet.x > from.x + 1.2,
+        "{from:?} -> {:?}",
+        j.player.feet
+    );
 
     let mut j = standing(14.1, 0.01, 1.35);
     assert_eq!(j.play_choice(), Some(Swing(1)));
@@ -150,7 +162,7 @@ fn a_leap_from_the_swing_flies_forward_and_getting_off_is_gentle() {
         match j.play_on(ride, Vec2::ZERO, n == 60, false) {
             Some(next) => ride = next,
             None => {
-                assert!(j.grounded && j.feet.y < 0.05);
+                assert!(j.player.grounded && j.player.feet.y < 0.05);
                 return;
             }
         }
@@ -167,10 +179,14 @@ fn every_way_up_ends_on_the_deck_and_every_way_down_on_the_ground() {
     ];
     for (kind, from) in up {
         let mut j = standing(0., 0., 0.);
-        j.feet = from.with_y(0.01);
+        j.player.feet = from.with_y(0.01);
         assert_eq!(j.play_choice(), Some(kind));
         ride(&mut j, kind, |_| Vec2::ZERO);
-        assert!(on_deck(j.feet), "{kind:?} ends at {:?}", j.feet);
+        assert!(
+            on_deck(j.player.feet),
+            "{kind:?} ends at {:?}",
+            j.player.feet
+        );
     }
     let deck = |x: f32, z: f32| TOWER + vec3(x, DECK + 0.01, z);
     let down = [
@@ -182,10 +198,14 @@ fn every_way_up_ends_on_the_deck_and_every_way_down_on_the_ground() {
     ];
     for (kind, from) in down {
         let mut j = standing(0., 0., 0.);
-        j.feet = from;
+        j.player.feet = from;
         assert_eq!(j.play_choice(), Some(kind));
         ride(&mut j, kind, |_| Vec2::ZERO);
-        assert!(j.feet.y < 0.3, "{kind:?} ends at {:?}", j.feet);
+        assert!(
+            j.player.feet.y < 0.3,
+            "{kind:?} ends at {:?}",
+            j.player.feet
+        );
     }
 }
 
@@ -193,13 +213,13 @@ fn every_way_up_ends_on_the_deck_and_every_way_down_on_the_ground() {
 fn climbing_can_turn_round_and_walking_on_is_enough() {
     let foot = climb(Ladder { up: true })[0];
     let mut j = standing(0., 0., 0.);
-    j.feet = foot.with_y(0.01);
+    j.player.feet = foot.with_y(0.01);
     assert_eq!(j.play_approach(Vec2::NEG_Y), Some(Ladder { up: true }));
     assert_eq!(j.play_approach(Vec2::Y), None);
     let ticks = ride(&mut j, Ladder { up: true }, |r| {
         if r.age < 60 { Vec2::NEG_Y } else { Vec2::Y }
     });
-    assert!(ticks < 140 && j.feet.y < 0.05);
+    assert!(ticks < 140 && j.player.feet.y < 0.05);
     // From the deck every edge with a way down answers to its direction.
     for (x, z, dir, kind) in [
         (-1., 0., Vec2::NEG_X, Chute),
@@ -208,7 +228,7 @@ fn climbing_can_turn_round_and_walking_on_is_enough() {
         (1., RAIL_Z, Vec2::X, Rails { home: false }),
         (1., POLE.y, Vec2::X, Pole),
     ] {
-        j.feet = TOWER + vec3(x, DECK + 0.01, z);
+        j.player.feet = TOWER + vec3(x, DECK + 0.01, z);
         assert_eq!(j.play_approach(dir), Some(kind));
         assert_eq!(j.play_approach(-dir), None);
     }
@@ -217,16 +237,20 @@ fn climbing_can_turn_round_and_walking_on_is_enough() {
 #[test]
 fn standing_still_on_the_slide_sits_down_but_walking_up_goes_on() {
     let mut j = standing(0., 0., 0.);
-    j.feet = chute_point(2.) + Vec3::Y * 0.01;
+    j.player.feet = chute_point(2.) + Vec3::Y * 0.01;
     for _ in 0..200 {
         assert!(!j.play_sit(Vec2::X));
     }
     let wait = (0..100).take_while(|_| !j.play_sit(Vec2::ZERO)).count();
     assert!((5..30).contains(&wait), "{wait}");
-    let from = j.feet;
+    let from = j.player.feet;
     let ride = j.play_start(Chute, true);
     j.play_on(ride, Vec2::ZERO, false, false);
-    assert!(j.feet.distance(from) < 0.05, "Jumped to {:?}", j.feet);
+    assert!(
+        j.player.feet.distance(from) < 0.05,
+        "Jumped to {:?}",
+        j.player.feet
+    );
 }
 
 fn work(j: &mut Journey) -> Play {
@@ -248,8 +272,8 @@ fn work(j: &mut Journey) -> Play {
 /// Stands in the sand so that the marked spot is at `spot`.
 fn aim(j: &mut Journey, spot: Vec2) {
     let away = if spot.y > 0. { -0.58 } else { 0.58 };
-    j.yaw = if spot.y > 0. { 0. } else { PI };
-    j.feet = SAND + vec3(spot.x, SAND_TOP + 0.01, spot.y + away);
+    j.player.yaw = if spot.y > 0. { 0. } else { PI };
+    j.player.feet = SAND + vec3(spot.x, SAND_TOP + 0.01, spot.y + away);
     tick(j);
     assert!(j.playground.sand.spot.unwrap().distance(spot) < 0.01);
 }
@@ -258,7 +282,7 @@ fn aim(j: &mut Journey, spot: Vec2) {
 fn cakes_are_baked_decorated_flattened_and_kept() {
     // Ina sleeps, or she would add a cake of her own.
     let mut j = Journey::checkpoint(false);
-    j.grounded = true;
+    j.player.grounded = true;
     j.friends.held = None;
     for mould in 0..MOULDS_COUNT {
         aim(&mut j, vec2(-1.5 + 0.55 * mould as f32, 0.6));
@@ -313,7 +337,7 @@ fn digging_at_every_glitter_finds_all_treasures_and_hides_them_again() {
         assert!(j.playground.sand.treasure.is_some());
     }
     assert!(j.playground.sand.full() && j.playground.sand.glints().next().is_none());
-    j.feet = sand::BOWL.with_y(0.01) - Vec3::Z * 0.4;
+    j.player.feet = sand::BOWL.with_y(0.01) - Vec3::Z * 0.4;
     assert_eq!(work(&mut j), Hide);
     assert_eq!(j.playground.sand.found, 0);
 }
@@ -325,7 +349,7 @@ fn a_friend_in_the_arms_comes_first_in_the_sand() {
     j.friends.pickup(Toy::Cat);
     assert!(j.sand_full_hands() && j.play_choice().is_none());
     // The swing takes both of them.
-    j.feet = pivot(0).with_y(0.01);
+    j.player.feet = pivot(0).with_y(0.01);
     assert_eq!(j.play_choice(), Some(Swing(0)));
 }
 
@@ -350,7 +374,7 @@ fn ina_plays_along_only_when_she_is_awake() {
     assert!(hers.reach() > 0.4 && hers.reach() < own.reach());
 
     let mut asleep = Journey::checkpoint(false);
-    asleep.feet = SAND;
+    asleep.player.feet = SAND;
     asleep.goal = Goal::Follow;
     for _ in 0..1000 {
         tick(&mut asleep);
@@ -361,14 +385,14 @@ fn ina_plays_along_only_when_she_is_awake() {
 #[test]
 fn ina_bakes_her_own_cake_and_comes_down_the_slide() {
     let mut j = standing(0., 0., 0.);
-    j.feet = SAND + vec3(0.8, SAND_TOP + 0.01, 0.6);
+    j.player.feet = SAND + vec3(0.8, SAND_TOP + 0.01, 0.6);
     for _ in 0..1400 {
         tick(&mut j);
     }
     assert!(j.playground.ina_on(Fun::Sand));
     assert_eq!(j.playground.sand.cakes.len(), 1, "One cake is enough");
     let mut j = standing(0., 0., 0.);
-    j.feet = TOWER + vec3(-1., DECK + 0.01, 0.);
+    j.player.feet = TOWER + vec3(-1., DECK + 0.01, 0.);
     let ride = j.play_start(Chute, true);
     j.ride_for_test(Some(ride));
     tick(&mut j);

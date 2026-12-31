@@ -182,7 +182,7 @@ fn wrap(angle: f32) -> f32 {
 impl Journey {
     /// What Ina would like to do here
     pub fn pastimes(&self) -> &'static [Option<Sport>] {
-        let ground = self.feet.y < 0.3 && !self.crawling();
+        let ground = self.player.feet.y < 0.3 && !self.crawling();
         if !ground || !Area::Everywhere.holds(self) {
             &[None]
         } else if self.outside() {
@@ -207,7 +207,7 @@ impl Journey {
             && self.friends.held.is_none()
             && self.bricks.carried.is_none()
             && !self.magic.acting(self.tick)
-            && self.feet.distance(self.heart.companion) < 1.9
+            && self.player.feet.distance(self.heart.companion) < 1.9
             && self.pastimes().len() > 1
             && self.pastimes().contains(&self.games.choice)
     }
@@ -284,7 +284,7 @@ impl Journey {
         let leads = turn.is_multiple_of(2);
         *turn += 1;
         self.goal = Goal::Follow;
-        self.speed = 0.;
+        self.player.speed = 0.;
         self.magic.press = None;
         self.playground.fun = None;
         let ina = self.heart.companion;
@@ -340,26 +340,26 @@ impl Journey {
             // Whoever hides there has left it open.
             self.home.swing_open(door);
             for _ in 0..50 {
-                self.home.step(self.feet.xz());
+                self.home.step(self.player.feet.xz());
             }
         }
         for _ in 0..ticks {
             self.tick += 1;
             if sport == Sport::Hide && !leads {
                 if !bath::over(at.xz(), 0.) {
-                    self.feet = at + Vec3::Y * 0.01;
+                    self.player.feet = at + Vec3::Y * 0.01;
                 } else if !self.in_foam() {
                     self.stage_bath();
                 }
             }
-            self.previous = self.feet;
+            self.player.previous = self.player.feet;
             if sport == Sport::Tag && leads && ticks > 200 {
                 // Close behind her, as in the middle of a chase
-                let way = (self.heart.companion - self.feet).with_y(0.);
-                self.speed = if way.length() > 1.3 { 4.6 } else { 3. };
-                self.feet += way.normalize_or_zero() * self.speed * DT;
-                self.step += self.speed * DT * 3.4;
-                self.yaw = way.x.atan2(way.z);
+                let way = (self.heart.companion - self.player.feet).with_y(0.);
+                self.player.speed = if way.length() > 1.3 { 4.6 } else { 3. };
+                self.player.feet += way.normalize_or_zero() * self.player.speed * DT;
+                self.player.step += self.player.speed * DT * 3.4;
+                self.player.yaw = way.x.atan2(way.z);
             }
             self.play_round();
             self.flutter();
@@ -378,7 +378,7 @@ impl Journey {
     /// them comes again, and never the same one twice in a row.
     fn ina_hides(&mut self) -> usize {
         let ground = Ground::new(Area::Everywhere, self);
-        let here = self.feet.xz();
+        let here = self.player.feet.xz();
         let open = |room: Room, far: f32| -> Vec<usize> {
             (0..spots::ALL.len())
                 .filter(|&i| {
@@ -498,7 +498,7 @@ impl Journey {
             // Eyes shut, or: she lets Ina have a head start.
             (_, Phase::Count) if round.leads => Some(Vec2::ZERO),
             (_, Phase::End) if round.down.is_some() => {
-                let at = self.feet.xz();
+                let at = self.player.feet.xz();
                 let way = round.steps.first().map_or(Vec2::ZERO, |p| *p - at);
                 let fast = if round.steps.len() > 1 { 0.8 } else { 0.55 };
                 Some((way * 4.).clamp_length_max(fast))
@@ -542,7 +542,7 @@ impl Journey {
         let Some(round) = &self.games.round else {
             return 0.;
         };
-        if round.phase == Phase::End || self.speed > 0.1 || self.crawling() {
+        if round.phase == Phase::End || self.player.speed > 0.1 || self.crawling() {
             return 0.;
         }
         round
@@ -625,7 +625,7 @@ impl Journey {
     pub fn laughing(&self) -> Option<Vec3> {
         let round = self.games.round.as_ref()?;
         let ina = self.heart.companion - Vec3::Y * SCARF;
-        (round.phase == Phase::End).then(|| self.feet.midpoint(ina))
+        (round.phase == Phase::End).then(|| self.player.feet.midpoint(ina))
     }
     /// Little hearts on the way to Ina. They keep their places while Leonie follows
     /// them, because they are counted from Ina.
@@ -633,7 +633,7 @@ impl Journey {
         let Some(round) = &self.games.round else {
             return vec![];
         };
-        let here = self.feet.xz();
+        let here = self.player.feet.xz();
         let mut all = vec![];
         let (mut far, mut next) = (0., 0.8);
         for pair in round.trail.windows(2).rev() {
@@ -687,7 +687,7 @@ impl Journey {
             self.games.lines.clear();
             self.games.choice = Some(round.sport);
             self.games.again = Some(0);
-            self.interact(Interaction::Hug, &mut default());
+            self.interact(Interaction::Hug);
         } else {
             self.games.round = Some(round);
         }
@@ -707,14 +707,14 @@ impl Journey {
                 },
             );
         }
-        let moves = self.speed > 0.1 || !self.grounded;
+        let moves = self.player.speed > 0.1 || !self.player.grounded;
         let games = &mut self.games;
         games.still = if moves {
             0
         } else {
             games.still.saturating_add(1)
         };
-        games.walked = if self.speed > 0.1 {
+        games.walked = if self.player.speed > 0.1 {
             games.walked + 1
         } else {
             0
@@ -743,7 +743,7 @@ impl Journey {
                 self.say(0, Line::HideToday);
             }
             self.look_at_ina();
-            self.move_ina(round.area, Vec2::ZERO, self.feet.xz());
+            self.move_ina(round.area, Vec2::ZERO, self.player.feet.xz());
             if t > Line::HideToday.lasts() {
                 self.games.told = true;
                 round.turn_to(Phase::Count, self.tick);
@@ -752,7 +752,7 @@ impl Journey {
         }
         if round.phase == Phase::Count {
             // She turns to the camera to count.
-            self.yaw -= wrap(self.yaw) * 0.12;
+            self.player.yaw -= wrap(self.player.yaw) * 0.12;
             let end = FIRST + 5 * BEAT;
             match t {
                 1 => self.say(0, Line::HideInvite),
@@ -772,7 +772,7 @@ impl Journey {
             let time = (end.saturating_sub(t + 40)) as f32 * DT;
             let pace = (left / time.max(0.2)).clamp(2.8, 6.6);
             let want = self.walk(round.area, &mut round.way, pace);
-            self.move_ina(round.area, want, self.feet.xz());
+            self.move_ina(round.area, want, self.player.feet.xz());
             if t >= end {
                 // The doors on her way stay open. That is a hint.
                 for d in doors(ina, &round.way) {
@@ -790,11 +790,11 @@ impl Journey {
         // She looks at the camera from her hiding place.
         self.move_ina(round.area, Vec2::ZERO, ina + Vec2::Y);
         self.heart.companion = spot.at + Vec3::Y * SCARF;
-        let gap = ina.distance(self.feet.xz());
+        let gap = ina.distance(self.player.feet.xz());
         let ground = Ground::new(round.area, self);
-        if self.feet.y < 0.9
+        if self.player.feet.y < 0.9
             && t > 60
-            && (gap < 0.8 || gap < 1.45 && ground.clear(self.feet.xz(), ina))
+            && (gap < 0.8 || gap < 1.45 && ground.clear(self.player.feet.xz(), ina))
         {
             round.turn_to(Phase::End, self.tick);
             self.sound(Noise::Found);
@@ -816,7 +816,7 @@ impl Journey {
             return false;
         }
         // First the right room and then the right place
-        let here = self.feet.xz();
+        let here = self.player.feet.xz();
         let same = Room::of(here) == spot.room();
         let due = t >= if same { TRAIL } else { TO_THE_DOOR };
         if !due {
@@ -846,10 +846,10 @@ impl Journey {
     fn ina_seeks(&mut self, round: &mut Round) -> bool {
         let t = self.tick - round.since;
         let all = &spots::ALL;
-        let here = self.feet.xz();
+        let here = self.player.feet.xz();
         let ina = self.heart.companion.xz();
         // Which place Leonie sits in
-        let nest = (self.feet.y < 0.5 && self.grounded && self.riding().is_none())
+        let nest = (self.player.feet.y < 0.5 && self.player.grounded && self.riding().is_none())
             .then(|| {
                 // Everywhere in the foam she is hidden, but not beside the tub.
                 let gap = |i: usize| match bath::over(all[i].at.xz(), 0.) {
@@ -863,15 +863,15 @@ impl Journey {
             })
             .flatten();
         round.nest = match (nest, round.nest) {
-            (Some(i), Some((j, since))) if i == j && self.speed < 0.1 => Some((i, since)),
+            (Some(i), Some((j, since))) if i == j && self.player.speed < 0.1 => Some((i, since)),
             (Some(i), _) => Some((i, self.tick)),
             _ => None,
         };
         let hidden = round
             .nest
-            .filter(|n| self.speed < 0.1 && self.tick > n.1 + 25);
+            .filter(|n| self.player.speed < 0.1 && self.tick > n.1 + 25);
         if let Some(n) = round.nest
-            && self.speed < 0.1
+            && self.player.speed < 0.1
             && self.tick == n.1 + 12
             && round.phase == Phase::Count
         {
@@ -966,7 +966,7 @@ impl Journey {
     }
     /// In the same room, or close enough to be seen through a door
     fn ina_is_near(&self) -> bool {
-        let (here, ina) = (self.feet.xz(), self.heart.companion.xz());
+        let (here, ina) = (self.player.feet.xz(), self.heart.companion.xz());
         Room::of(here) == Room::of(ina) || here.distance(ina) < 4.
     }
     /// How loud a sentence of Ina's arrives, 1 when she stands beside Leonie. What
@@ -977,7 +977,7 @@ impl Journey {
             && self.in_round()
             && !self.ina_is_near()
             && self.riddle() != Some(line);
-        let far = self.feet.xz().distance(self.heart.companion.xz());
+        let far = self.player.feet.xz().distance(self.heart.companion.xz());
         if away {
             (1. / (1. + (far / 11.).powi(2))).max(0.32)
         } else {
@@ -1027,7 +1027,7 @@ impl Journey {
 
     fn leonie_chases(&mut self, round: &mut Round) -> bool {
         let mut t = self.tick - round.since;
-        let (here, ina) = (self.feet.xz(), self.heart.companion.xz());
+        let (here, ina) = (self.player.feet.xz(), self.heart.companion.xz());
         if round.phase == Phase::Count {
             if t == 1 {
                 self.say(0, Line::CatchMe);
@@ -1042,7 +1042,7 @@ impl Journey {
             t = 0;
         }
         let gap = here.distance(ina);
-        let level = self.feet.y - (self.heart.companion.y - SCARF);
+        let level = self.player.feet.y - (self.heart.companion.y - SCARF);
         if t > 50 && gap < REACH && level.abs() < 0.95 {
             round.turn_to(Phase::End, self.tick);
             self.sound(Noise::Found);
@@ -1102,13 +1102,13 @@ impl Journey {
             return false;
         }
         let toy = matches!(self.riding(), Some(Interaction::Play(_)));
-        let up = self.feet.y > 0.9 && self.nearby(TOWER, 3.2) && self.grounded;
-        toy || up || playground::on_deck(self.feet)
+        let up = self.player.feet.y > 0.9 && self.nearby(TOWER, 3.2) && self.player.grounded;
+        toy || up || playground::on_deck(self.player.feet)
     }
 
     fn ina_chases(&mut self, round: &mut Round) -> bool {
         let t = self.tick - round.since;
-        let (here, ina) = (self.feet.xz(), self.heart.companion.xz());
+        let (here, ina) = (self.player.feet.xz(), self.heart.companion.xz());
         if round.phase == Phase::Count {
             if t == 1 {
                 self.say(0, Line::InaRuns);
@@ -1121,7 +1121,7 @@ impl Journey {
         }
         let gap = here.distance(ina);
         let safe = self.at_haus();
-        let high = self.feet.y - garden::floor(self.feet.with_y(0.));
+        let high = self.player.feet.y - garden::floor(self.player.feet.with_y(0.));
         if !safe && gap < REACH - 0.1 && high < 0.6 {
             round.turn_to(Phase::End, self.tick);
             self.sound(Noise::Found);
@@ -1170,10 +1170,13 @@ impl Journey {
     /// can begin.
     fn laugh(&mut self, round: &mut Round) -> bool {
         let t = self.tick - round.since;
-        let (here, ina) = (self.feet.xz(), self.heart.companion.xz());
+        let (here, ina) = (self.player.feet.xz(), self.heart.companion.xz());
         // Up on the tower and in the air she first comes down by herself, and she
         // climbs out of the tub.
-        let low = self.grounded && self.riding().is_none() && !self.occupied() && self.feet.y < 0.9;
+        let low = self.player.grounded
+            && self.riding().is_none()
+            && !self.occupied()
+            && self.player.feet.y < 0.9;
         if round.down.is_none() && low {
             round.down = Some(self.tick);
             let ground = Ground::new(round.area, self);
@@ -1213,7 +1216,7 @@ impl Journey {
             self.walk(round.area, &mut round.way, 3.4)
         };
         self.move_ina(round.area, want, here);
-        if round.steps.is_empty() && self.speed < 0.3 {
+        if round.steps.is_empty() && self.player.speed < 0.3 {
             self.look_at_ina();
         }
         let words = self
@@ -1228,8 +1231,8 @@ impl Journey {
     }
 
     fn look_at_ina(&mut self) {
-        let to = self.heart.companion.xz() - self.feet.xz();
-        self.yaw += wrap(to.x.atan2(to.y) - self.yaw) * 0.12;
+        let to = self.heart.companion.xz() - self.player.feet.xz();
+        self.player.yaw += wrap(to.x.atan2(to.y) - self.player.yaw) * 0.12;
     }
 
     // ---- Ina's feet --------------------------------------------------------

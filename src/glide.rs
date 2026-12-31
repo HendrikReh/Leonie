@@ -81,9 +81,9 @@ pub fn floating(g: &Journey) -> bool {
     }
     g.wears_hat()
         && g.heart.glide
-        && !g.grounded
+        && !g.player.grounded
         && !g.magic.slamming
-        && g.vertical_speed() < 0.4
+        && g.player.vertical_speed() < 0.4
         && g.scene().is_none()
         && g.riding().is_none()
 }
@@ -91,15 +91,15 @@ pub fn floating(g: &Journey) -> bool {
 impl Flight {
     pub fn step(&mut self, g: &Journey) {
         let ticks = g.tick.wrapping_sub(self.tick);
-        let moved = g.feet - self.feet;
-        let turned = g.yaw - self.yaw;
+        let moved = g.player.feet - self.feet;
+        let turned = g.player.yaw - self.yaw;
         let far = moved.length() > 3.;
         // A new game, a loaded profile or a long gap starts from rest.
         if ticks > 60 {
             *self = Self {
                 tick: g.tick,
-                feet: g.feet,
-                yaw: g.yaw,
+                feet: g.player.feet,
+                yaw: g.player.yaw,
                 ..default()
             };
             return;
@@ -111,7 +111,7 @@ impl Flight {
         let span = ticks as f32 * dt;
         let rate = turned.sin().atan2(turned.cos()) / span;
         self.velocity = if far { Vec3::ZERO } else { moved / span };
-        (self.tick, self.feet, self.yaw) = (g.tick, g.feet, g.yaw);
+        (self.tick, self.feet, self.yaw) = (g.tick, g.player.feet, g.player.yaw);
         let now = floating(g);
         if now && !self.floating && self.on < 0.4 {
             self.twirl = 1.;
@@ -637,7 +637,7 @@ impl Sheet {
 fn scatter(
     game: Res<Journey>,
     flight: Res<Flight>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     query: SpatialQuery,
     mut glitter: ResMut<Glitter>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -649,7 +649,10 @@ fn scatter(
     let g = &mut *glitter;
     let ticks = game.tick.wrapping_sub(g.tick);
     g.tick = game.tick;
-    let feet = game.previous.lerp(game.feet, fixed.overstep_fraction());
+    let feet = game
+        .player
+        .previous
+        .lerp(game.player.feet, frame.fraction());
     let moved = feet - g.feet;
     g.feet = feet;
     if ticks > 60 || moved.length() > 3. {
@@ -704,7 +707,7 @@ fn scatter(
                 let at = feet + out * 0.34 + Vec3::Y * (0.08 + i as f32 * 0.036);
                 g.add(at, out * 1.15 + Vec3::Y * 0.55, 0.075);
             }
-        } else if game.grounded {
+        } else if game.player.grounded {
             for i in 0..26 {
                 let a = i as f32 * TAU / 26.;
                 let out = Vec3::new(a.cos(), 0., a.sin());
@@ -743,7 +746,7 @@ fn scatter(
         && feet.xz().distance(crate::portal::CENTER.xz()) > 6.6
         && game.island_height(feet) == 0.;
     if !tunnel && !abyss && game.travel_time().is_none() {
-        let ground = if game.passage.glade {
+        let ground = if game.passage.glade() {
             0.
         } else if game.at_tree() {
             game.island_height(feet)
@@ -815,7 +818,7 @@ mod tests {
         let mut g = Journey::checkpoint(true);
         let mut f = Flight::default();
         f.step(&g);
-        g.grounded = false;
+        g.player.grounded = false;
         g.heart.glide = true;
         (g, f)
     }
@@ -842,10 +845,10 @@ mod tests {
             }
             assert!(widest > 0.12, "{joint} stands still");
         }
-        g.grounded = true;
+        g.player.grounded = true;
         run(&mut g, &mut f, 200);
         assert_eq!(f.on, 0.);
-        let facing = Quat::from_rotation_y(g.yaw);
+        let facing = Quat::from_rotation_y(g.player.yaw);
         let (offset, turn) = f.body(facing);
         assert!(offset.length() < 0.001 && turn.angle_between(facing) < 0.002);
     }
@@ -857,11 +860,11 @@ mod tests {
         run(&mut g, &mut f, 50);
         assert_eq!(f.on, 0.);
         let mut asleep = Journey::checkpoint(false);
-        asleep.grounded = false;
+        asleep.player.grounded = false;
         asleep.heart.glide = true;
         assert!(!asleep.wears_hat() && !floating(&asleep));
         let mut awake = Journey::checkpoint(true);
-        awake.grounded = false;
+        awake.player.grounded = false;
         awake.heart.glide = true;
         assert!(awake.wears_hat() && floating(&awake));
     }

@@ -227,11 +227,11 @@ fn cloth(mesh: &mut Mesh, now: f32) {
 
 fn wave(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut scarves: Query<(&Mesh3d, &mut Transform, &mut Visibility), With<Scarf>>,
 ) {
-    let ahead = fixed.overstep_fraction();
+    let ahead = frame.fraction();
     for (mesh, mut t, mut visible) in &mut scarves {
         let Some((foot, out)) = game.scarf(ahead) else {
             *visible = Visibility::Hidden;
@@ -248,10 +248,10 @@ fn wave(
 
 fn shine(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut beacons: Query<(&Beacon, &mut Transform, &mut Visibility)>,
 ) {
-    let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
+    let now = frame.seconds(game.tick);
     let places: Vec<_> = game.glowing().collect();
     for (beacon, mut t, mut visible) in &mut beacons {
         let Some((spot, share)) = places.get(beacon.0).filter(|p| p.1 > 0.01) else {
@@ -274,10 +274,10 @@ fn shine(
 
 fn lead(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut crumbs: Query<(&Crumb, &mut Transform, &mut Visibility)>,
 ) {
-    let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
+    let now = frame.seconds(game.tick);
     let way = game.crumbs();
     for (crumb, mut t, mut visible) in &mut crumbs {
         let Some(at) = way.get(crumb.0) else {
@@ -297,10 +297,10 @@ fn lead(
 fn count(
     game: Res<Journey>,
     menu: Res<Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut numbers: Query<(&mut Text, &mut UiTransform, &mut Visibility), With<Number>>,
 ) {
-    let ahead = fixed.overstep_fraction();
+    let ahead = frame.fraction();
     for (mut text, mut t, mut visible) in &mut numbers {
         let shown = game
             .number()

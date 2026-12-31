@@ -1,5 +1,5 @@
 //! Rescue identities survive a reload. The flights and dialogue only run on discovery.
-use crate::{Journey, enchantment::clear, garden::at, voice::Line};
+use crate::{Journey, garden::at, voice::Line};
 use bevy::prelude::*;
 
 mod flight;
@@ -86,11 +86,10 @@ impl Journey {
     pub fn aim_fips(&self, big: bool) -> bool {
         self.enchanted()
             && !self.lumies.has(Fips)
-            && self.nearby(BUBBLE, if big { 5.5 } else { 3. })
-            && clear(self.feet.xz(), BUBBLE.xz())
+            && self.in_wave(crate::content::Target::FipsBubble, BUBBLE, big)
             && self.aim(big).is_none_or(|w| {
-                self.feet.xz().distance_squared(BUBBLE.xz())
-                    <= self.feet.xz().distance_squared(w.point().xz())
+                self.player.feet.xz().distance_squared(BUBBLE.xz())
+                    <= self.player.feet.xz().distance_squared(w.point().xz())
             })
     }
 }
@@ -107,7 +106,7 @@ mod tests {
         let mut j = Journey::checkpoint(true);
         j.wave(true);
         assert!(!j.lumies.portal_ready());
-        j.feet = CAPS[1];
+        j.player.feet = CAPS[1];
         j.magic = default();
         assert_eq!(j.garden_hint(), Some(Line::BubbleWave));
         j.wave(false);
@@ -126,7 +125,7 @@ mod tests {
             let mut j = Journey::checkpoint(true);
             j.magic.hearts = 127;
             for w in order {
-                j.feet = if w == Door { DOOR + Vec3::Z } else { POND };
+                j.player.feet = if w == Door { DOOR + Vec3::Z } else { POND };
                 j.discover(w);
                 j.tick += 160;
                 assert_eq!(
@@ -141,7 +140,7 @@ mod tests {
             }
             assert_eq!(j.lumies.saved.count_ones(), 2);
             assert!(!j.lumies.portal_ready());
-            j.feet = CAPS[1];
+            j.player.feet = CAPS[1];
             j.wave(false);
             j.tick += 650;
             assert_eq!(j.garden_reaction(), Some(Line::Trio));
@@ -179,15 +178,15 @@ mod tests {
     #[test]
     fn no_rescue_before_awakening_or_through_the_tree() {
         let mut j = Journey::checkpoint(false);
-        j.feet = CAPS[1];
+        j.player.feet = CAPS[1];
         j.wave(true);
         j.discover(Door);
         j.discover(Bubbles);
         assert_eq!(j.lumies.saved, 0);
         j.wake();
-        j.feet = TREE + Vec3::X * 1.2;
+        j.player.feet = TREE + Vec3::X * 1.2;
         assert!(!j.aim_fips(true));
-        j.feet = BUBBLE + Vec3::Z * 4.;
+        j.player.feet = BUBBLE + Vec3::Z * 4.;
         j.wave(false);
         assert!(!j.lumies.portal_ready());
         j.wave(true);

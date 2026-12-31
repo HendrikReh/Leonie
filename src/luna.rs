@@ -83,7 +83,6 @@ const WOOL_HOME: Vec3 = by(-1.12, BALL, 1.62);
 
 #[derive(Default)]
 pub struct Meeting {
-    start: Option<u64>,
     /// When Luna sent them up. The blossoms open one after the other.
     pub called: Option<u64>,
     /// Leonie is near Luna, for how many times now
@@ -376,7 +375,7 @@ pub fn around(p: Vec3) -> Vec3 {
 impl Journey {
     /// Ticks since the scene at the trunk began
     pub fn meeting(&self) -> Option<u64> {
-        self.luna.start.map(|start| self.tick - start)
+        self.elapsed_in(crate::timeline::Scene::Luna)
     }
     /// One of the scenes at the Heart Tree and behind it
     pub fn acting(&self) -> bool {
@@ -399,49 +398,39 @@ impl Journey {
             .is_some_and(|tick| self.tick >= tick + WAIT);
         if self.passage.luna
             || self.meeting().is_some()
-            || !self.passage.island
+            || !self.passage.island()
             || !bloomed
-            || !self.grounded
-            || self.feet.y > 0.05
+            || !self.player.grounded
+            || self.player.feet.y > 0.05
             || self.goal != Goal::Follow
             || self.friends.held.is_some()
         {
             return;
         }
-        self.luna.start = Some(self.tick);
+        self.begin(crate::timeline::Scene::Luna);
         self.magic.press = None;
         self.heart.glide = false;
         self.halt();
     }
     /// Sets up a moment of the scene for the gallery and the tests.
-    #[cfg(any(test, feature = "playtest"))]
-    pub fn stage_meeting(&mut self, ticks: u64) {
+    pub(crate) fn stage_meeting(&mut self, ticks: u64) {
         self.passage.bloom_tick = Some(self.tick - WAIT);
         self.goal = Goal::Follow;
-        self.grounded = true;
+        self.player.grounded = true;
         self.try_meeting();
         for _ in 0..ticks {
             self.tick += 1;
-            self.previous = self.feet;
+            self.player.previous = self.player.feet;
             if let Some(t) = self.meeting() {
-                self.meet(t);
+                self.direct(t);
             }
             self.follow();
             self.flutter();
         }
     }
     /// One tick of the scene. Leonie walks to her place and looks around.
-    pub(crate) fn meet(&mut self, t: u64) {
-        if t == CALL {
-            self.luna.called = Some(self.tick);
-        }
-        if t >= LENGTH {
-            self.luna.start = None;
-            self.passage.luna = true;
-            self.speed = 0.;
-            return;
-        }
-        let q = (self.feet - TREE).xz();
+    pub(crate) fn walk_to_luna(&mut self, t: u64) {
+        let q = (self.player.feet - TREE).xz();
         let round = q.x.atan2(q.y);
         // From behind the tree she goes around it.
         let goal = if round.abs() > 1.1 {
@@ -450,22 +439,26 @@ impl Journey {
         } else {
             MARK
         };
-        let way = (goal - self.feet).xz();
+        let way = (goal - self.player.feet).xz();
         let near = way.length();
         let v = if goal == MARK && near < 0.04 {
             Vec2::ZERO
         } else {
             (way * 5.).clamp_length(0.5, 4.4)
         };
-        self.feet = island_floor(self.feet + vec3(v.x, 0., v.y) * DT).with_y(0.01);
-        self.speed = v.length();
-        let yaw = if self.speed > 0. {
+        self.player.feet = island_floor(self.player.feet + vec3(v.x, 0., v.y) * DT).with_y(0.01);
+        self.player.speed = v.length();
+        let yaw = if self.player.speed > 0. {
             v.x.atan2(v.y)
         } else {
-            toward(self.feet, self.looks_at(t as f32))
+            toward(self.player.feet, self.looks_at(t as f32))
         };
-        self.yaw = turn(self.yaw, yaw, if self.speed > 0. { 0.2 } else { 0.09 });
-        self.step += self.speed * DT * 3.2;
+        self.player.yaw = turn(
+            self.player.yaw,
+            yaw,
+            if self.player.speed > 0. { 0.2 } else { 0.09 },
+        );
+        self.player.step += self.player.speed * DT * 3.2;
     }
     /// Whoever Leonie and Ina watch
     fn looks_at(&self, t: f32) -> Vec3 {
@@ -508,37 +501,30 @@ impl Journey {
         };
         Some((at, toward(self.heart.companion, look)))
     }
+    #[cfg(test)]
     pub(crate) fn meeting_words(&self) -> Option<(Who, Line)> {
-        let t = self.meeting()?;
-        let last = WORDS.iter().rfind(|w| w.0 <= t)?;
-        (t < WORDS[WORDS.len() - 1].1).then_some((last.2, last.3))
+        self.meeting()?;
+        self.spoken()
     }
     /// This one is speaking right now.
     pub fn says(&self, who: Who) -> bool {
-        // As long as it takes to say it, although it can be read for longer
-        let now = |t: u64, from: u64, line: Line| (from..from + line.lasts()).contains(&t);
-        let house = self
-            .moving()
-            .is_some_and(|t| now(t, crate::homes::WORDS.0, crate::homes::WORDS.2));
-        if who == Who::Ina && (house || self.explains()) {
-            return true;
+        if let Some(run) = self.story {
+            let Some(cue) = self.story_cue().filter(|cue| cue.who == Some(who)) else {
+                return false;
+            };
+            let end = run.voice.filter(|v| v.0 == cue.line).map_or_else(
+                || run.start + cue.at + cue.line.ticks().unwrap_or_default(),
+                |v| v.1,
+            );
+            return self.tick < end;
         }
-        if let Some(t) = self.listening() {
-            let words = crate::glade::WORDS;
-            return words.iter().any(|w| w.2 == who && now(t, w.0, w.3));
-        }
-        self.meeting()
-            .is_some_and(|t| WORDS.iter().any(|w| w.2 == who && now(t, w.0, w.3)))
+        who == Who::Ina && self.explains()
     }
     /// Who says what at the Heart Tree and in the wood
     pub fn spoken(&self) -> Option<(Who, Line)> {
-        if self.meeting().is_some() {
-            self.meeting_words()
-        } else if self.listening().is_some() {
-            self.hill_words()
-        } else if let Some(t) = self.moving() {
-            let (from, to, line) = crate::homes::WORDS;
-            (from..to).contains(&t).then_some((Who::Ina, line))
+        if self.story.is_some() {
+            let cue = self.story_cue()?;
+            Some((cue.who?, cue.line))
         } else if let Some(line) = self.sleepy().or_else(|| self.owl_words()) {
             Some((Who::Ina, line))
         } else {
@@ -556,8 +542,8 @@ impl Journey {
 
     /// Leonie comes to see Luna. Each time she has something else to say.
     pub(crate) fn visit_luna(&mut self) {
-        let here = self.passage.luna && self.passage.island && self.feet.y < 0.3;
-        let near = self.feet.xz().distance(HOME.xz());
+        let here = self.passage.luna && self.passage.island() && self.player.feet.y < 0.3;
+        let near = self.player.feet.xz().distance(HOME.xz());
         let was = self.luna.beside;
         self.luna.beside = here && near < if was { 2.7 } else { 2.1 };
         if self.luna.beside && !was {
@@ -598,10 +584,13 @@ impl Journey {
             return None;
         }
         // She turns to Leonie when she comes near.
-        let near = 1. - ease(self.feet.xz().distance(HOME.xz()), 2.0, 3.4);
-        let mut pose = Pose::new(HOME, turn(0.35, toward(HOME, self.feet), near * 0.85));
+        let near = 1. - ease(self.player.feet.xz().distance(HOME.xz()), 2.0, 3.4);
+        let mut pose = Pose::new(
+            HOME,
+            turn(0.35, toward(HOME, self.player.feet), near * 0.85),
+        );
         // And she looks up to those who climb.
-        pose.nod = -0.20 * ease(self.feet.y, 0.8, 2.6);
+        pose.nod = -0.20 * ease(self.player.feet.y, 0.8, 2.6);
         pose.mood.ears = 0.4 * near;
         Some(pose)
     }

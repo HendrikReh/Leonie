@@ -129,6 +129,9 @@ def export(path, blend=None, uv=True):
         export_animations=False,
         export_yup=True,
     )
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "spatial"))
+    import manifest
+    manifest.sidecar(path)
     if blend is not None:
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True)

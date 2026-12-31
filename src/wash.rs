@@ -101,10 +101,10 @@ impl Journey {
 
     /// Everything in reach that can be used, the nearest thing first
     pub(crate) fn washing(&self) -> Option<Interaction> {
-        if self.outside() || self.feet.y > STEP + 0.1 || self.bricks.carried.is_some() {
+        if self.outside() || self.player.feet.y > STEP + 0.1 || self.bricks.carried.is_some() {
             return None;
         }
-        let here = self.feet.xz();
+        let here = self.player.feet.xz();
         let calm = !self.in_round();
         let mut near: Option<(f32, Interaction)> = None;
         let mut offer = |at: Vec2, reach: f32, action| {
@@ -139,7 +139,7 @@ impl Journey {
         let near = |loo: Vec2| {
             [-0.34, 0.]
                 .iter()
-                .any(|x| self.feet.xz().distance(loo + vec2(*x, 0.72)) < 0.32)
+                .any(|x| self.player.feet.xz().distance(loo + vec2(*x, 0.72)) < 0.32)
         };
         (0..LOOS.len()).any(|i| self.rush(i, 0.).is_some() && near(LOOS[i]))
     }
@@ -158,14 +158,14 @@ impl Journey {
         self.wash.visit = Some(Visit {
             stay,
             start: self.tick,
-            from: self.feet,
-            yaw: self.yaw,
+            from: self.player.feet,
+            yaw: self.player.yaw,
             left: None,
         });
     }
     pub(crate) fn flush(&mut self, loo: usize) {
         self.wash.pulled[loo] = Some(self.tick);
-        self.yaw = PI;
+        self.player.yaw = PI;
     }
     pub(crate) fn turn_shower(&mut self) {
         if self.wash.rain.is_some() {
@@ -180,7 +180,7 @@ impl Journey {
     /// One tick on the seat or at the basin
     pub(crate) fn linger(&mut self, stick: Vec2, interact: bool, jump: bool) {
         let Some(mut v) = self.wash.visit else { return };
-        self.speed = 0.;
+        self.player.speed = 0.;
         let spot = v.spot();
         let turn = |from: f32, to: f32, u: f32| {
             let way = to - from;
@@ -192,15 +192,15 @@ impl Journey {
         };
         if let Some((t, pulls)) = v.left {
             let u = (self.tick - t) as f32 / HOP as f32;
-            self.grounded = u >= 1.;
+            self.player.grounded = u >= 1.;
             if u < 1. {
-                self.feet = hop(spot, v.from, u);
+                self.player.feet = hop(spot, v.from, u);
                 if pulls {
-                    self.yaw = turn(0., PI, ease(u, 0.3, 1.));
+                    self.player.yaw = turn(0., PI, ease(u, 0.3, 1.));
                 }
                 return;
             }
-            self.feet = v.from;
+            self.player.feet = v.from;
             self.wash.visit = None;
             if let (true, Stay::Loo(i)) = (pulls, v.stay) {
                 self.flush(i);
@@ -209,13 +209,13 @@ impl Journey {
         }
         let age = self.tick - v.start;
         let u = (age as f32 / HOP as f32).min(1.);
-        self.grounded = u >= 1.;
-        self.yaw = turn(v.yaw, v.facing(), ease(u, 0., 0.9));
+        self.player.grounded = u >= 1.;
+        self.player.yaw = turn(v.yaw, v.facing(), ease(u, 0., 0.9));
         if u < 1. {
-            self.feet = hop(v.from, spot, u);
+            self.player.feet = hop(v.from, spot, u);
             return;
         }
-        self.feet = spot;
+        self.player.feet = spot;
         // Whoever still holds the stick from walking here does not get up again at once.
         let leans = stick.length() > 0.5 && age > HOP + 20;
         self.wash.lean = if leans { self.wash.lean + 1 } else { 0 };
@@ -227,10 +227,10 @@ impl Journey {
     }
     /// The shower turns itself off when nobody stands below it.
     pub(crate) fn tend_shower(&mut self) {
-        if self.speed > 0.1 || !self.grounded {
+        if self.player.speed > 0.1 || !self.player.grounded {
             self.wash.rests = self.tick;
         }
-        let gone = self.outside() || !in_tray(self.feet.xz()) || self.in_round();
+        let gone = self.outside() || !in_tray(self.player.feet.xz()) || self.in_round();
         if self.wash.rain.is_some() && gone {
             self.turn_shower();
         }
@@ -275,7 +275,7 @@ impl Journey {
     }
     /// She stands still below the rain and stretches her arms out.
     pub fn enjoys(&self, ahead: f32) -> f32 {
-        if self.wash.rain.is_none() || self.friends.held.is_some() || self.speed > 0.1 {
+        if self.wash.rain.is_none() || self.friends.held.is_some() || self.player.speed > 0.1 {
             return 0.;
         }
         ease((self.tick - self.wash.rests) as f32 + ahead, 26., 64.)
@@ -351,11 +351,11 @@ impl Journey {
             Stay::Loo(i) => LOOS[i] + vec2(0., 0.8),
             Stay::Basin(i) => BASINS[i].xz() - vec2([0.1, 0.45][i], 0.),
         };
-        self.feet = vec3(front.x, 0.01, front.y);
+        self.player.feet = vec3(front.x, 0.01, front.y);
         self.settle(stay);
         self.tick += HOP;
         self.linger(Vec2::ZERO, false, false);
-        self.previous = self.feet;
+        self.player.previous = self.player.feet;
         let ina = self.ina_waits().unwrap_or_default().0;
         self.heart.companion = vec3(ina.x, 0.59, ina.y);
     }
@@ -367,10 +367,12 @@ mod tests {
     use crate::home::{Door, Home, PIECES};
 
     fn at(x: f32, z: f32) -> Journey {
-        let mut g = Journey::default();
-        g.tick = 1000;
-        g.feet = vec3(x, 0.01, z);
-        g.grounded = true;
+        let mut g = Journey {
+            tick: 1000,
+            ..default()
+        };
+        g.player.feet = vec3(x, 0.01, z);
+        g.player.grounded = true;
         g
     }
     fn wait(g: &mut Journey, ticks: u64, stick: Vec2) {
@@ -385,7 +387,7 @@ mod tests {
         if g.occupied() {
             g.linger(Vec2::ZERO, true, false);
         } else {
-            g.interact(action, &mut default());
+            g.interact(action);
         }
     }
     /// Places Leonie can stand at without touching any furniture
@@ -422,23 +424,27 @@ mod tests {
     fn leonie_sits_down_and_pulls_the_chain_afterwards() {
         for (i, loo) in LOOS.into_iter().enumerate() {
             let mut g = at(loo.x, loo.y + 0.78);
-            let from = g.feet;
+            let from = g.player.feet;
             press(&mut g);
             assert_eq!(g.staying(), Some(Stay::Loo(i)));
             for _ in 0..HOP {
-                let was = g.feet;
+                let was = g.player.feet;
                 wait(&mut g, 1, Vec2::ZERO);
-                assert!(g.feet.distance(was) < 0.08, "{was} {}", g.feet);
+                assert!(
+                    g.player.feet.distance(was) < 0.08,
+                    "{was} {}",
+                    g.player.feet
+                );
             }
-            assert!(g.grounded && g.settled(0.) == 1. && g.seated());
-            assert!((g.feet.y - 0.462).abs() < 0.001 && g.yaw.abs() < 0.001);
+            assert!(g.player.grounded && g.settled(0.) == 1. && g.seated());
+            assert!((g.player.feet.y - 0.462).abs() < 0.001 && g.player.yaw.abs() < 0.001);
             // She may stay as long as she likes.
             wait(&mut g, 3000, Vec2::ZERO);
             assert!(g.seated());
             assert_eq!(g.interaction(), Some(Interaction::Flush(i)));
             press(&mut g);
             wait(&mut g, HOP, Vec2::ZERO);
-            assert!(g.staying().is_none() && g.feet == from && g.grounded);
+            assert!(g.staying().is_none() && g.player.feet == from && g.player.grounded);
             assert!(g.rush(i, 0.).is_some() && g.rush(1 - i, 0.).is_none());
             // The water runs off, then everything starts again. Whoever presses twice
             // must not shut the door meanwhile, but may wash her hands.
@@ -473,7 +479,7 @@ mod tests {
                 drops += u32::from(g.shaken(i, 0.).is_some());
                 assert!(g.jet(1 - i, 0.) == 0.);
             }
-            assert!(g.staying().is_none() && g.feet == vec3(x, 0.01, z));
+            assert!(g.staying().is_none() && g.player.feet == vec3(x, 0.01, z));
             assert!(water > 200 && foam > 100 && drops > 40);
             // She may also stop earlier.
             press(&mut g);
@@ -508,7 +514,7 @@ mod tests {
         assert!(g.raining(0.) == 0.);
         press(&mut g);
         run(&mut g, 80);
-        g.feet.x = 4.8;
+        g.player.feet.x = 4.8;
         run(&mut g, 1);
         assert!(g.wash.rain.is_none());
         run(&mut g, 60);
@@ -522,7 +528,7 @@ mod tests {
             g.stage_stay(stay);
             let p = g.ina_waits().unwrap().0;
             assert!(free(p), "{stay:?} {p}");
-            assert!(p.distance(g.feet.xz()) > 0.7, "{stay:?} {p}");
+            assert!(p.distance(g.player.feet.xz()) > 0.7, "{stay:?} {p}");
         }
     }
 }

@@ -26,7 +26,7 @@ impl Journey {
             || self.goal == Goal::Hug
             || self.in_round()
             || self.performance().is_some()
-            || !area(self.feet)
+            || !area(self.player.feet)
         {
             self.playground.idle = 0;
             return None;
@@ -42,10 +42,10 @@ impl Journey {
             Some(_) => return None,
             None => {}
         }
-        if in_sand(self.feet) {
+        if in_sand(self.player.feet) {
             return Some(Fun::Sand);
         }
-        let calm = self.speed < 0.1 && self.grounded && !on_deck(self.feet);
+        let calm = self.player.speed < 0.1 && self.player.grounded && !on_deck(self.player.feet);
         self.playground.idle = if calm {
             self.playground.idle.saturating_add(1)
         } else {
@@ -121,7 +121,7 @@ impl Journey {
                 // She digs with both paws and looks up now and then.
                 let work = (t * 0.7).sin() > -0.3;
                 let paws = if work { (t * 9.).sin() } else { 0. };
-                let to = self.feet.xz() - sand::CORNER.xz();
+                let to = self.player.feet.xz() - sand::CORNER.xz();
                 let yaw = if work { 0.75 } else { to.x.atan2(to.y) };
                 (
                     sand::CORNER + vec3(0., 0.42 + 0.02 * paws, 0.),

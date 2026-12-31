@@ -79,7 +79,7 @@ impl Journey {
 
     /// In another place she looks straight ahead again.
     pub(crate) fn face_ahead(&mut self) {
-        let (base, close) = if self.passage.island {
+        let (base, close) = if self.passage.island() {
             self.island_view()
         } else {
             (0., 0.)
@@ -92,7 +92,7 @@ impl Journey {
     }
 
     pub fn steer(&mut self, axis: Vec2, stick: Vec2, center: bool, dt: f32) -> Vec2 {
-        if self.passage.island {
+        if self.passage.island() {
             let (base, close) = self.island_view();
             self.look.round_the_tree(base, close, dt);
         } else {
@@ -164,7 +164,7 @@ impl Journey {
             if !self.inside() {
                 avoid(TENT + Vec3::Y * 1.48, vec3(1.55, 1.48, 1.55));
             }
-        } else if self.passage.glade {
+        } else if self.passage.glade() {
             use crate::glade::{CENTER, HILL};
             avoid(HILL + Vec3::Y * 0.8, vec3(2.4, 0.8, 1.6));
             // Between the clearing and the trunks of the wood
@@ -174,13 +174,13 @@ impl Journey {
             let edge = (ahead * ahead + room).max(0.).sqrt() - ahead;
             radius = radius.min(radius.lerp(edge.max(0.65), blend));
         } else {
-            let tree = if self.passage.island {
+            let tree = if self.passage.island() {
                 crate::portal::TREE
             } else {
                 garden::TREE
             };
             avoid(tree + Vec3::Y * 2.5, vec3(0.96, 2.5, 0.96));
-            if self.passage.island {
+            if self.passage.island() {
                 let (center, half) = crate::portal::CROWN;
                 avoid(center, half);
                 let nest = crate::climb::perch(crate::climb::TOP);
@@ -238,7 +238,7 @@ mod tests {
             for z in -4..=6 {
                 let feet = garden::at(x as f32, 0.01, z as f32);
                 for turn in 1..24 {
-                    game.feet = feet;
+                    game.player.feet = feet;
                     game.look.yaw = turn as f32 * TAU / 24.;
                     let (focus, arm) = game.orbit(feet, feet + Vec3::Y, offset);
                     let eye = focus + arm;
@@ -259,7 +259,7 @@ mod tests {
     fn orbit_respects_walls_and_story_views() {
         let mut game = Journey::default();
         let offset = vec3(0., 5., 7.);
-        let focus = game.feet;
+        let focus = game.player.feet;
         assert_eq!(game.orbit(focus, focus, offset), (focus, offset));
         game.steer(Vec2::ZERO, Vec2::X, false, PI / 2.4);
         let (target, arm) = game.orbit(focus, focus, offset);

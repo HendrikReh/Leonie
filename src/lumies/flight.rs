@@ -83,30 +83,30 @@ impl Journey {
     fn blubbi_home(&self) -> Vec3 {
         if self.meeting().is_some() {
             // Out of the picture's middle they watch as well.
-            return self.feet + vec3(1.75, 1.35, 0.15);
+            return self.player.feet + vec3(1.75, 1.35, 0.15);
         }
         if self.listening().is_some() {
-            return self.feet + vec3(-1.75, 1.30, -0.30);
+            return self.player.feet + vec3(-1.75, 1.30, -0.30);
         }
         let side = self.look.on_screen(vec2(-1.28, -0.34));
-        self.feet + vec3(side.x, 1.26, side.y)
+        self.player.feet + vec3(side.x, 1.26, side.y)
     }
     fn button_home(&self) -> Vec3 {
         if self.meeting().is_some() {
-            return self.feet + vec3(1.15, 1.75, -0.35);
+            return self.player.feet + vec3(1.15, 1.75, -0.35);
         }
         if self.listening().is_some() {
             // Nobody hovers in front of the sleeping face.
-            return self.feet + vec3(-0.85, 1.95, -0.40);
+            return self.player.feet + vec3(-0.85, 1.95, -0.40);
         }
         let side = self.look.on_screen(vec2(1.22, -0.20));
-        self.feet + vec3(side.x, 1.40, side.y)
+        self.player.feet + vec3(side.x, 1.40, side.y)
     }
     fn fips_home(&self) -> Vec3 {
         let t = self.tick as f32 * DT;
         if self.goal == Goal::Hug {
             // He watches from the side and never covers Ina.
-            return self.feet + vec3(1.42, 1.42 + 0.06 * (t * 2.6).sin(), -0.35);
+            return self.player.feet + vec3(1.42, 1.42 + 0.06 * (t * 2.6).sin(), -0.35);
         }
         // While she counts, the camera is close: he waits behind her shoulder.
         let away = if self.led().is_some() {
@@ -115,7 +115,7 @@ impl Journey {
             vec2(-0.58, -0.10)
         };
         let side = self.look.on_screen(away);
-        self.feet + vec3(side.x, 1.66 + 0.07 * (t * 2.6).sin(), side.y)
+        self.player.feet + vec3(side.x, 1.66 + 0.07 * (t * 2.6).sin(), side.y)
     }
     /// Fips shows the way until they have been to the Heart Tree together.
     fn fips_leads(&self) -> f32 {
@@ -160,7 +160,7 @@ impl Journey {
             .on_screen(vec2(0.40 * (t * 0.83 + 1.3).sin(), 0.26 * (t * 0.61).cos()));
         let wave = 0.19 * (t * 1.31).sin() + 0.06 * (t * 2.9).sin();
         let mut goal = home + vec3(bow.x, wave, bow.y);
-        let (feet, tick) = (self.feet, self.tick);
+        let (feet, tick) = (self.player.feet, self.tick);
         let steady =
             self.travel_time().is_none() && self.meeting().is_none() && self.listening().is_none();
         let flock = &mut self.flock;
@@ -190,7 +190,7 @@ impl Journey {
     }
 
     fn dart(&mut self, home: Vec3) {
-        let (feet, tick) = (self.feet, self.tick);
+        let (feet, tick) = (self.player.feet, self.tick);
         if self.flock.button.at.distance(home) > LOST {
             self.flock.button.appear(home);
             self.flock.leaves = 0;
@@ -202,7 +202,7 @@ impl Journey {
             self.flock.button.reach(goal, 7., 0.8);
             return;
         }
-        let way = (feet - self.previous).xz() / DT;
+        let way = (feet - self.player.previous).xz() / DT;
         let runs = way.length() > 0.7 && way.length() < 20.;
         let from = self.flock.spot - feet;
         let passed = runs && from.xz().dot(way.normalize_or_zero()) < 0.6;
@@ -224,10 +224,10 @@ impl Journey {
                         .on_screen(vec2(side * (0.95 + 0.75 * h(1)), 0.35 - 1.05 * h(2)))
                 };
                 let spot = feet + vec3(flat.x, 0.98 + 0.82 * h(3), flat.y);
-                let roomy = !self.passage.island || spot.xz().distance(CENTER.xz()) < 6.4;
-                let roomy = roomy && (!self.passage.glade || crate::glade::roomy(spot));
+                let roomy = !self.passage.island() || spot.xz().distance(CENTER.xz()) < 6.4;
+                let roomy = roomy && (!self.passage.glade() || crate::glade::roomy(spot));
                 (roomy
-                    && (self.at_tree() || self.passage.glade || clear(feet.xz(), spot.xz()))
+                    && (self.at_tree() || self.passage.glade() || clear(feet.xz(), spot.xz()))
                     && spot.distance(self.flock.button.at) > 0.6
                     && spot.distance(self.flock.blubbi.at) > 0.75)
                     .then_some(spot)
@@ -245,8 +245,9 @@ impl Journey {
     fn perch(&mut self, head: Vec3) {
         let tick = self.tick;
         let goal = self.fips_leads();
-        let away = ARCH + vec3(-0.67, 1.6, 0.54) - self.feet;
-        let guide = self.feet + Vec3::Y * 1.53 + vec3(away.x, 0., away.z).clamp_length_max(3.2);
+        let away = ARCH + vec3(-0.67, 1.6, 0.54) - self.player.feet;
+        let guide =
+            self.player.feet + Vec3::Y * 1.53 + vec3(away.x, 0., away.z).clamp_length_max(3.2);
         let hug = self.goal == Goal::Hug && self.friends.held.is_none();
         let (playing, beside) = (self.in_round() || hug, self.fips_home());
         let calm = !playing
@@ -335,7 +336,7 @@ impl Journey {
                     return (v.x * 0.4).clamp(-1.1, 1.1);
                 }
                 // While he waits he looks at Leonie, then to where she could go.
-                let to = self.feet - self.flock.button.at;
+                let to = self.player.feet - self.flock.button.at;
                 let left = self.flock.leaves.saturating_sub(self.tick) as f32;
                 let at = to.x.atan2(to.z.max(0.35)).clamp(-1.1, 1.1);
                 at * ease(left, 25., 55.) - 0.6 * at * (1. - ease(left, 25., 55.))
@@ -365,14 +366,14 @@ mod tests {
     fn free() -> Journey {
         let mut j = Journey::checkpoint(true);
         j.lumies.saved = 7;
-        j.feet = at(3.2, 0.01, 4.2);
-        j.previous = j.feet;
+        j.player.feet = at(3.2, 0.01, 4.2);
+        j.player.previous = j.player.feet;
         j.follow();
         j
     }
     fn walk(j: &mut Journey, v: Vec2) {
-        j.previous = j.feet;
-        j.feet += vec3(v.x, 0., v.y) * DT;
+        j.player.previous = j.player.feet;
+        j.player.feet += vec3(v.x, 0., v.y) * DT;
         j.tick += 1;
         j.follow();
         j.flutter();
@@ -396,7 +397,7 @@ mod tests {
             for (who, path) in super::super::TRIO.into_iter().zip(&mut paths) {
                 path.push(match who {
                     Lumie::Fips => j.fips_flight(Vec3::ZERO, 0.),
-                    who => j.lumie_position(who, 0.) - j.feet,
+                    who => j.lumie_position(who, 0.) - j.player.feet,
                 });
             }
         }
@@ -425,7 +426,8 @@ mod tests {
         for n in 0..4000 {
             let v = Vec2::from_angle((n / 250) as f32 * 1.9) * 5.;
             walk(&mut j, v);
-            let gap = [Lumie::Blubbi, Lumie::Knoepfchen].map(|w| j.lumie_position(w, 1.) - j.feet);
+            let gap =
+                [Lumie::Blubbi, Lumie::Knoepfchen].map(|w| j.lumie_position(w, 1.) - j.player.feet);
             for (far, gap) in far.iter_mut().zip(gap) {
                 *far = far.max(gap.xz().length());
             }
@@ -444,19 +446,19 @@ mod tests {
     fn a_jump_to_another_place_takes_them_along_at_once() {
         let mut j = free();
         walk(&mut j, Vec2::ZERO);
-        j.feet = POND + vec3(18., 0., 1.);
+        j.player.feet = POND + vec3(18., 0., 1.);
         walk(&mut j, Vec2::ZERO);
         for who in [Lumie::Blubbi, Lumie::Knoepfchen] {
-            let d = j.lumie_position(who, 0.).distance(j.feet);
+            let d = j.lumie_position(who, 0.).distance(j.player.feet);
             assert!(d < 2.4, "{who:?} {d}");
         }
         // Inside nobody flies, and outside they are back beside her.
-        j.feet = Vec3::ZERO;
+        j.player.feet = Vec3::ZERO;
         walk(&mut j, Vec2::ZERO);
         assert!(!j.flock.here);
-        j.feet = at(1., 0.01, 4.);
+        j.player.feet = at(1., 0.01, 4.);
         walk(&mut j, Vec2::ZERO);
-        assert!(j.lumie_position(Lumie::Blubbi, 0.).distance(j.feet) < 2.4);
+        assert!(j.lumie_position(Lumie::Blubbi, 0.).distance(j.player.feet) < 2.4);
     }
 
     #[test]
@@ -495,7 +497,7 @@ mod tests {
             last = now;
         }
         assert!(last.distance(j.fips_home()) < 0.3);
-        let pair = j.feet + vec3(0.43, 0.8, 0.);
+        let pair = j.player.feet + vec3(0.43, 0.8, 0.);
         assert!(last.distance(pair) > 1., "{last}");
     }
 }

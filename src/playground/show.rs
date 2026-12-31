@@ -1,8 +1,7 @@
 //! Models and solid bodies of the playground. What moves here only follows the
 //! state in the parent module.
 use super::{
-    ARCH, ARCH_TURN, CHUTE, CHUTE_STEP, DECK, DECK_HALF, NET_FOOT, NET_X, POLE, Play, RAIL_LONG,
-    RAIL_Z, SAND, SAND_TOP, SEAT, SWING, TOWER, chute, pivot,
+    ARCH, ARCH_TURN, Play, SAND, SAND_TOP, SWING, TOWER, pivot,
     sand::{BAKE, BOWL, Cake, DIG, MOULDS, TREASURES, mould_way, shelf},
 };
 use crate::{Journey, garden, heart::ease, props::Prop, view::Presenting};
@@ -13,8 +12,19 @@ use std::f32::consts::{PI, TAU};
 pub struct Playing;
 impl Plugin for Playing {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn)
-            .add_systems(Update, (present, cakes).after(Presenting));
+        app.add_systems(Startup, spawn).add_systems(
+            Update,
+            (present, cakes)
+                .after(Presenting)
+                .run_if(|game: Res<Journey>| {
+                    matches!(
+                        game.location().place,
+                        crate::location::Place::Garden
+                            | crate::location::Place::Home
+                            | crate::location::Place::Room
+                    )
+                }),
+        );
     }
 }
 
@@ -53,110 +63,10 @@ struct Baked;
 
 /// Solid boxes and bodies, everything that is too high to step on
 pub(crate) fn solids() -> Vec<(Collider, Transform)> {
-    let mut all = vec![];
-    let mut block = |at: Vec3, size: Vec3, turn: f32| {
-        all.push((
-            Collider::cuboid(size.x, size.y, size.z),
-            Transform::from_translation(at).with_rotation(Quat::from_rotation_z(turn)),
-        ));
-    };
-    // The meadow
-    block(garden::at(16.5, -0.16, 0.7), vec3(13.4, 0.32, 13.4), 0.);
-    // Below the deck there is a little house. It leaves room to walk between its
-    // wall and the pole.
-    block(
-        TOWER.with_y(DECK * 0.5 - 0.03),
-        vec3(2.2, DECK - 0.06, 1.9),
-        0.,
-    );
-    let deck = |x: f32, z: f32| TOWER + vec3(x, DECK, z);
-    let (w, d) = (DECK_HALF.x, DECK_HALF.y);
-    for (x, z) in [(-w, -d), (w, -d), (-w, d), (w, d)] {
-        block(deck(x, z) + Vec3::Y, vec3(0.16, 2., 0.16), 0.);
-    }
-    // Rails with a gap for every way down
-    let high = 0.55;
-    let mut rail = |x0: f32, z0: f32, x1: f32, z1: f32| {
-        let (a, b) = (deck(x0, z0), deck(x1, z1));
-        let size = (b - a).abs() + vec3(0.08, high, 0.08);
-        block((a + b) * 0.5 + Vec3::Y * high * 0.5, size, 0.);
-    };
-    rail(-w, -d, w, -d);
-    rail(-w, -d, -w, -0.62);
-    rail(-w, 0.62, -w, d);
-    rail(-w, d, -0.98, d);
-    rail(-0.22, d, 0.08, d);
-    rail(1.12, d, w, d);
-    rail(w, 0.05, w, 0.12);
-    // Legs of the swing and the end of the rails
-    for z in [-1.8, 1.8] {
-        for (x, lean) in [(-0.46, -0.32), (0.46, 0.32)] {
-            block(
-                SWING.with_y(1.35) + vec3(x, 0., z),
-                vec3(0.12, 2.85, 0.12),
-                lean,
-            );
-        }
-    }
-    let end = TOWER.x + w + 0.28 + RAIL_LONG + 0.42;
-    for z in [-0.27, 0.27] {
-        block(
-            vec3(end, 1.35, TOWER.z + RAIL_Z + z),
-            vec3(0.12, 2.7, 0.12),
-            0.,
-        );
-    }
-    // Both posts of the arch
-    let side = Quat::from_rotation_y(ARCH_TURN) * Vec3::X;
-    for s in [-1.05, 1.05] {
-        all.push((
-            Collider::cylinder(0.15, 2.4),
-            Transform::from_translation(ARCH + side * s + Vec3::Y * 1.2),
-        ));
-    }
-    all.push((
-        Collider::cylinder(0.03, DECK + 1.6),
-        Transform::from_translation(TOWER + vec3(POLE.x, (DECK + 1.6) * 0.5, POLE.y)),
-    ));
-    // Pole of the parasol and the little bench for the treasures
-    all.push((
-        Collider::cylinder(0.05, 2.),
-        Transform::from_translation(SAND + vec3(2.37, 1., -1.80)),
-    ));
-    all.push((
-        Collider::cuboid(1.4, 0.32, 0.26),
-        Transform::from_translation(BOWL.with_y(0.16)),
-    ));
-    // Below the net and the slide nobody can walk through.
-    let hull = |points: Vec<Vec3>| Collider::convex_hull(&points).expect("a solid wedge");
-    let mut net = vec![];
-    for x in [NET_X - 0.42, NET_X + 0.42] {
-        net.extend([
-            vec3(x, 0., d),
-            vec3(x, DECK - 0.2, d),
-            vec3(x, 0., NET_FOOT - 0.42),
-        ]);
-    }
-    all.push((hull(net), Transform::from_translation(TOWER)));
-    for i in 0..CHUTE.len() - 1 {
-        let (a, b) = (i as f32 * CHUTE_STEP, (i + 1) as f32 * CHUTE_STEP);
-        // Well below the surface, so only the soft floor carries her there.
-        let (ya, yb) = (chute(a) - 0.16, chute(b) - 0.16);
-        if ya.min(yb) < 0.2 {
-            break;
-        }
-        let mut body = vec![];
-        for z in [-0.34, 0.34] {
-            body.extend([
-                vec3(-w - a, 0., z),
-                vec3(-w - a, ya, z),
-                vec3(-w - b, 0., z),
-                vec3(-w - b, yb, z),
-            ]);
-        }
-        all.push((hull(body), Transform::from_translation(TOWER)));
-    }
-    all
+    super::SOLIDS
+        .iter()
+        .map(crate::spatial::Proxy::body)
+        .collect()
 }
 
 fn spawn(mut commands: Commands) {
@@ -165,19 +75,22 @@ fn spawn(mut commands: Commands) {
     }
     let ground = |p: Vec3| p.with_y(0.);
     for (name, place) in [
-        ("Spielwiese", Transform::from_translation(garden::ORIGIN)),
         (
-            "Rosenbogen",
+            super::MODEL_GROUND,
+            Transform::from_translation(garden::ORIGIN),
+        ),
+        (
+            super::MODEL_ARCH,
             Transform::from_translation(ARCH).with_rotation(Quat::from_rotation_y(ARCH_TURN)),
         ),
         (
-            "Schaukelgestell",
+            super::MODEL_FRAME,
             Transform::from_translation(ground(SWING)),
         ),
-        ("Spielturm", Transform::from_translation(TOWER)),
-        ("Wellenrutsche", Transform::from_translation(TOWER)),
-        ("Sandkasten", Transform::from_translation(SAND)),
-        ("Schatzschale", Transform::from_translation(BOWL)),
+        (super::MODEL_TOWER, Transform::from_translation(TOWER)),
+        (super::MODEL_SLIDE, Transform::from_translation(TOWER)),
+        (super::MODEL_SAND, Transform::from_translation(SAND)),
+        (super::MODEL_TREASURE, Transform::from_translation(BOWL)),
     ] {
         commands.spawn((Prop(name), place, Visibility::Inherited));
     }
@@ -217,13 +130,13 @@ pub fn treasure_way(i: usize, from: Vec3, hero: Vec3, age: f32) -> Transform {
 
 fn present(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut toys: Query<(&Toy, &mut Transform, &mut Visibility)>,
 ) {
     if !game.outside() || game.away() {
         return;
     }
-    let part = fixed.overstep_fraction();
+    let part = frame.fraction();
     let now = (game.tick as f32 + part) * 0.01;
     let play = &game.playground;
     let sand = &play.sand;
@@ -261,12 +174,12 @@ fn present(
                                 spot + vec3(0.12 * (1. - u), 0.30 - 0.26 * dip, 0.05),
                             )
                             .with_rotation(
-                                Quat::from_rotation_y(game.yaw)
+                                Quat::from_rotation_y(game.player.yaw)
                                     * Quat::from_rotation_x(0.9 - 1.5 * u),
                             );
                             show = true;
                         }
-                        None if game.grounded => {
+                        None if game.player.grounded => {
                             // The chosen tool waits above the marked spot.
                             let free = sand.cake().is_none();
                             *t = Transform::from_translation(
@@ -301,7 +214,7 @@ fn present(
                     Some((k, tick)) if k == i && game.tick < tick + 256 => {
                         let from = spot.unwrap_or(place.translation);
                         let age = (game.tick - tick) as f32 * 0.01 + part * 0.01;
-                        treasure_way(i, from, game.feet, age)
+                        treasure_way(i, from, game.player.feet, age)
                     }
                     _ => place,
                 };
@@ -380,8 +293,8 @@ fn cakes(
         if let Ok(mut t) = bodies.get_mut(slot.body) {
             // It trembles when she brushes past, and hops with its decoration.
             let age = |tick: u64| (game.tick.saturating_sub(tick)) as f32 * 0.01;
-            let near = (1. - cake.place().distance(game.feet) / 0.42).clamp(0., 1.);
-            let shake = near * (game.tick as f32 * 0.31).sin() * game.speed.min(1.) * 0.10;
+            let near = (1. - cake.place().distance(game.player.feet) / 0.42).clamp(0., 1.);
+            let shake = near * (game.tick as f32 * 0.31).sin() * game.player.speed.min(1.) * 0.10;
             let hop = if cake.dressed > 0 && age(cake.dressed) < 0.6 {
                 0.16 * (age(cake.dressed) * PI / 0.3).sin() * (1. - age(cake.dressed) / 0.6)
             } else {
@@ -399,5 +312,5 @@ pub fn top(mould: u8) -> f32 {
 
 /// Middle between both seats, for the camera
 pub fn swing_middle() -> Vec3 {
-    SWING.with_y(1.35) + Vec3::Z * SEAT * 0.2
+    super::SWING_FOCUS
 }

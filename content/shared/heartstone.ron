@@ -1,0 +1,21 @@
+(
+    schema: 1,
+    id: Heartstone,
+    charge_ticks: 65,
+    charge_lead: 62,
+    duration: 155,
+    cooldown: 290,
+    tap: (radius: 3.0, sound: Wave),
+    charged: (radius: 5.5, sound: BigWave),
+    blast: 1.9,
+    targets: [
+        (id: FipsBubble, shape: Disc, sight: true, padding: 0.0),
+        (id: GardenWonder, shape: Disc, sight: true, padding: 0.0),
+        (id: HeartTree, shape: Disc, sight: false, padding: 0.0),
+        (id: GiantFlower, shape: OpenDisc, sight: false, padding: 0.4),
+        (id: Mossback, shape: OpenDisc, sight: false, padding: 0.0),
+    ],
+    actor: (model: "leonie/Leonie.glb", joint: "Grip.R", clip: "Magic"),
+    companion: (model: "ina/Ina.glb", joint: "Carry.R", clip: "Wake"),
+    lines: [(id: BubbleWave, text: "Schick der Blase eine Herzwelle!", voice: "voices/BubbleWave.ogg")],
+)

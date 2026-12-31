@@ -8,22 +8,22 @@ use crate::{
 fn arrived(lumies: u8) -> Journey {
     let mut j = Journey::checkpoint(true);
     j.tick = 2000;
-    j.passage.island = true;
+    j.passage.route = crate::location::Route::Island;
     j.passage.bloomed = true;
     j.passage.luna = true;
     j.lumies.saved = lumies;
-    j.feet = LAND;
-    j.previous = LAND;
+    j.player.feet = LAND;
+    j.player.previous = LAND;
     j.heart.companion = LAND + vec3(0.88, 0.58, 0.08);
     j
 }
 /// The order of movement::simulate and companion
 fn tick(j: &mut Journey) {
-    j.previous = j.feet;
+    j.player.previous = j.player.feet;
     j.tick += 1;
     j.try_moving();
     if let Some(t) = j.moving() {
-        j.move_in(t);
+        j.direct(t);
     }
     j.follow();
     j.flutter();
@@ -84,9 +84,9 @@ fn empty_places_fill_up_when_the_others_are_rescued_later() {
         j.return_to_garden();
         assert!(j.passage.home && !j.lives(Lumie::Fips), "He flies along");
         j.lumies.rescue(who, j.tick);
-        j.passage.island = true;
+        j.passage.route = crate::location::Route::Island;
         j.passage.landed = Some(j.tick);
-        j.feet = LAND;
+        j.player.feet = LAND;
         assert!(j.lodging(who, 0.).unwrap().share < 0.01);
         for _ in 0..400 {
             tick(&mut j);
@@ -102,8 +102,8 @@ fn empty_places_fill_up_when_the_others_are_rescued_later() {
 fn everybody_flies_without_a_jump() {
     let mut j = arrived(7);
     // They have come up with her, and she is about to land.
-    j.feet = perch(REST).at + Vec3::Y * 0.01;
-    j.heart.companion = j.feet + vec3(0., 0.58, -0.88);
+    j.player.feet = perch(REST).at + Vec3::Y * 0.01;
+    j.heart.companion = j.player.feet + vec3(0., 0.58, -0.88);
     for _ in 0..400 {
         tick(&mut j);
     }
@@ -122,7 +122,7 @@ fn everybody_flies_without_a_jump() {
             assert!(a.distance(b) < 0.16, "{} at {t}: {a} {b}", a.distance(b));
         }
         was = now;
-        assert!(j.feet.distance(perch(REST).at) < perch(REST).size);
+        assert!(j.player.feet.distance(perch(REST).at) < perch(REST).size);
     }
 }
 

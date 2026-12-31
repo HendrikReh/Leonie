@@ -101,7 +101,11 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Profiles, Problem> {
         return Err(Problem::Damaged);
     }
     let p: Profiles = serde_json::from_slice(bytes).map_err(|_| Problem::Damaged)?;
-    if p.active >= p.slots.len() {
+    if p.active >= p.slots.len()
+        || p.preferences
+            .iter()
+            .any(|prefs| !prefs.bindings.is_default())
+    {
         return Err(Problem::Damaged);
     }
     // A JSON number may overflow an f32 and then serialize as null. Never
@@ -203,6 +207,7 @@ impl Unit {
             }
         }
         let record = Record {
+            version: data.version(),
             revision: self
                 .record
                 .revision
@@ -370,6 +375,7 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::settings::Progress;
+    use bevy::math::{Vec3Swizzles, vec3};
     use std::{
         io::Read,
         process::{Command, Stdio},
@@ -565,7 +571,7 @@ mod tests {
         let primary = root(&path).join("p01/current.json");
         let backup = primary.with_file_name("backup-1.json");
         let previous = fs::read(&backup).unwrap();
-        let future = br#"{"version":3,"future":true}"#;
+        let future = br#"{"version":4,"future":true}"#;
         fs::write(&primary, future).unwrap();
         p.preferences[0].tips = false;
         p.save();
@@ -577,6 +583,93 @@ mod tests {
         assert_eq!(fs::read(&temp).unwrap(), partial);
         let fresh = Profiles::open(path);
         assert_eq!(fresh.storage.issues[0], Some(Problem::Unsupported));
+        fs::remove_dir_all(dir).unwrap();
+    }
+    /// The version before the merge with the bathroom wrote this file. Everything in the
+    /// new rooms stays where it is, and that version can still read what is saved here.
+    #[test]
+    fn things_in_the_new_rooms_survive_a_restart_as_v2() {
+        let old = include_bytes!("../../tests/fixtures/v2/new-rooms.json");
+        let dir = std::env::temp_dir().join(format!("leonie-rooms-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let file = root(&path).join("p01/current.json");
+        let p = Profiles::open(path.clone());
+        p.storage.wait();
+        drop(p);
+        fs::write(&file, old).unwrap();
+        let mut p = Profiles::open(path);
+        assert_eq!(p.notice(), None);
+        let mut game = p.resume();
+        assert!(game.awake() && game.magic.hearts == 5 && game.lumies.saved == 1);
+        let toy = |game: &crate::Journey, i: usize| game.friends.placed[i].unwrap();
+        assert!(crate::home::parents(toy(&game, 3).xz()));
+        assert!(crate::home::closet(toy(&game, 5).xz()));
+        // Every part is still in its place, also the one on top of another.
+        let Data::Player { bricks, .. } = Record::parse(Id::First, old).unwrap().data else {
+            panic!("a player file");
+        };
+        assert!(bricks == Some(game.bricks.save(&game.friends)));
+        // Another part in the bathroom, then the next start
+        let read = |file: &Path| Record::parse(Id::First, &fs::read(file).unwrap()).unwrap();
+        let before = serde_json::to_value(read(&file).data).unwrap();
+        game.friends.placed[7] = Some(vec3(2., 0.01, 6.8));
+        p.remember_bricks(&game);
+        p.storage.wait();
+        let saved = read(&file);
+        assert_eq!(saved.version, 2);
+        let mut after = serde_json::to_value(saved.data).unwrap();
+        let toys = after["Player"]["bricks"]["toys"].as_array_mut().unwrap();
+        assert_eq!(toys.pop().unwrap()[0], 7);
+        assert_eq!(after, before);
+        drop(p);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn bindings_survive_restart_and_only_custom_slots_use_v3() {
+        use crate::bindings::Key;
+        let dir = std::env::temp_dir().join(format!("leonie-bindings-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let primary = root(&path).join("p01/current.json");
+        let other = root(&path).join("p02/current.json");
+        let mut p = Profiles::open(path.clone());
+        let unchanged = fs::read(&other).unwrap();
+        p.preferences[0].bindings.pad.swap(0, 2);
+        p.preferences[0].bindings.keys[1] = Key::J;
+        let custom = p.prefs();
+        p.remember(Progress::Awake);
+        p.storage.wait();
+        drop(p);
+        let mut p = Profiles::open(path.clone());
+        assert_eq!(p.notice(), None);
+        assert_eq!(p.prefs(), custom);
+        assert_eq!(p.preferences[1], Default::default());
+        let bytes = fs::read(&primary).unwrap();
+        assert_eq!(Record::parse(Id::First, &bytes).unwrap().version, 3);
+        let mut bad: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let keys = &mut bad["data"]["Player"]["preferences"]["bindings"]["keys"];
+        keys[0] = keys[1].clone();
+        assert_eq!(
+            Record::parse(Id::First, &serde_json::to_vec(&bad).unwrap()).unwrap_err(),
+            Problem::Damaged
+        );
+        p.preferences[0].bindings = Default::default();
+        p.save();
+        p.storage.wait();
+        drop(p);
+        let p = Profiles::open(path);
+        assert_eq!(p.notice(), None);
+        assert_eq!(p.prefs(), Default::default());
+        assert!(p.resume().awake());
+        assert_eq!(
+            Record::parse(Id::First, &fs::read(primary).unwrap())
+                .unwrap()
+                .version,
+            2
+        );
+        assert_eq!(fs::read(other).unwrap(), unchanged);
+        drop(p);
         fs::remove_dir_all(dir).unwrap();
     }
 }

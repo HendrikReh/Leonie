@@ -6,7 +6,7 @@ use Area::Everywhere;
 fn start(room: Room) -> Journey {
     let mut g = Journey::checkpoint(true);
     g.tick = 1000;
-    g.feet = match room {
+    g.player.feet = match room {
         Room::Bedroom => vec3(0.6, 0.01, 1.4),
         Room::Hall => vec3(-3.6, 0.01, 6.),
         Room::Lounge => vec3(-9.6, 0.01, 1.7),
@@ -19,33 +19,33 @@ fn start(room: Room) -> Journey {
         Room::Garden => at(-1.6, 0.01, 3.4),
         Room::Playground => at(12., 0.01, 1.),
     };
-    g.grounded = true;
+    g.player.grounded = true;
     g.games.told = true;
     beside(&mut g);
-    assert_eq!(Room::of(g.feet.xz()), room);
+    assert_eq!(Room::of(g.player.feet.xz()), room);
     assert!(Everywhere.holds(&g) && Area::Garden.holds(&g) == room.outside());
     g
 }
 fn beside(g: &mut Journey) {
-    g.previous = g.feet;
-    let floor = g.feet.y - 0.01;
-    g.heart.companion = vec3(g.feet.x + 0.7, floor + SCARF, g.feet.z);
+    g.player.previous = g.player.feet;
+    let floor = g.player.feet.y - 0.01;
+    g.heart.companion = vec3(g.player.feet.x + 0.7, floor + SCARF, g.player.feet.z);
 }
 
 /// One tick. Leonie walks like a child who may be led.
 fn step(g: &mut Journey, want: Vec2) {
     g.tick += 1;
     let way = g.led().map_or(want, |w| w * 5.);
-    g.previous = g.feet;
+    g.player.previous = g.player.feet;
     if g.bathing() {
         g.bathe(want, false);
-    } else if g.at_tub() && bath::over(g.feet.xz(), 0.) {
+    } else if g.at_tub() && bath::over(g.player.feet.xz(), 0.) {
         g.hop_in();
     } else {
-        g.speed = way.length();
-        g.feet += vec3(way.x, 0., way.y) * DT;
+        g.player.speed = way.length();
+        g.player.feet += vec3(way.x, 0., way.y) * DT;
     }
-    g.home.step(g.feet.xz());
+    g.home.step(g.player.feet.xz());
     let was = g.heart.companion.xz();
     g.play_round();
     // Nobody runs through a closed door.
@@ -59,7 +59,7 @@ fn step(g: &mut Journey, want: Vec2) {
 
 /// Walks towards a place around everything that is in the way.
 fn go(g: &Journey, area: Area, goal: Vec2, way: &mut Vec<Vec2>) -> Vec2 {
-    let here = g.feet.xz();
+    let here = g.player.feet.xz();
     if way.is_empty() || g.tick.is_multiple_of(60) {
         *way = Ground::new(area, g).way(here, goal).unwrap();
     }
@@ -79,7 +79,7 @@ fn play(g: &mut Journey, most: u64, mut steer: impl FnMut(&Journey) -> Vec2) -> 
         step(g, want);
         if g.goal == Goal::Hug {
             assert!(!g.in_round() && g.games.again == Some(0));
-            let gap = g.feet.xz().distance(g.heart.companion.xz());
+            let gap = g.player.feet.xz().distance(g.heart.companion.xz());
             assert!(gap < 1.35, "{gap} apart");
             return said;
         }
@@ -103,7 +103,7 @@ fn every_hiding_place_is_free_and_reached_from_everywhere() {
     let g = start(Room::Bedroom);
     let ground = Ground::new(Everywhere, &g);
     for room in Room::ALL {
-        let from = start(room).feet.xz();
+        let from = start(room).player.feet.xz();
         assert!(ground.flat(from), "{room:?}");
         let mine = spots::ALL.iter().filter(|s| s.room() == room);
         // The guest toilet is too small for a second one.
@@ -130,7 +130,7 @@ fn maps_agree_with_the_ground_leonie_walks_on() {
     for area in [Everywhere, Area::Garden] {
         let g = start(Room::Garden);
         let ground = Ground::new(area, &g);
-        assert!(ground.flat(g.feet.xz()));
+        assert!(ground.flat(g.player.feet.xz()));
         assert!(!ground.free(vec2(90., 90.)));
         assert!(std::ptr::eq(Map::of(area), Map::of(area)));
         assert!(!ground.free(garden::TREE.xz()) && !ground.free(garden::SHED.xz()));
@@ -147,7 +147,7 @@ fn maps_agree_with_the_ground_leonie_walks_on() {
         assert!(all.free(door.center()) && !garden.free(door.center()));
     }
     let doors = |from: Room, to: Room| {
-        let [a, b] = [from, to].map(|r| start(r).feet.xz());
+        let [a, b] = [from, to].map(|r| start(r).player.feet.xz());
         super::doors(a, &all.way(a, b).unwrap())
     };
     use Door::*;
@@ -242,7 +242,7 @@ fn leonie_finds_ina_in_every_room_and_they_hug() {
                 }
                 long += 1;
                 if g.games.round.as_ref().unwrap().phase != Phase::End {
-                    found = g.feet.xz();
+                    found = g.player.feet.xz();
                 }
                 go(g, Everywhere, goal.xz(), &mut way)
             });
@@ -264,9 +264,9 @@ fn leonie_finds_ina_in_every_room_and_they_hug() {
             assert!(said.contains(&Line::InaFound), "{round}");
             // They hug close to where Leonie found her, never behind a wall.
             let ground = Ground::new(Everywhere, &g);
-            let walk = ground.distances(found)(g.feet.xz());
+            let walk = ground.distances(found)(g.player.feet.xz());
             assert!(walk < 5.5, "{walk} m, {round}");
-            assert_eq!(Room::of(found), Room::of(g.feet.xz()), "{round}");
+            assert_eq!(Room::of(found), Room::of(g.player.feet.xz()), "{round}");
         }
     }
 }
@@ -352,7 +352,7 @@ fn in_the_right_room_ina_only_giggles_until_leonie_leaves_it() {
     };
     let end = listen(&mut g, FIRST + 5 * BEAT + GIGGLE + 100);
     assert_eq!((end, g.riddle()), (Some(Line::Giggle), None));
-    g.feet = start(Room::Playground).feet;
+    g.player.feet = start(Room::Playground).player.feet;
     assert_eq!(listen(&mut g, 700), Some(Line::RiddleGarden));
 }
 
@@ -410,7 +410,7 @@ fn help_arrives_step_by_step() {
                 assert_eq!(seen[2], t >= if same { TRAIL } else { TO_THE_DOOR });
             }
         }
-        assert_eq!(g.games.round.as_ref().unwrap().trail[0], g.feet.xz());
+        assert_eq!(g.games.round.as_ref().unwrap().trail[0], g.player.feet.xz());
         g
     };
     let g = wait(Room::Garden, Room::Garden);
@@ -421,7 +421,7 @@ fn help_arrives_step_by_step() {
     let hearts = g.crumbs();
     let long: f32 = round.trail.windows(2).map(|p| p[0].distance(p[1])).sum();
     assert!((hearts.len() as f32 - long / 0.62).abs() < 4., "{long} m");
-    assert!(hearts[0].distance(g.feet) < 1.3);
+    assert!(hearts[0].distance(g.player.feet) < 1.3);
     assert!(hearts.last().unwrap().xz().distance(end) < 1.);
 
     // From elsewhere the hearts only lead to the door.
@@ -462,7 +462,7 @@ fn ina_looks_in_two_wrong_places_before_she_finds_leonie() {
                 was = round.looks;
                 hunt += u64::from(round.phase == Phase::Hunt);
                 let goal = spot.at.xz();
-                if g.feet.xz().distance(goal) < 0.3 {
+                if g.player.feet.xz().distance(goal) < 0.3 {
                     return Vec2::ZERO;
                 }
                 go(g, Everywhere, goal, &mut way)
@@ -484,7 +484,7 @@ fn ina_looks_in_two_wrong_places_before_she_finds_leonie() {
             g.goal = Goal::Follow;
             beside(&mut g);
             step(&mut g, Vec2::ZERO);
-            assert!(g.picks().is_some(), "{round} at {}", g.feet);
+            assert!(g.picks().is_some(), "{round} at {}", g.player.feet);
         }
     }
     println!("longest search {longest}");
@@ -502,7 +502,7 @@ fn whoever_moves_on_behind_inas_back_is_found_as_well() {
             let round = g.games.round.as_ref().unwrap();
             moved |= round.phase == Phase::Hunt && !g.ina_is_near();
             let goal = spots::ALL[if moved { then } else { first }].at.xz();
-            if g.feet.xz().distance(goal) < 0.3 {
+            if g.player.feet.xz().distance(goal) < 0.3 {
                 return Vec2::ZERO;
             }
             go(g, Everywhere, goal, &mut way)
@@ -528,9 +528,9 @@ fn without_a_hiding_place_ina_keeps_waiting() {
         on.map(|(s, _)| s.room()).collect()
     };
     assert_eq!(shine(&g), [Room::Bedroom; 6]);
-    g.feet = start(Room::Garden).feet;
+    g.player.feet = start(Room::Garden).player.feet;
     assert!(shine(&g).contains(&Room::Playground) && !shine(&g).contains(&Room::Bedroom));
-    g.feet = start(Room::Kitchen).feet;
+    g.player.feet = start(Room::Kitchen).player.feet;
     assert!(shine(&g).contains(&Room::Lounge) && !shine(&g).contains(&Room::Pantry));
     g.home = crate::home::Home::unlocked();
     assert!(shine(&g).contains(&Room::Pantry));
@@ -569,7 +569,7 @@ fn ina_never_leaves_the_garden_or_runs_through_anything() {
             let was = g.heart.companion.xz();
             // Always close behind, but never fast enough
             let to = go(&g, Area::Garden, was, &mut way);
-            let near = g.feet.xz().distance(was) < 1.6;
+            let near = g.player.feet.xz().distance(was) < 1.6;
             step(&mut g, if near { Vec2::ZERO } else { to });
             let Some(round) = &g.games.round else { break };
             assert_ne!(round.phase, Phase::End);
@@ -597,20 +597,20 @@ fn ina_catches_whoever_stands_and_gives_up_on_a_fast_runner() {
     let mut g = begin();
     let deck = TOWER.with_y(DECK + 0.01);
     for _ in 0..2900 {
-        g.feet = deck;
+        g.player.feet = deck;
         step(&mut g, Vec2::ZERO);
         let round = g.games.round.as_ref().unwrap();
         assert_ne!(round.phase, Phase::End);
     }
     assert!(g.at_haus());
-    g.feet = at(12., 0.01, 1.);
+    g.player.feet = at(12., 0.01, 1.);
     let mut way = vec![];
     let mut goal = vec2(0., 0.);
     let said = play(&mut g, 3000, |g| {
         // Away from her, to and fro across the meadow
         let far = [at(-3., 0., 3.), at(9., 0., 3.)].map(Vec3::xz);
         let ina = g.heart.companion.xz();
-        if goal == Vec2::ZERO || goal.distance(g.feet.xz()) < 0.5 {
+        if goal == Vec2::ZERO || goal.distance(g.player.feet.xz()) < 0.5 {
             goal = *far
                 .iter()
                 .max_by(|a, b| a.distance(ina).total_cmp(&b.distance(ina)))
@@ -654,7 +654,7 @@ fn another_round_is_offered_after_the_hug() {
 #[test]
 fn a_chosen_game_comes_before_ladders_and_doors() {
     let mut g = start(Room::Bedroom);
-    g.feet = vec3(-4.56, 0.01, -1.1);
+    g.player.feet = vec3(-4.56, 0.01, -1.1);
     beside(&mut g);
     assert_eq!(g.interaction(), Some(Interaction::Up));
     g.games.choice = Some(Sport::Hide);
@@ -679,7 +679,7 @@ fn pictures_stay_while_leafing_beside_a_door() {
     ];
     for (at, door) in doors {
         let mut g = start(Room::Hall);
-        g.feet = at;
+        g.player.feet = at;
         beside(&mut g);
         assert_eq!(g.interaction(), Some(door));
         // As after a round of hide and seek
@@ -696,7 +696,7 @@ fn pictures_stay_while_leafing_beside_a_door() {
             assert!(g.browse_games(1));
         }
         assert_eq!(g.interaction(), Some(Interaction::Hug));
-        g.interact(Interaction::Hug, &mut default());
+        g.interact(Interaction::Hug);
         step(&mut g, Vec2::ZERO);
         g.goal = Goal::Follow;
         assert_eq!(g.interaction(), Some(door));
@@ -718,7 +718,7 @@ fn leaving_the_area_or_a_toy_ends_the_game() {
     for room in Room::ALL {
         for sport in [Sport::Hide, Sport::Tag] {
             let mut g = begin(sport);
-            g.feet = start(room).feet;
+            g.player.feet = start(room).player.feet;
             step(&mut g, Vec2::ZERO);
             assert_eq!(g.in_round(), sport == Sport::Hide || room.outside());
         }
@@ -726,14 +726,14 @@ fn leaving_the_area_or_a_toy_ends_the_game() {
     // The way to the Heart Tree ends both.
     let mut g = begin(Sport::Hide);
     assert!(g.may_travel() && !begin(Sport::Tag).may_travel());
-    g.passage.start = Some(g.tick);
+    g.passage.route = crate::location::Route::Portal(g.tick);
     step(&mut g, Vec2::ZERO);
     assert!(!g.in_round() && g.goal != Goal::Hug && g.game_line().is_none());
     assert_eq!(g.games.choice, None);
 
     for toy in [Play::Swing(0), Play::Bake] {
         let mut g = begin(Sport::Tag);
-        g.feet = crate::playground::pivot(0).with_y(0.01);
+        g.player.feet = crate::playground::pivot(0).with_y(0.01);
         g.stage(toy, 5, Vec2::ZERO);
         step(&mut g, Vec2::ZERO);
         assert!(!g.in_round(), "{toy:?}");
@@ -749,18 +749,18 @@ fn ina_does_not_follow_through_the_heart_door() {
         step(&mut g, Vec2::ZERO);
     }
     let ina = g.heart.companion;
-    g.feet = crate::movement::EXIT + vec3(0., 0.01, 0.9);
+    g.player.feet = crate::movement::EXIT + vec3(0., 0.01, 0.9);
     assert_eq!(g.interaction(), Some(Interaction::Leave));
-    g.interact(Interaction::Leave, &mut default());
+    g.interact(Interaction::Leave);
     step(&mut g, Vec2::ZERO);
     assert!(g.in_round() && g.outside());
     assert!(g.heart.companion.distance(ina) < 0.1);
-    g.feet = garden::GATE + vec3(0., 0.01, -0.9);
+    g.player.feet = garden::GATE + vec3(0., 0.01, -0.9);
     assert_eq!(g.interaction(), Some(Interaction::Return));
     // Outside a round she comes along.
     g.quit_round();
-    g.interact(Interaction::Return, &mut default());
-    assert!(!g.outside() && g.heart.companion.distance(g.feet) < 1.2);
+    g.interact(Interaction::Return);
+    assert!(!g.outside() && g.heart.companion.distance(g.player.feet) < 1.2);
 }
 
 #[test]
@@ -790,7 +790,7 @@ fn chases(speed: f32) -> Vec<u64> {
             g.tick += seed * 431;
             let starts = [(-1.6, 3.4), (-4., 3.6), (2., 4.5), (13., 1.2), (-6.5, -2.)];
             let (x, z) = starts[seed as usize % starts.len()];
-            g.feet = at(x, 0.01, z);
+            g.player.feet = at(x, 0.01, z);
             beside(&mut g);
             g.begin_round(Sport::Tag);
             let mut way = vec![];

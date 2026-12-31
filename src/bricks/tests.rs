@@ -323,7 +323,7 @@ fn a_damaged_save_never_leaves_parts_in_the_air() {
 #[test]
 fn holding_the_button_at_the_chest_tidies_up_once() {
     let mut game = Journey::default();
-    game.feet = vec3(5.8, 0.01, 3.3);
+    game.player.feet = vec3(5.8, 0.01, 3.3);
     assert_eq!(
         game.interaction(),
         Some(crate::movement::Interaction::Chest)
@@ -591,8 +591,8 @@ fn the_last_step_of_the_stairs_may_be_pushed_into_place() {
 /// The part of each kind that Leonie takes along into the den
 fn into_the_den(kind: Kind, feet: Vec3, yaw: f32) -> Journey {
     let mut j = Journey::checkpoint(true);
-    j.feet = feet;
-    j.yaw = yaw;
+    j.player.feet = feet;
+    j.player.yaw = yaw;
     j.bricks.carried = SET.iter().position(|k| *k == kind);
     assert!(j.crawling() && j.loaded());
     j
@@ -604,14 +604,14 @@ fn every_part_lies_on_her_back_while_she_crawls() {
     for kind in Kind::ALL {
         for (step, yaw) in [(0., 0.), (1.5, 0.), (4.6, 2.), (0.7, -2.6)] {
             let mut j = into_the_den(kind, vec3(DEN, 0.01, -3.1), yaw);
-            j.step = step;
+            j.player.step = step;
             let part = j.carried_brick();
             let half = kind.half();
             let mut low = f32::MAX;
             for corner in 0..8 {
                 let side = |bit: i32| if corner & bit == 0 { -1. } else { 1. };
                 let p = half * vec3(side(1), side(2), side(4)) + Vec3::Y * half.y;
-                let p = Quat::from_rotation_y(-yaw) * (part * p - j.feet);
+                let p = Quat::from_rotation_y(-yaw) * (part * p - j.player.feet);
                 low = low.min(p.y);
                 // Behind her head, and high parts behind the brim of the hat
                 assert!(p.z < 0.15 && (p.y < 0.69 || p.z < 0.08), "{kind:?} {p}");
@@ -620,10 +620,13 @@ fn every_part_lies_on_her_back_while_she_crawls() {
             assert!((0.27..0.42).contains(&low), "{kind:?} at {low}");
         }
         let mut j = into_the_den(kind, vec3(DEN, 0.01, -3.1), 0.);
-        j.feet.z = 1.;
+        j.player.feet.z = 1.;
         assert!(!j.crawling());
         let t = j.carried_brick();
-        assert!(t.translation.z > j.feet.z + 0.4, "back into her hands");
+        assert!(
+            t.translation.z > j.player.feet.z + 0.4,
+            "back into her hands"
+        );
     }
 }
 
@@ -642,17 +645,17 @@ fn awake_ina_never_stands_in_the_part_on_leonies_back() {
             for turn in 0..8 {
                 let yaw = turn as f32 * TAU / 8.;
                 let mut j = into_the_den(kind, vec3(DEN + x, 0.01, z), yaw);
-                j.heart.companion = j.feet + vec3(0.9, 0.58, 0.);
+                j.heart.companion = j.player.feet + vec3(0.9, 0.58, 0.);
                 for _ in 0..200 {
                     j.follow();
                 }
                 let part = j.carried_brick();
                 let ina = j.heart.companion;
-                let near = ina.distance(j.feet) < 1.3;
+                let near = ina.distance(j.player.feet) < 1.3;
                 assert!(
                     (ina.y - 0.59).abs() < 0.01 && ina.z > -4. && near,
                     "{x} {z} {turn} {ina} {}",
-                    j.feet
+                    j.player.feet
                 );
                 for y in 1..11 {
                     let p = part

@@ -1,6 +1,9 @@
+use crate::actions::Action;
+use crate::actions::{Available, Cycle, Secondary};
+use crate::bindings::{Bindings, Pad};
 use crate::{
     Journey, Menu, Profiles,
-    bricks::{BLAST, Choice, STOMP, cards::CARDS, show::Pictures as Cards},
+    bricks::{Choice, STOMP, cards::CARDS, show::Pictures as Cards},
     controls::{Click, Page},
     games::{Phase, Sport},
     movement::{Goal, Interaction},
@@ -22,15 +25,18 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq)]
 enum ButtonPic {
-    Cross,
-    Circle,
-    Triangle,
-    Square,
+    Button(Pad),
     Stick,
     Dpad,
-    OptionsButton,
-    L1,
-    R1,
+}
+impl Bindings {
+    fn pic(self, a: Action) -> ButtonPic {
+        if a == Action::Forward {
+            Stick
+        } else {
+            Button(self.button(a))
+        }
+    }
 }
 
 #[derive(Resource)]
@@ -64,18 +70,30 @@ fn icon_image(images: &mut Assets<Image>, bytes: &[u8]) -> Handle<Image> {
 fn load_pictures(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     // Embed the artwork in the executable so it also works outside the project folder.
     let files: [(ButtonPic, &[u8]); 9] = [
-        (Cross, include_bytes!("../assets/controls/cross.png")),
-        (Circle, include_bytes!("../assets/controls/circle.png")),
-        (Triangle, include_bytes!("../assets/controls/triangle.png")),
-        (Square, include_bytes!("../assets/controls/square.png")),
+        (
+            Button(Pad::Cross),
+            include_bytes!("../assets/controls/cross.png"),
+        ),
+        (
+            Button(Pad::Circle),
+            include_bytes!("../assets/controls/circle.png"),
+        ),
+        (
+            Button(Pad::Triangle),
+            include_bytes!("../assets/controls/triangle.png"),
+        ),
+        (
+            Button(Pad::Square),
+            include_bytes!("../assets/controls/square.png"),
+        ),
         (Stick, include_bytes!("../assets/controls/stick.png")),
         (Dpad, include_bytes!("../assets/controls/dpad.png")),
         (
-            OptionsButton,
+            Button(Pad::OptionsButton),
             include_bytes!("../assets/controls/options.png"),
         ),
-        (L1, include_bytes!("../assets/controls/l1.png")),
-        (R1, include_bytes!("../assets/controls/r1.png")),
+        (Button(Pad::L1), include_bytes!("../assets/controls/l1.png")),
+        (Button(Pad::R1), include_bytes!("../assets/controls/r1.png")),
     ];
     let pictures = files
         .into_iter()
@@ -106,6 +124,15 @@ fn load_pictures(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 
 impl Pictures {
     fn show(&self, parent: &mut ChildSpawnerCommands, button: ButtonPic, size: f32) {
+        if button == Button(Pad::R3) {
+            parent.spawn((
+                Text::new("R3"),
+                TextFont::from_font_size(size * 0.55),
+                TextColor(ROSE),
+                BackgroundColor(CREAM),
+            ));
+            return;
+        }
         parent.spawn((
             ImageNode::new(self.0[&button].clone()),
             Node {
@@ -217,8 +244,9 @@ struct Layout {
     title: String,
     hint: String,
     icon: Option<ButtonPic>,
-    controls: &'static [(ButtonPic, &'static str)],
-    keyboard: &'static str,
+    controls: Vec<(ButtonPic, &'static str)>,
+    keyboard: String,
+    bindings: Bindings,
     rows: Vec<String>,
     /// The picture card in the corner and whether it has its star
     card: Option<(usize, bool)>,
@@ -272,9 +300,9 @@ fn panel() -> Node {
 }
 
 /// What Leonie can do with the parts and the chest right now
-fn building(game: &Journey) -> Option<String> {
+fn building(game: &Journey, choice: Option<Interaction>) -> Option<String> {
     let bricks = &game.bricks;
-    Some(match game.interaction() {
+    Some(match choice {
         Some(Interaction::Set) if bricks.on_top() => Line::Stack.text().into(),
         Some(Interaction::Set) => "Hinstellen".into(),
         Some(Interaction::Stow) => "Zurück in die Truhe".into(),
@@ -326,10 +354,16 @@ fn short(toy: Play) -> &'static str {
     }
 }
 /// The line at the bottom while something of the playground is in use
-fn playing(game: &Journey, device: Device) -> Option<(Option<ButtonPic>, String)> {
+fn playing(
+    game: &Journey,
+    device: Device,
+    map: Bindings,
+    choice: Option<Interaction>,
+) -> Option<(Option<ButtonPic>, String)> {
     if !game.at_playground() || game.scene().is_some() || game.goal == Goal::Hug {
         return None;
     }
+    let key = |a| map.key(a).label();
     let sand = &game.playground.sand;
     if let Some((i, tick)) = sand.treasure
         && game.tick < tick + 330
@@ -345,28 +379,54 @@ fn playing(game: &Journey, device: Device) -> Option<(Option<ButtonPic>, String)
         ));
     }
     let press = |verb: String| match device {
-        Device::Controller => (Some(Triangle), verb),
+        Device::Controller => (Some(map.pic(Action::Use)), verb),
         Device::Mouse => (None, verb),
-        _ => (None, format!("[ E ]   {verb}")),
+        _ => (None, format!("[ {} ]   {verb}", key(Action::Use))),
     };
     if let Some(ride) = game.play_ride() {
         let pad = device == Device::Controller;
         let mouse = device == Device::Mouse;
         return Some(match ride.kind {
             Play::Swing(_) if ride.auto => (None, "Gleich steht die Schaukel still.".into()),
-            Play::Swing(_) if pad => (Some(Stick), "Hin und her drücken und Schwung holen".into()),
+            Play::Swing(_) if pad => (
+                Some(map.pic(Action::Forward)),
+                "Hin und her drücken und Schwung holen".into(),
+            ),
             Play::Swing(_) if mouse => (None, "Zieh die Maus hin und her und hol Schwung.".into()),
-            Play::Swing(_) => (None, "Mit A und D Schwung holen".into()),
+            Play::Swing(_) => (
+                None,
+                format!(
+                    "Mit {} und {} Schwung holen",
+                    key(Action::Left),
+                    key(Action::Right)
+                ),
+            ),
             Play::Ladder { .. } | Play::Net { .. } if pad => {
-                (Some(Stick), Line::Climb.text().into())
+                (Some(map.pic(Action::Forward)), Line::Climb.text().into())
             }
             Play::Ladder { .. } | Play::Net { .. } if mouse => {
                 (None, "Zieh die Maus hoch oder runter.".into())
             }
-            Play::Ladder { .. } | Play::Net { .. } => (None, "Mit W und S klettern".into()),
-            Play::Rails { .. } if pad => (Some(Stick), "Zur Seite hangeln".into()),
+            Play::Ladder { .. } | Play::Net { .. } => (
+                None,
+                format!(
+                    "Mit {} und {} klettern",
+                    key(Action::Forward),
+                    key(Action::Backward)
+                ),
+            ),
+            Play::Rails { .. } if pad => {
+                (Some(map.pic(Action::Forward)), "Zur Seite hangeln".into())
+            }
             Play::Rails { .. } if mouse => (None, "Zieh die Maus zur Seite.".into()),
-            Play::Rails { .. } => (None, "Mit A und D hangeln".into()),
+            Play::Rails { .. } => (
+                None,
+                format!(
+                    "Mit {} und {} hangeln",
+                    key(Action::Left),
+                    key(Action::Right)
+                ),
+            ),
             Play::Chute => (None, Line::Whee.text().into()),
             _ => (None, String::new()),
         });
@@ -377,12 +437,12 @@ fn playing(game: &Journey, device: Device) -> Option<(Option<ButtonPic>, String)
     {
         let text = format!("{} in den Sand setzen", toy.label());
         return Some(match device {
-            Device::Controller => (Some(Square), text),
+            Device::Controller => (Some(map.pic(Action::Place)), text),
             Device::Mouse => (None, text),
-            _ => (None, format!("[ F ]   {text}")),
+            _ => (None, format!("[ {} ]   {text}", key(Action::Place))),
         });
     }
-    match game.interaction() {
+    match choice {
         Some(Interaction::Play(toy)) => Some(press(verb(game, toy))),
         _ => None,
     }
@@ -390,120 +450,91 @@ fn playing(game: &Journey, device: Device) -> Option<(Option<ButtonPic>, String)
 /// Whether a stomp or a big wave would knock something down here
 fn near_tower(game: &Journey) -> bool {
     !game.outside()
-        && game
-            .bricks
-            .tower(game.feet, if game.grounded { BLAST } else { STOMP })
+        && game.bricks.tower(
+            game.player.feet,
+            if game.player.grounded {
+                game.content.stone.blast
+            } else {
+                STOMP
+            },
+        )
 }
 
-/// The shovel or a mould can be chosen.
-fn browses(game: &Journey) -> bool {
-    matches!(
-        game.interaction(),
-        Some(Interaction::Play(Play::Bake | Play::Dig))
-    )
+/// This label must remain meaningful even when narration is suppressed.
+fn action_label(game: &Journey, action: Interaction) -> &'static str {
+    match action {
+        Interaction::Door(d) => d.label(game.home.open(d)),
+        Interaction::Tub if game.in_foam() => "Heraus",
+        Interaction::Tub => "Hinein",
+        Interaction::Sit(_) => "Hinsetzen",
+        Interaction::Flush(_) => "Spülen",
+        Interaction::Hands(_) if game.staying().is_some() => "Fertig",
+        Interaction::Hands(_) => "Waschen",
+        Interaction::Shower if game.wash.rain.is_some() => "Abstellen",
+        Interaction::Shower => "Duschen",
+        Interaction::Chest if game.bricks.next().is_none() => "Bildkarte",
+        Interaction::Chest | Interaction::Lift(_) => "Nehmen",
+        Interaction::Stow => "In die Truhe",
+        Interaction::Set => "Hinstellen",
+        Interaction::Pickup(_) => "Hochheben",
+        Interaction::Hug => "Kuscheln",
+        Interaction::Invite(sport) => pastime(Some(sport)).1,
+        Interaction::Leave => "Garten",
+        Interaction::Return => "Zimmer",
+        Interaction::Inspect => "Berühren",
+        Interaction::BackGarden => "Garten",
+        Interaction::Wind => "Hinauf",
+        Interaction::Investigate => "Ina schicken",
+        Interaction::Down => "Runter",
+        Interaction::Up => "Hoch",
+        Interaction::Slide => "Rutschen",
+        Interaction::Play(toy) => short(toy),
+    }
 }
 
-fn mouse_actions(game: &Journey, can_cycle: bool) -> Vec<(Click, &'static str)> {
-    let ride = game.play_ride().map(|r| r.kind);
-    let mut buttons = if game.crawling() || ride.is_some_and(Play::digs) {
-        vec![]
-    } else {
-        vec![(
-            Click::Jump,
+pub(crate) fn mouse_actions(game: &Journey, actions: &Available) -> Vec<(Click, &'static str)> {
+    let ride = actions.ride;
+    let mut buttons = Vec::new();
+    if actions.jump {
+        buttons.push((
+            Click::Do(Action::Jump),
             match ride {
                 Some(Play::Swing(_)) => "Abspringen",
                 Some(_) => "Loslassen",
                 None => "Springen",
             },
-        )]
-    };
-    if game.scene().is_some() || game.passage.start.is_some() || game.led().is_some() {
-        return vec![(Click::Pause, "Pause")];
+        ));
     }
-    if game.can_stomp() {
-        buttons.push((Click::Slam, "Stampfen"));
+    if actions.stomp {
+        buttons.push((Click::Do(Action::Stomp), "Stampfen"));
     }
-    let choice = game.interaction();
-    if game.bricks.carried.is_some() {
-        buttons.push((Click::Previous, "< Drehen"));
-        buttons.push((Click::Next, "Drehen >"));
-    } else if can_cycle
-        || choice == Some(Interaction::Chest)
-        || browses(game)
-        || game.picks().is_some()
-    {
-        buttons.push((Click::Previous, "<"));
-        buttons.push((Click::Next, ">"));
+    let choice = actions.primary;
+    if let Some(cycle) = actions.cycle {
+        let turn = cycle == Cycle::Turn;
+        buttons.push((
+            Click::Do(Action::Previous),
+            if turn { "< Drehen" } else { "<" },
+        ));
+        buttons.push((Click::Do(Action::Next), if turn { "Drehen >" } else { ">" }));
     }
     if let Some(action) = choice {
-        buttons.push((
-            Click::Action,
-            match action {
-                Interaction::Door(d) => d.label(game.home.open(d)),
-                Interaction::Tub if game.in_foam() => "Heraus",
-                Interaction::Tub => "Hinein",
-                Interaction::Sit(_) => "Hinsetzen",
-                Interaction::Flush(_) => "Spülen",
-                Interaction::Hands(_) if game.staying().is_some() => "Fertig",
-                Interaction::Hands(_) => "Waschen",
-                Interaction::Shower if game.wash.rain.is_some() => "Abstellen",
-                Interaction::Shower => "Duschen",
-                Interaction::Chest if game.bricks.next().is_none() => "Bildkarte",
-                Interaction::Chest | Interaction::Lift(_) => "Nehmen",
-                Interaction::Stow => "In die Truhe",
-                Interaction::Set => "Hinstellen",
-                Interaction::Pickup(_) => "Hochheben",
-                Interaction::Hug => "Kuscheln",
-                Interaction::Invite(sport) => pastime(Some(sport)).1,
-                Interaction::Leave => "Garten",
-                Interaction::Return => "Zimmer",
-                Interaction::Inspect => "Berühren",
-                Interaction::BackGarden => "Garten",
-                Interaction::Wind => "Hinauf",
-                Interaction::Investigate => "Ina schicken",
-                Interaction::Down => "Runter",
-                Interaction::Up => "Hoch",
-                Interaction::Slide => "Rutschen",
-                Interaction::Play(toy) => short(toy),
-            },
-        ));
-    } else if game.climbing() {
-        buttons.push((Click::Action, "Weiterklettern"));
-    } else if let Some(ride) = game.play_ride()
-        && matches!(ride.kind, Play::Swing(_))
-    {
-        buttons.push((Click::Action, "Absteigen"));
+        buttons.push((Click::Do(Action::Use), action_label(game, action)));
+    } else if actions.climbing {
+        buttons.push((Click::Do(Action::Use), "Weiterklettern"));
+    } else if matches!(ride, Some(Play::Swing(_))) {
+        buttons.push((Click::Do(Action::Use), "Absteigen"));
     }
-    if game.friends.held.is_some()
-        && game.goal != Goal::Hug
-        && game.riding().is_none()
-        && !game.occupied()
-    {
-        buttons.push((
-            Click::Place,
-            if game.inside() {
-                "Zurücklegen"
-            } else {
-                "Hinsetzen"
-            },
-        ));
+    if let Some(place) = actions.secondary {
+        let label = match place {
+            Secondary::PutDown if game.inside() => "Zurücklegen",
+            Secondary::PutDown => "Hinsetzen",
+            Secondary::Set => "Hinstellen",
+            Secondary::Tidy => "Aufräumen halten",
+            Secondary::Cast => "Zaubern",
+        };
+        buttons.push((Click::Do(Action::Place), label));
     }
-    if choice == Some(Interaction::Stow) && game.bricks.preview.is_some() {
-        buttons.push((Click::Place, "Hinstellen"));
-    }
-    if choice == Some(Interaction::Chest) {
-        if game.bricks.any() {
-            buttons.push((Click::Place, "Aufräumen: halten"));
-        }
-    } else if game.awake()
-        && game.friends.held.is_none()
-        && game.bricks.carried.is_none()
-        && game.play_ride().is_none()
-        && !game.in_round()
-    {
-        buttons.push((Click::Place, "Zaubern"));
-    }
-    buttons.push((Click::Pause, "Pause"));
+    buttons.push((Click::Do(Action::Pause), "Pause"));
     buttons
 }
 
@@ -521,7 +552,11 @@ fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, 
                     padding: UiRect::axes(px(18), px(12)),
                     ..panel()
                 },
-                BackgroundColor(if target == Click::Action { ROSE } else { PLUM }),
+                BackgroundColor(if target == Click::Do(Action::Use) {
+                    ROSE
+                } else {
+                    PLUM
+                }),
                 children![face.label(text, 18., CREAM)],
             ));
         }
@@ -531,7 +566,7 @@ fn mouse_bar(ui: &mut ChildSpawnerCommands, face: &Typeface, actions: &[(Click, 
 /// What the round is about, at the top of the picture
 fn round_title(game: &Journey) -> Option<String> {
     let round = game.games.round.as_ref()?;
-    let ina = |line: Line| format!("Ina: „{}“", line.text());
+    let ina = |line: Line| format!("Ina: „{}“", game.content.text(line));
     let words = match (round.sport, round.leads, round.phase) {
         (_, _, Phase::Tell) => return Some(ina(Line::HideToday)),
         (Sport::Hide, true, Phase::Count) => return Some(ina(Line::HideInvite)),
@@ -558,6 +593,7 @@ fn choices(
     pastimes: &Pastimes,
     (all, chosen): (&[Option<Sport>], usize),
     pad: bool,
+    map: Bindings,
 ) {
     // At the top, because both friends stand below the middle.
     ui.spawn(Node {
@@ -570,7 +606,7 @@ fn choices(
     })
     .with_children(|row| {
         if pad {
-            pictures.show(row, L1, 44.);
+            pictures.show(row, map.pic(Action::Previous), 44.);
         }
         for (i, &sport) in all.iter().enumerate() {
             let on = i == chosen;
@@ -612,7 +648,7 @@ fn choices(
             });
         }
         if pad {
-            pictures.show(row, R1, 44.);
+            pictures.show(row, map.pic(Action::Next), 44.);
         }
     });
 }
@@ -748,7 +784,12 @@ fn cover(ui: &mut ChildSpawnerCommands, face: &Typeface, pictures: &Pictures, la
         ))
         .with_children(|help| {
             if layout.pad {
-                pictures.row(help, face, &[(Dpad, "Wählen"), (Cross, "OK")], CREAM);
+                pictures.row(
+                    help,
+                    face,
+                    &[(Dpad, "Wählen"), (Button(Pad::Cross), "OK")],
+                    CREAM,
+                );
             } else {
                 help.spawn(face.label(
                     if layout.mouse {
@@ -764,6 +805,136 @@ fn cover(ui: &mut ChildSpawnerCommands, face: &Typeface, pictures: &Pictures, la
     });
 }
 
+fn prompts(
+    game: &Journey,
+    available: &Available,
+    picks: bool,
+) -> &'static [(Action, &'static str)] {
+    if picks {
+        &[
+            (Action::Previous, ""),
+            (Action::Next, "Aussuchen"),
+            (Action::Jump, "Springen"),
+        ]
+    } else if game.led().is_some() {
+        &[(Action::Pause, "Pause")]
+    } else if game.in_round() && game.player.grounded && game.riding().is_none() {
+        &[
+            (Action::Forward, "Laufen"),
+            (Action::Jump, "Springen"),
+            (Action::Pause, "Pause"),
+        ]
+    } else if game.in_tunnel() {
+        &[(Action::Forward, "Fliegen"), (Action::Pause, "Pause")]
+    } else if game.passage.start().is_some() {
+        &[(Action::Pause, "Pause")]
+    } else if available.cycle == Some(Cycle::Turn) {
+        if available.secondary == Some(Secondary::Set) {
+            &[
+                (Action::Previous, ""),
+                (Action::Next, "Drehen"),
+                (Action::Place, "Hinstellen"),
+            ]
+        } else {
+            &[
+                (Action::Previous, ""),
+                (Action::Next, "Drehen"),
+                (Action::Jump, "Springen"),
+            ]
+        }
+    } else if available.primary == Some(Interaction::Chest) {
+        if available.secondary == Some(Secondary::Tidy) {
+            &[
+                (Action::Previous, ""),
+                (Action::Next, "Aussuchen"),
+                (Action::Place, "Halten: Aufräumen"),
+            ]
+        } else {
+            &[(Action::Previous, ""), (Action::Next, "Aussuchen")]
+        }
+    } else if available.secondary == Some(Secondary::Tidy) {
+        if available.cycle == Some(Cycle::Friends) {
+            &[
+                (Action::Use, "Hochheben"),
+                (Action::Place, "Halten zum Aufräumen"),
+            ]
+        } else {
+            &[(Action::Place, "Halten zum Aufräumen")]
+        }
+    } else if let Some(ride) = game.play_ride() {
+        match ride.kind {
+            Play::Swing(_) => &[(Action::Jump, "Abspringen"), (Action::Use, "Absteigen")],
+            toy if toy.climbs() => &[(Action::Use, "Weiterklettern"), (Action::Jump, "Loslassen")],
+            toy if toy.digs() => &[(Action::Pause, "Pause")],
+            _ => &[(Action::Jump, "Loslassen")],
+        }
+    } else if available.cycle == Some(Cycle::Sand) {
+        &[
+            (Action::Previous, ""),
+            (Action::Next, "Förmchen aussuchen"),
+            (Action::Jump, "Erst springen"),
+        ]
+    } else if available.primary == Some(Interaction::Play(Play::Adorn)) {
+        &[(Action::Jump, "Erst springen, dann stampfen")]
+    } else if available.stomp && crate::playground::in_sand(game.player.feet) {
+        &[(Action::Stomp, "Platt stampfen")]
+    } else if near_tower(game) && available.stomp {
+        &[(Action::Stomp, "Stampfen und umwerfen")]
+    } else if game.crawling() && available.secondary == Some(Secondary::PutDown) {
+        &[(Action::Place, "Hinsetzen"), (Action::Forward, "Krabbeln")]
+    } else if game.crawling() {
+        &[(Action::Forward, "Krabbeln"), (Action::Pause, "Pause")]
+    } else if matches!(game.riding(), Some(Interaction::Up | Interaction::Down)) {
+        &[(Action::Use, "Weiterklettern"), (Action::Pause, "Pause")]
+    } else if available.cycle == Some(Cycle::Friends) {
+        &[(Action::Use, "Hochheben")]
+    } else if available.secondary == Some(Secondary::PutDown) {
+        if game.outside() {
+            &[(Action::Jump, "Springen"), (Action::Place, "Hinsetzen")]
+        } else if game.inside() {
+            &[(Action::Place, "Zurück ins Zelt")]
+        } else {
+            &[(Action::Place, "Hinsetzen")]
+        }
+    } else if game.enchanted() && game.garden_hint() == Some(Line::Dive) {
+        &[
+            (Action::Jump, "Springen"),
+            (Action::Stomp, "In der Luft stampfen"),
+        ]
+    } else if game.enchanted() && available.stomp {
+        &[
+            (Action::Stomp, "Stampfen"),
+            (Action::Jump, "Halten zum Schweben"),
+        ]
+    } else if available.secondary == Some(Secondary::Cast)
+        && available.primary == Some(Interaction::Hug)
+    {
+        &[
+            (Action::Use, "Kuscheln"),
+            (Action::Place, "Zaubern"),
+            (Action::Jump, "Springen"),
+        ]
+    } else if available.stomp {
+        &[(Action::Stomp, "Stampfen")]
+    } else if available.secondary == Some(Secondary::Cast) {
+        &[(Action::Place, "Zaubern"), (Action::Jump, "Springen")]
+    } else if game.player.bounce.level > 0 {
+        &[(Action::Forward, "Lenken"), (Action::Pause, "Pause")]
+    } else if matches!(available.primary, Some(Interaction::Up | Interaction::Down)) {
+        &[
+            (Action::Forward, "Selbst klettern"),
+            (Action::Jump, "Springen"),
+            (Action::Pause, "Pause"),
+        ]
+    } else {
+        &[
+            (Action::Forward, "Laufen"),
+            (Action::Jump, "Springen"),
+            (Action::Pause, "Pause"),
+        ]
+    }
+}
+
 fn display(
     mut commands: Commands,
     old: Query<Entity, With<Overlay>>,
@@ -773,38 +944,43 @@ fn display(
     profiles: Res<Profiles>,
     (face, pictures, cards, pastimes): (Res<Typeface>, Res<Pictures>, Res<Cards>, Res<Pastimes>),
 ) {
+    let map = profiles.prefs().bindings;
+    let key = |a| map.key(a).label();
     let device = menu.device(&profiles);
     let pad = device == Device::Controller;
     let mouse = device == Device::Mouse;
     let text = profiles.prefs().text;
     let tips = text && profiles.prefs().tips && game.goal != Goal::Hug && !game.on_stage();
-    let spoken = game
-        .spoken()
-        .map(|(who, line)| format!("{}: „{}“", who.name(), line.text()));
+    let spoken = if game.story.is_some() {
+        game.caption(text)
+    } else {
+        game.spoken()
+            .map(|(who, line)| format!("{}: „{}“", who.name(), game.content.text(line)))
+    };
     let round = round_title(&game);
     let mut icon = None;
     let play = menu.page == Page::Playing;
     let title = match menu.page {
         Page::Title => "Leonie & Ina",
-        Page::Options => "Einstellungen",
+        Page::Options => menu.editor.map_or("Einstellungen", |e| e.title()),
         Page::Pause => "Kleine Pause",
-        Page::Playing if game.scene().is_some() => game.scene_line().map_or("", Line::text),
         Page::Playing if let Some(words) = &spoken => words,
-        Page::Playing if let Some(line) = game.opening().and(game.gate_title()) => line.text(),
+        Page::Playing if game.scene().is_some() => "",
         Page::Playing if game.acting() && game.goal != Goal::Hug => "",
         Page::Playing if game.travel_line() == Some(Line::Chapter) => "Kapitel 1 – Der Herzbaum",
         Page::Playing if let Some(words) = &round => words,
         Page::Playing if game.in_home() && game.goal != Goal::Hug => {
-            crate::home::room(game.feet.xz())
+            crate::home::room(game.player.feet.xz())
         }
         Page::Playing if game.at_playground() && game.goal != Goal::Hug => "Spielplatz",
         Page::Playing => Line::main(&game).text(),
     };
-    let cue = Line::hint(&game);
+    let available = game.available();
+    let cue = Line::hint_for(&game, &available);
     let picks = game.picks().filter(|_| play && !game.owl_waits());
-    let can_cycle = play && cue == Some(Line::Choose);
+    let can_cycle = play && available.cycle == Some(Cycle::Friends);
     let hint = if play {
-        if game.passage.start.is_some() || game.led().is_some() {
+        if game.passage.start().is_some() || game.led().is_some() {
             String::new()
         } else if picks.is_some() {
             let words = match pastime(game.games.choice).1 {
@@ -814,39 +990,47 @@ fn display(
             };
             match device {
                 Device::Controller => {
-                    icon = Some(Triangle);
+                    icon = Some(map.pic(Action::Use));
                     words.into()
                 }
                 Device::Mouse => words.into(),
-                _ => format!("[ E ]   {words}"),
+                _ => format!("[ {} ]   {words}", key(Action::Use)),
             }
-        } else if let Some((button, text)) = playing(&game, device) {
+        } else if let Some((button, text)) = playing(&game, device, map, available.primary) {
             icon = button;
             text
         } else if let Some(line) = game.garden_hint() {
-            let (button, key, mouse_key) = match line {
-                Line::EnterArch => (Stick, "WASD", "Ziehen"),
-                Line::Slam => (Circle, "C", "Stampfen"),
+            let (action, mouse_key) = match line {
+                Line::EnterArch => (Action::Forward, "Ziehen"),
+                Line::Slam => (Action::Stomp, "Stampfen"),
                 Line::Leap | Line::PondGlide | Line::Float | Line::Dive | Line::Fly => {
-                    (Cross, "Leertaste", "Rechtsklick")
+                    (Action::Jump, "Rechtsklick")
                 }
-                Line::Peek | Line::Tea | Line::Together => (Triangle, "E", "Kuscheln"),
-                _ => (Square, "F", "Zaubern"),
+                Line::Peek | Line::Tea | Line::Together => (Action::Use, "Kuscheln"),
+                _ => (Action::Place, "Zaubern"),
             };
             if pad {
-                icon = Some(button);
-                line.text().into()
+                icon = Some(map.pic(action));
+                game.content.text(line).into()
             } else if mouse && line == Line::Peek {
-                line.text().into()
+                game.content.text(line).into()
             } else if mouse {
-                format!("{mouse_key}   {}", line.text())
+                format!("{mouse_key}   {}", game.content.text(line))
             } else {
-                format!("[ {key} ]   {}", line.text())
+                format!(
+                    "[ {} ]   {}",
+                    if action == Action::Forward {
+                        map.movement()
+                    } else {
+                        key(action).into()
+                    },
+                    game.content.text(line)
+                )
             }
         } else if (game.enchanted() || game.away())
             && (game.lumies.celebration(game.tick).is_some()
-                || (game.friends.held.is_none() && game.interaction() == Some(Interaction::Hug))
-                || (game.garden_reaction().is_some() && game.interaction().is_none()))
+                || (game.friends.held.is_none() && available.primary == Some(Interaction::Hug))
+                || (game.garden_reaction().is_some() && available.primary.is_none()))
         {
             String::new()
         } else if can_cycle {
@@ -854,9 +1038,13 @@ fn display(
             match device {
                 Device::Controller => switch.to_owned(),
                 Device::Mouse => format!("Mausrad   {switch}"),
-                _ => format!("Q   /   R     {switch}"),
+                _ => format!(
+                    "{}   /   {}     {switch}",
+                    key(Action::Previous),
+                    key(Action::Next)
+                ),
             }
-        } else if let Some(act) = game.interaction() {
+        } else if let Some(act) = available.primary {
             let verb = match act {
                 Interaction::Hug => "Kuscheln",
                 Interaction::Wind => "Mit dem Wind hinaufschweben",
@@ -864,7 +1052,7 @@ fn display(
                 Interaction::Chest
                 | Interaction::Stow
                 | Interaction::Set
-                | Interaction::Lift(_) => &building(&game).unwrap_or_default(),
+                | Interaction::Lift(_) => &building(&game, available.primary).unwrap_or_default(),
                 Interaction::Door(crate::home::Door::Bedroom)
                     if game.home.open(crate::home::Door::Bedroom) && !game.in_home() =>
                 {
@@ -880,65 +1068,79 @@ fn display(
                 Interaction::Hands(_) => "Hände waschen",
                 Interaction::Shower if game.wash.rain.is_some() => "Dusche abstellen",
                 Interaction::Shower => "Dusche anstellen",
-                Interaction::Down if !pad && !mouse => "Runterklettern oder S halten",
-                Interaction::Up if !pad && !mouse => "Hochklettern oder W halten",
-                _ => cue.map_or("Kuscheln", Line::text),
+                Interaction::Down if !pad && !mouse => {
+                    &format!("Runterklettern oder {} halten", key(Action::Backward))
+                }
+                Interaction::Up if !pad && !mouse => {
+                    &format!("Hochklettern oder {} halten", key(Action::Forward))
+                }
+                _ => action_label(&game, act),
             };
             let action = if pad {
-                icon = Some(Triangle);
+                icon = Some(map.pic(Action::Use));
                 ""
             } else if mouse {
                 ""
             } else {
-                "[ E ]   "
+                &format!("[ {} ]   ", key(Action::Use))
             };
             format!("{action}{verb}")
         } else if let Some(ride) = game.riding() {
             match ride {
                 Interaction::Slide => Line::Whee.text().into(),
                 _ if pad => {
-                    icon = Some(Stick);
+                    icon = Some(map.pic(Action::Forward));
                     Line::Climb.text().into()
                 }
                 _ if mouse => "Zieh die Maus hoch oder runter.".into(),
-                _ => "Mit W und S klettern".into(),
+                _ => format!(
+                    "Mit {} und {} klettern",
+                    key(Action::Forward),
+                    key(Action::Backward)
+                ),
             }
-        } else if game.bricks.carried.is_some() && crate::home::Door::Glass.near(game.feet.xz()) {
+        } else if game.bricks.carried.is_some()
+            && crate::home::Door::Glass.near(game.player.feet.xz())
+        {
             "Stell den Baustein ab, bevor du in den Garten gehst.".into()
-        } else if game.guide.is_none() && crate::home::Door::Glass.near(game.feet.xz()) {
+        } else if game.guide.is_none() && crate::home::Door::Glass.near(game.player.feet.xz()) {
             "Kuschle zuerst mit Ina, dann geht’s in den Garten.".into()
-        } else if game.bounce.level > 0 {
+        } else if game.player.bounce.level > 0 {
             let action = if pad {
-                icon = Some(Cross);
+                icon = Some(map.pic(Action::Jump));
                 ""
             } else if mouse {
                 "Rechtsklick   "
             } else {
-                "[ Leertaste ]   "
+                &format!("[ {} ]   ", key(Action::Jump))
             };
             format!("{action}{}", cue.map_or("", Line::text))
         } else {
             cue.map_or("", Line::text).into()
         }
+    } else if let Some(editor) = menu.editor {
+        editor.hint()
     } else if menu.missing_pad(&profiles) {
         "Controller fehlt. Die Tastatur ist aktiv.".into()
     } else {
+        let jump_tip = format!("Kurz vor der Landung {} drücken.", key(Action::Jump));
         match menu.page {
             Page::Title => "Das Geheimnis der Zaubersteine",
             Page::Pause if game.at_tree() => "Am Herzbaum",
-            Page::Pause if game.passage.glade => "Im Flüsterwald",
+            Page::Pause if game.passage.glade() => "Im Flüsterwald",
             Page::Pause if game.in_tunnel() => "Im Sternentunnel",
-            Page::Pause if game.in_home() => crate::home::room(game.feet.xz()),
+            Page::Pause if game.in_home() => crate::home::room(game.player.feet.xz()),
             Page::Pause if game.outside() => "Im Garten",
             Page::Pause => "Mein Kinderzimmer",
             Page::Options => match menu.cursor {
                 0 => "Spring noch kurz nach der Kante ab.",
                 1 if pad => {
-                    icon = Some(Cross);
+                    icon = Some(map.pic(Action::Jump));
                     "Kurz vor der Landung drücken"
                 }
                 1 if mouse => "Klicke kurz vor der Landung rechts.",
-                1 => "Drück kurz vor dem Landen die Leertaste, um gleich zu springen.",
+                1 => &jump_tip,
+                10 => "Tasten für dieses Profil ändern.",
                 2 if mouse => "Zum Laufen die linke Maustaste halten.",
                 2 => "Wähle, womit du spielen möchtest.",
                 3 => "Zusätzliche Tipps beim Spielen.",
@@ -955,179 +1157,63 @@ fn display(
         }
         .into()
     };
-    let (controls, keyboard): (&[(ButtonPic, &str)], &str) = if picks.is_some() {
-        (
-            &[(L1, ""), (R1, "Aussuchen"), (Cross, "Springen")],
-            "Q / R   Aussuchen     Leertaste   Springen",
-        )
-    } else if game.led().is_some() {
-        (&[(OptionsButton, "Pause")], "Esc   Pause")
-    } else if game.in_round() && game.grounded && game.riding().is_none() {
-        (
-            &[
-                (Stick, "Laufen"),
-                (Cross, "Springen"),
-                (OptionsButton, "Pause"),
-            ],
-            "WASD   Laufen     Leertaste   Springen     Esc   Pause",
-        )
-    } else if game.in_tunnel() {
-        (
-            &[(Stick, "Fliegen"), (OptionsButton, "Pause")],
-            "WASD   Fliegen    Esc   Pause",
-        )
-    } else if game.passage.start.is_some() {
-        (&[(OptionsButton, "Pause")], "Esc   Pause")
-    } else if game.bricks.carried.is_some() {
-        if game.at_chest() {
-            (
-                &[(L1, ""), (R1, "Drehen"), (Square, "Hinstellen")],
-                "Q / R   Drehen     F   Hinstellen",
-            )
-        } else {
-            (
-                &[(L1, ""), (R1, "Drehen"), (Cross, "Springen")],
-                "Q / R   Drehen     Leertaste   Springen",
-            )
-        }
-    } else if game.interaction() == Some(Interaction::Chest) {
-        if game.bricks.any() {
-            (
-                &[(L1, ""), (R1, "Aussuchen"), (Square, "Halten: Aufräumen")],
-                "Q / R   Aussuchen     F halten   Aufräumen",
-            )
-        } else {
-            (&[(L1, ""), (R1, "Aussuchen")], "Q / R   Aussuchen")
-        }
-    } else if let Some(ride) = game.play_ride() {
-        match ride.kind {
-            Play::Swing(_) => (
-                &[(Cross, "Abspringen"), (Triangle, "Absteigen")],
-                "Leertaste   Abspringen     E   Absteigen",
-            ),
-            toy if toy.climbs() => (
-                &[(Triangle, "Weiterklettern"), (Cross, "Loslassen")],
-                "E   Weiterklettern     Leertaste   Loslassen",
-            ),
-            toy if toy.digs() => (&[(OptionsButton, "Pause")], "Esc   Pause"),
-            _ => (&[(Cross, "Loslassen")], "Leertaste   Loslassen"),
-        }
-    } else if browses(&game) {
-        (
-            &[
-                (L1, ""),
-                (R1, "Förmchen aussuchen"),
-                (Circle, "Platt stampfen"),
-            ],
-            "Q / R   Förmchen aussuchen     C   Platt stampfen",
-        )
-    } else if near_tower(&game) && game.can_stomp() {
-        (
-            &[(Circle, "Stampfen und umwerfen")],
-            "C   Stampfen und umwerfen",
-        )
-    } else if game.crawling() && game.friends.held.is_some() {
-        (
-            &[(Square, "Hinsetzen"), (Stick, "Krabbeln")],
-            "F   Hinsetzen     WASD   Krabbeln",
-        )
-    } else if game.crawling() {
-        (
-            &[(Stick, "Krabbeln"), (OptionsButton, "Pause")],
-            "WASD   Krabbeln     Esc   Pause",
-        )
-    } else if matches!(game.riding(), Some(Interaction::Up | Interaction::Down)) {
-        (
-            &[(Triangle, "Weiterklettern"), (OptionsButton, "Pause")],
-            "E   Weiterklettern     Esc   Pause",
-        )
-    } else if can_cycle {
-        (&[(Triangle, "Hochheben")], "E   Hochheben")
-    } else if game.friends.held.is_some()
-        && game.goal != Goal::Hug
-        && game.riding().is_none()
-        && !game.occupied()
-    {
-        if game.outside() {
-            (
-                &[(Cross, "Springen"), (Square, "Hinsetzen")],
-                "Leertaste   Springen     F   Hinsetzen",
-            )
-        } else if game.inside() {
-            (&[(Square, "Zurück ins Zelt")], "F   Zurück ins Zelt")
-        } else {
-            (&[(Square, "Hinsetzen")], "F   Hinsetzen")
-        }
-    } else if game.enchanted() && game.garden_hint() == Some(Line::Dive) {
-        (
-            &[(Cross, "Springen"), (Circle, "In der Luft stampfen")],
-            "Leertaste   Springen     C   In der Luft stampfen",
-        )
-    } else if game.enchanted() && !game.grounded {
-        (
-            &[(Circle, "Stampfen"), (Cross, "Schweben")],
-            "C   Stampfen     Leertaste halten   Schweben",
-        )
-    } else if (game.enchanted() || game.away()) && game.interaction() == Some(Interaction::Hug) {
-        (
-            &[
-                (Triangle, "Kuscheln"),
-                (Square, "Zaubern"),
-                (Cross, "Springen"),
-            ],
-            "E   Kuscheln     F   Zaubern     Leertaste   Springen",
-        )
-    } else if game.awake() {
-        (
-            &[(Square, "Zaubern"), (Cross, "Springen")],
-            "F   Zaubern     Leertaste   Springen",
-        )
-    } else if game.bounce.level > 0 {
-        (
-            &[(Stick, "Lenken"), (OptionsButton, "Pause")],
-            "WASD   Lenken     Esc   Pause",
-        )
-    } else if matches!(
-        game.interaction(),
-        Some(Interaction::Up | Interaction::Down)
-    ) {
-        (
-            &[
-                (Stick, "Selbst klettern"),
-                (Cross, "Springen"),
-                (OptionsButton, "Pause"),
-            ],
-            "WASD   Laufen     Leertaste   Springen     Esc   Pause",
-        )
+    let prompts = if play && tips && !mouse {
+        prompts(&game, &available, picks.is_some())
     } else {
-        (
-            &[
-                (Stick, "Laufen"),
-                (Cross, "Springen"),
-                (OptionsButton, "Pause"),
-            ],
-            "WASD   Laufen     Leertaste   Springen     Esc   Pause",
-        )
+        &[]
     };
+
+    let controls = if pad {
+        prompts
+            .iter()
+            .map(|&(a, label)| (map.pic(a), label))
+            .collect()
+    } else {
+        vec![]
+    };
+    let mut keyboard = String::new();
+    if !pad {
+        for &(a, label) in prompts {
+            if a == Action::Forward {
+                keyboard.push_str(&map.movement());
+            } else {
+                keyboard.push_str(key(a));
+            }
+            if label.is_empty() {
+                keyboard.push_str(" / ");
+            } else {
+                keyboard.push_str("   ");
+                keyboard.push_str(label);
+                keyboard.push_str("     ");
+            }
+        }
+    }
     let layout = Layout {
-        notice: profiles.notice(),
+        notice: profiles
+            .notice()
+            .or(game
+                .access
+                .failed
+                .then_some("Dieser Ort konnte nicht geladen werden."))
+            .or(game.access.hold.then_some("Einen Moment …")),
         scene: game.on_stage(),
         mouse,
         tips,
         text,
         mouse_actions: if play && mouse {
-            mouse_actions(&game, can_cycle)
+            mouse_actions(&game, &available)
         } else {
             Vec::new()
         },
         controls,
+        bindings: map,
         keyboard,
         icon,
         page: menu.page,
         cursor: menu.cursor,
         pad,
         lumies: game.lumies.saved.count_ones(),
-        count: if game.in_tunnel() || game.at_tree() || game.passage.glade {
+        count: if game.in_tunnel() || game.at_tree() || game.passage.glade() {
             game.passage.dust.count_ones() as usize
         } else if game.enchanted() {
             game.magic.hearts.count_ones() as usize
@@ -1230,7 +1316,7 @@ fn display(
                 },
                 BackgroundColor(INK),
                 children![face.label(
-                    if game.in_tunnel() || game.at_tree() || game.passage.glade {
+                    if game.in_tunnel() || game.at_tree() || game.passage.glade() {
                         format!(
                             "Sternenstaub   {} / {}",
                             layout.count,
@@ -1267,7 +1353,7 @@ fn display(
                 ));
             }
             if let Some((all, chosen)) = layout.picks {
-                choices(ui, &face, &pictures, &pastimes, (all, chosen), pad);
+                choices(ui, &face, &pictures, &pastimes, (all, chosen), pad, map);
             }
             if mouse {
                 mouse_bar(ui, &face, &layout.mouse_actions);
@@ -1289,8 +1375,8 @@ fn display(
                 if !layout.hint.is_empty() {
                     bar.spawn(prompt_row()).with_children(|line| {
                         if can_cycle && pad {
-                            pictures.show(line, L1, 36.);
-                            pictures.show(line, R1, 36.);
+                            pictures.show(line, map.pic(Action::Previous), 36.);
+                            pictures.show(line, map.pic(Action::Next), 36.);
                         } else if let Some(key) = layout.icon {
                             pictures.show(line, key, 36.);
                         }
@@ -1299,11 +1385,11 @@ fn display(
                 }
                 let rose = Color::srgb(1., 0.77, 0.84);
                 if pad {
-                    pictures.row(bar, &face, layout.controls, rose);
+                    pictures.row(bar, &face, &layout.controls, rose);
                 } else if mouse {
                     if game.in_tunnel() {
                         bar.spawn(face.label("Links halten und ziehen   Fliegen", 15., rose));
-                    } else if game.passage.start.is_some() {
+                    } else if game.passage.start().is_some() {
                         bar.spawn(face.label("Pause", 15., rose));
                     } else if game.garden_hint() == Some(Line::Dive) {
                         bar.spawn(face.label("In der Luft auf Stampfen klicken", 15., rose));
@@ -1324,7 +1410,7 @@ fn display(
                         ));
                     }
                 } else {
-                    bar.spawn(face.label(layout.keyboard, 15., rose));
+                    bar.spawn(face.label(layout.keyboard.clone(), 15., rose));
                 }
             });
         } else {
@@ -1348,7 +1434,7 @@ fn display(
                     {
                         if game.at_tree() {
                             "AM HERZBAUM"
-                        } else if game.passage.glade {
+                        } else if game.passage.glade() {
                             "IM FLÜSTERWALD"
                         } else if game.in_tunnel() {
                             "IM STERNENTUNNEL"
@@ -1363,7 +1449,11 @@ fn display(
                     15.,
                     ROSE,
                 ));
-                list.spawn(face.label(layout.title.clone(), 44., INK));
+                list.spawn(face.label(
+                    layout.title.clone(),
+                    if menu.page == Page::Options { 34. } else { 44. },
+                    INK,
+                ));
                 list.spawn(prompt_row()).with_children(|line| {
                     if let Some(key) = layout.icon {
                         pictures.show(line, key, 30.);
@@ -1381,7 +1471,7 @@ fn display(
                             width: percent(100),
                             padding: UiRect::axes(
                                 px(14),
-                                px(if menu.page == Page::Options { 8. } else { 13. }),
+                                px(if menu.page == Page::Options { 4. } else { 13. }),
                             ),
                             ..panel()
                         },
@@ -1390,18 +1480,33 @@ fn display(
                         } else {
                             Color::srgb(0.94, 0.88, 0.96)
                         }),
-                        children![face.label(
-                            s.clone(),
-                            20.,
-                            if selected { Color::WHITE } else { INK }
-                        )],
-                    ));
+                    ))
+                    .with_children(|row| {
+                        row.spawn(prompt_row()).with_children(|line| {
+                            if let Some(button) = menu.editor.and_then(|editor| editor.icon(i, map))
+                            {
+                                pictures.show(line, Button(button), 24.);
+                            }
+                            line.spawn(face.label(
+                                s.clone(),
+                                if menu.page == Page::Options { 18. } else { 20. },
+                                if selected { Color::WHITE } else { INK },
+                            ));
+                        });
+                    });
+                }
+                if menu.editor.is_some_and(|e| e.capturing()) {
+                    return;
                 }
                 if pad {
                     pictures.row(
                         list,
                         &face,
-                        &[(Dpad, "Wählen"), (Cross, "OK"), (Circle, "Zurück")],
+                        &[
+                            (Dpad, "Wählen"),
+                            (Button(Pad::Cross), "OK"),
+                            (Button(Pad::Circle), "Zurück"),
+                        ],
                         PLUM,
                     );
                 } else {
@@ -1430,9 +1535,9 @@ mod tests {
         let titles = |sport: Sport, first: bool| {
             let mut game = Journey::checkpoint(true);
             game.tick = 1000;
-            game.feet = crate::garden::at(-1.6, 0.01, 3.4);
-            game.heart.companion = game.feet + vec3(0.7, 0.58, 0.);
-            game.grounded = true;
+            game.player.feet = crate::garden::at(-1.6, 0.01, 3.4);
+            game.heart.companion = game.player.feet + vec3(0.7, 0.58, 0.);
+            game.player.grounded = true;
             if !first {
                 game.begin_round(sport);
                 game.quit_round();
@@ -1444,7 +1549,7 @@ mod tests {
                 let round = game.games.round.as_ref();
                 if round.is_some_and(|r| r.phase == Phase::Hunt) && game.riddle().is_some() {
                     // Right beside her
-                    game.feet = game.heart.companion.with_y(0.01);
+                    game.player.feet = game.heart.companion.with_y(0.01);
                 }
                 game.tick += 1;
                 game.play_round();
@@ -1473,20 +1578,67 @@ mod tests {
     }
 
     #[test]
+    fn toy_beside_chest_does_not_advertise_cast_when_place_tidies() {
+        let mut game = Journey::default();
+        game.friends.awake = true;
+        game.player.feet = vec3(5.72, 0.01, 3.12);
+        game.friends.placed[Toy::Cat as usize] = Some(game.player.feet);
+        game.bricks.town(&[(crate::bricks::Kind::Cube, 0, 0, 0)]);
+        let choices = game.available();
+        assert_eq!(choices.primary, Some(Interaction::Pickup(Toy::Cat)));
+        assert_eq!(choices.secondary, Some(Secondary::Tidy));
+        let rows = prompts(&game, &choices, false);
+        assert!(rows.contains(&(Action::Place, "Halten zum Aufräumen")));
+        assert!(!rows.contains(&(Action::Place, "Zaubern")));
+    }
+    #[test]
+    fn slide_and_doorway_labels_are_independent_of_round_narration() {
+        let game = Journey::default();
+        for (act, label) in [
+            (Interaction::Slide, "Rutschen"),
+            (Interaction::Return, "Zimmer"),
+            (Interaction::Leave, "Garten"),
+        ] {
+            assert_eq!(action_label(&game, act), label);
+            let choices = Available {
+                primary: Some(act),
+                ..default()
+            };
+            assert!(mouse_actions(&game, &choices).contains(&(Click::Do(Action::Use), label)));
+        }
+    }
+    #[test]
+    fn sand_prompts_only_offer_stomp_in_the_air() {
+        for awake in [false, true] {
+            let mut game = Journey::checkpoint(awake);
+            game.player.feet = crate::playground::SAND + Vec3::Y * 0.11;
+            game.player.grounded = true;
+            game.friends.held = None;
+            game.play_along();
+            for airborne in [false, true] {
+                game.player.grounded = !airborne;
+                let choices = game.available();
+                let rows = prompts(&game, &choices, false);
+                assert_eq!(rows.iter().any(|r| r.0 == Action::Stomp), airborne);
+                assert_eq!(rows.iter().any(|r| r.0 == Action::Jump), !airborne);
+            }
+        }
+    }
+    #[test]
     fn mouse_stomp_before_awakening_is_available_only_in_the_playground_outdoors() {
         let mut game = Journey::checkpoint(false);
-        game.grounded = false;
+        game.player.grounded = false;
         game.friends.held = None;
         for (feet, expected) in [
             (crate::garden::POND + Vec3::Y, false),
             (crate::garden::at(18.9, 1., 3.6), true),
         ] {
-            game.feet = feet;
+            game.player.feet = feet;
             assert_eq!(game.can_stomp(), expected);
             assert_eq!(
-                mouse_actions(&game, false)
+                mouse_actions(&game, &game.available())
                     .iter()
-                    .any(|(c, _)| *c == Click::Slam),
+                    .any(|(c, _)| *c == Click::Do(Action::Stomp)),
                 expected
             );
         }

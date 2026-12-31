@@ -24,13 +24,13 @@ const HIDDEN: [Vec2; 6] = [
     vec2(-0.25, 0.10),
 ];
 /// Bowl for the treasures, on the rim of the sandbox
-pub const BOWL: Vec3 = vec3(SAND.x + 1.35, 0.20, SAND.z - SAND_HALF.y - 0.28);
+pub const BOWL: Vec3 = super::BOWL_AT;
 /// Place of the treasure `i` in the bowl
 pub fn shelf(i: usize) -> Vec3 {
     BOWL + vec3((i as f32 - 2.5) * 0.21, 0.13, 0.02)
 }
 /// Ina's corner and the cake she bakes there
-pub const CORNER: Vec3 = vec3(SAND.x - 1.45, SAND_TOP, SAND.z - 0.85);
+pub const CORNER: Vec3 = super::INA_AT;
 const HERS: Vec2 = vec2(-1.02, -0.62);
 
 const MOST: usize = 14;
@@ -172,7 +172,7 @@ impl Journey {
         if sand.full() && hands && self.nearby(BOWL, 1.05) {
             return Some(Play::Hide);
         }
-        if !in_sand(self.feet) || !hands {
+        if !in_sand(self.player.feet) || !hands {
             return None;
         }
         sand.spot?;
@@ -186,15 +186,12 @@ impl Journey {
     }
     /// She stands in the sand and still has a friend in her arms.
     pub fn sand_full_hands(&self) -> bool {
-        self.at_playground() && in_sand(self.feet) && self.friends.held.is_some()
+        self.at_playground() && in_sand(self.player.feet) && self.friends.held.is_some()
     }
 
-    /// The marked spot is taken by this friend.
-    pub fn sand_friend(&self, toy: crate::play::Toy) -> bool {
-        let spot = self.playground.sand.spot;
-        self.friends.placed[toy as usize]
-            .zip(spot)
-            .is_none_or(|(p, spot)| p.xz().distance(SAND.xz() + spot) < 0.5)
+    pub(crate) fn sand_marker(&self) -> Option<Vec2> {
+        self.sand_choice()?;
+        self.playground.sand.spot.map(|p| SAND.xz() + p)
     }
 
     pub fn sand_browse(&mut self, step: i32) {
@@ -205,7 +202,7 @@ impl Journey {
     /// Follows her steps. The marked spot stays where it is while she works.
     pub(super) fn sand_settle(&mut self) {
         let working = self.play_ride().is_some();
-        let (feet, yaw, tick) = (self.feet, self.yaw, self.tick);
+        let (feet, yaw, tick) = (self.player.feet, self.player.yaw, self.tick);
         let inside = self.outside() && in_sand(feet);
         let sand = &mut self.playground.sand;
         sand.holes.retain(|h| tick < h.1 + 1500);
@@ -224,9 +221,9 @@ impl Journey {
         if let Some(spot) = sand.spot
             && kind != Play::Hide
         {
-            let to = SAND.xz() + spot - self.feet.xz();
+            let to = SAND.xz() + spot - self.player.feet.xz();
             if to.length() > 0.1 {
-                self.yaw = to.x.atan2(to.y);
+                self.player.yaw = to.x.atan2(to.y);
             }
         }
     }
@@ -293,10 +290,10 @@ impl Journey {
 
     /// A stomp in the sand makes a pancake of everything around.
     pub fn sand_flatten(&mut self) {
-        if !in_sand(self.feet) || !self.at_playground() {
+        if !in_sand(self.player.feet) || !self.at_playground() {
             return;
         }
-        let (at, tick) = (self.feet.xz() - SAND.xz(), self.tick);
+        let (at, tick) = (self.player.feet.xz() - SAND.xz(), self.tick);
         let sand = &mut self.playground.sand;
         let mut flat = vec![];
         sand.cakes.retain(|c| {

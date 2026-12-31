@@ -1,22 +1,13 @@
 //! One fixed clock for the invitation, flight and landing. The pickups and
 //! their visuals share positions, independent of the display frame rate.
-use crate::{Journey, garden, heart::ease, lumies::Lumie, movement::Goal, voice::Line};
+use crate::{Journey, heart::ease, lumies::Lumie, movement::Goal, voice::Line};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
-pub const ARCH: Vec3 = garden::at(0., 0., -2.95);
-pub const SKY: Vec3 = Vec3::new(145., 0., 0.);
-pub const CENTER: Vec3 = Vec3::new(91., 0., 0.);
-pub const TREE: Vec3 = Vec3::new(91., 0., -2.25);
-pub const LAND: Vec3 = Vec3::new(91., 0.01, 2.4);
-pub const BACK: Vec3 = Vec3::new(87.55, 0.01, 2.65);
-/// From the point in view to the camera on the island
-/// Middle and half size of the blossoming crown, wide and flat like a heart
-pub const CROWN: (Vec3, Vec3) = (vec3(91., 4.2, -2.25), vec3(4.2, 1.9, 1.05));
-pub const ISLAND_VIEW: Vec3 = Vec3::new(0., 4.0, 13.4);
-/// Height of the point in view, so that the branches above the crown fit in
-pub const ISLAND_FOCUS: f32 = 3.15;
+pub use crate::garden::ARCH;
+include!("generated/island.rs");
+
 pub const FLY: u64 = 385;
 pub const DESCEND: u64 = FLY + 965;
 pub const ARRIVE: u64 = DESCEND + 280;
@@ -43,12 +34,11 @@ pub struct IslandSave {
     pub bear: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub struct Passage {
     /// A replay of an already reached destination cannot move Continue.
     pub replaying: bool,
-    pub start: Option<u64>,
-    pub island: bool,
+    pub(crate) route: crate::location::Route,
     pub dust: u8,
     pub bloomed: bool,
     pub bloom_tick: Option<u64>,
@@ -59,15 +49,20 @@ pub struct Passage {
     pub home: bool,
     /// The gate to the Whispering Woods is open, see gate.rs
     pub gate: bool,
-    /// They are on the clearing behind it, and no longer on the island.
-    pub glade: bool,
     /// They know that the hill there is a sleeping bear, see glade.rs
     pub bear: bool,
     pub landed: Option<u64>,
-    pub pickup: Option<u64>,
     pub returned: bool,
     steering: Vec2,
     origin: Vec3,
+}
+
+/// A single completed reward, delivered within its fixed tick.
+#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct DustCollected {
+    pub tick: u64,
+    pub index: usize,
+    pub total: u32,
 }
 
 pub fn star(i: usize, t: u64) -> Vec3 {
@@ -80,12 +75,12 @@ pub fn star(i: usize, t: u64) -> Vec3 {
 }
 pub fn island_floor(mut p: Vec3) -> Vec3 {
     // The blossoms reach over the edge. Whoever falls there drifts back in.
-    let edge = 5.85 + 1.3 * (p.y - 0.6).clamp(0., 1.);
+    let edge = EDGE_RADIUS + 1.3 * (p.y - 0.6).clamp(0., 1.);
     let d = (p - CENTER).xz().clamp_length_max(edge);
     p.x = CENTER.x + d.x;
     p.z = d.y;
     // The trunk ends in the crown. In the nest above it nothing stands in the way.
-    let thick = 1.04 * ((6.6 - p.y) / 1.2).clamp(0., 1.);
+    let thick = TRUNK_RADIUS * ((6.6 - p.y) / 1.2).clamp(0., 1.);
     let trunk = (p - TREE).xz();
     if trunk.length() < thick {
         let v = trunk.try_normalize().unwrap_or(Vec2::Y) * thick;
@@ -97,14 +92,13 @@ pub fn island_floor(mut p: Vec3) -> Vec3 {
 
 impl Journey {
     pub fn travel_time(&self) -> Option<u64> {
-        self.passage.start.map(|start| self.tick - start)
+        self.passage.start().map(|start| self.tick - start)
     }
     pub fn in_tunnel(&self) -> bool {
-        self.travel_time()
-            .is_some_and(|t| (FLY..DESCEND).contains(&t))
+        self.location().transit == crate::location::Transit::Flight
     }
     pub fn at_tree(&self) -> bool {
-        self.passage.island || self.travel_time().is_some_and(|t| t >= DESCEND)
+        self.location().place == crate::location::Place::Island
     }
     /// They have been to the Heart Tree, so nobody has to show them the way.
     pub fn knows_tree(&self) -> bool {
@@ -119,35 +113,36 @@ impl Journey {
             .map_or(1., |age| ease(age as f32, 340., 540.))
     }
     pub fn try_portal(&mut self, dir: Vec2) {
-        if self.arch_open() < 0.99
-            || self.passage.start.is_some()
+        if self.access.island_blocked
+            || self.arch_open() < 0.99
+            || self.passage.start().is_some()
             || self.goal != Goal::Follow
             || self.magic.acting(self.tick)
-            || self.feet.y > 1.5
+            || self.player.feet.y > 1.5
             || dir.y >= -0.1
-            || (self.feet.x - ARCH.x).abs() > 1.14
-            || self.feet.z > ARCH.z + 0.42
-            || self.feet.z < ARCH.z - 0.62
+            || (self.player.feet.x - ARCH.x).abs() > 1.14
+            || self.player.feet.z > ARCH.z + 0.42
+            || self.player.feet.z < ARCH.z - 0.62
         {
             return;
         }
-        self.passage.start = Some(self.tick);
-        self.passage.origin = self.feet;
+        self.passage.route = crate::location::Route::Portal(self.tick);
+        self.passage.origin = self.player.feet;
         self.magic.press = None;
         self.magic.slamming = false;
         self.magic.spring = None;
         self.heart.pulse = None;
         self.heart.air_used = false;
-        self.jumps.clear();
-        self.speed = 0.;
-        self.yaw = PI;
+        self.player.jumps.clear();
+        self.player.speed = 0.;
+        self.player.yaw = PI;
     }
 
     pub fn travel_step(&mut self, t: u64, dir: Vec2) {
-        let was = self.feet;
-        self.grounded = false;
+        let was = self.player.feet;
+        self.player.grounded = false;
         self.heart.glide = t >= FLY;
-        self.feet = if t < FLY {
+        self.player.feet = if t < FLY {
             let f = t as f32;
             self.passage
                 .origin
@@ -156,35 +151,66 @@ impl Journey {
         } else if t < DESCEND {
             let s = &mut self.passage.steering;
             *s = (*s + vec2(dir.x, -dir.y) * 0.041).clamp(vec2(-2.45, -1.57), vec2(2.45, 1.57));
-            let p = SKY + vec3(s.x, s.y, 0.);
-            for i in 0..DUST.len() {
-                let delta = star(i, t) - (p + Vec3::Y * 0.65);
-                if self.passage.dust & (1 << i) == 0 && delta.length_squared() < 1.0 {
-                    self.passage.dust |= 1 << i;
-                    self.passage.pickup = Some(self.tick);
-                }
-            }
-            p
+            SKY + vec3(s.x, s.y, 0.)
         } else if t < ARRIVE {
             let u = ease(t as f32, DESCEND as f32, ARRIVE as f32);
             LAND + vec3(-2.44, 3.7, 4.6) * (1. - u)
         } else {
-            self.passage.start = None;
-            self.passage.island = true;
+            self.passage.route = crate::location::Route::Island;
             self.passage.returned = false;
             self.passage.landed = Some(self.tick);
             self.climb = default();
             (self.homes, self.bud) = default();
             self.heart.glide = false;
-            self.grounded = true;
+            self.player.grounded = true;
             LAND
         };
-        if (self.feet.x - was.x).abs() > 20. {
-            self.previous = self.feet;
+        if (self.player.feet.x - was.x).abs() > 20. {
+            self.player.previous = self.player.feet;
         }
     }
+    /// The flight advances 0.085 m per tick and stars are 102 ticks apart.
+    /// Their 1 m pickup spheres cannot overlap. Reserve the bit before publishing.
+    pub(crate) fn collect_dust(&mut self) -> Option<DustCollected> {
+        let t = self.travel_time()?;
+        if !(FLY..DESCEND).contains(&t) {
+            return None;
+        }
+        let center = self.player.feet + Vec3::Y * 0.65;
+        let index = (0..DUST.len()).find(|&i| {
+            self.passage.dust & (1 << i) == 0 && (star(i, t) - center).length_squared() < 1.
+        })?;
+        self.passage.dust |= 1 << index;
+        Some(DustCollected {
+            tick: self.tick,
+            index,
+            total: self.passage.dust.count_ones(),
+        })
+    }
+
+    /// Keep pickups and the last safe checkpoint during a scene. Entry
+    /// guards require that the new reveal was false when the scene began.
+    pub(crate) fn checkpoint_passage(&self) -> Passage {
+        use crate::timeline::Scene;
+        let mut passage = self.passage;
+        match self.story.map(|run| run.scene) {
+            Some(Scene::MoveIn) => passage.home = false,
+            Some(Scene::Gate) => passage.gate = false,
+            Some(Scene::Bear) => passage.bear = false,
+            _ => {}
+        }
+        passage
+    }
     pub fn return_to_garden(&mut self) {
-        self.passage.island = false;
+        // Asset failure can force a return between a reveal and its final tick.
+        if self.story.is_some() {
+            self.passage = self.checkpoint_passage();
+            self.story = None;
+            self.goal = Goal::Follow;
+            self.luna = default();
+            self.clearing = default();
+        }
+        self.passage.route = crate::location::Route::Local;
         self.climb = default();
         (self.homes, self.bud) = default();
         self.passage.returned = true;
@@ -193,17 +219,23 @@ impl Journey {
         self.passage.steering = Vec2::ZERO;
         self.heart.pulse = None;
         self.magic.press = None;
-        self.feet = garden::at(0., 0.01, -1.27);
-        self.previous = self.feet;
-        self.heart.companion = self.feet + vec3(0.87, 0.58, 0.);
-        self.speed = 0.;
-        self.yaw = 0.;
+        self.player.feet = self.content.spawn;
+        self.player.previous = self.player.feet;
+        self.heart.companion = self.player.feet + vec3(0.87, 0.58, 0.);
+        self.player.speed = 0.;
+        self.player.yaw = 0.;
     }
-    pub fn tree_wave(&mut self, big: bool) {
+    pub fn tree_wave(&mut self, wave: crate::content::Pulse) {
         if self.wake_bud() {
             return; // In the nest the wave belongs to the bud alone.
         }
-        if self.passage.island && self.nearby(TREE, if big { 5.5 } else { 3. }) {
+        if self.passage.island()
+            && self
+                .content
+                .stone
+                .reaction(crate::content::Target::HeartTree)
+                .accepts(wave.mode, wave.origin.xz().distance(TREE.xz()), true)
+        {
             if !self.passage.bloomed {
                 self.passage.first_bloom = Some(self.tick);
             }
@@ -221,7 +253,7 @@ impl Journey {
                 Line::Island
             });
         }
-        if self.passage.island && self.goal != Goal::Hug {
+        if self.passage.island() && self.goal != Goal::Hug {
             if self
                 .passage
                 .bloom_tick
@@ -272,7 +304,7 @@ impl Journey {
             let v = ease(t as f32, DESCEND as f32, DESCEND as f32 + 145.);
             return LAND + vec3(-1.08, 0.57, -0.5) + vec3(0., 3., 1.7) * (1. - v) + bob;
         }
-        if self.passage.island {
+        if self.passage.island() {
             let u = self
                 .passage
                 .landed
@@ -292,7 +324,7 @@ mod tests {
         let mut j = Journey::checkpoint(true);
         j.lumies.rescue(Lumie::Fips, j.tick);
         j.tick += 700;
-        j.feet = ARCH + Vec3::Z * 0.23;
+        j.player.feet = ARCH + Vec3::Z * 0.23;
         j
     }
     #[test]
@@ -328,24 +360,28 @@ mod tests {
                     Vec2::ZERO
                 };
                 j.travel_step(t, axis);
+                j.collect_dust();
+                assert_eq!(j.collect_dust(), None);
                 j.follow();
-                assert!(j.feet.is_finite() && j.heart.companion.distance(j.feet) < 1.9);
+                assert!(
+                    j.player.feet.is_finite() && j.heart.companion.distance(j.player.feet) < 1.9
+                );
                 if t == FLY {
                     assert_eq!(j.travel_line(), Some(Line::Tunnel));
                 }
                 if t == DESCEND + 157 {
-                    assert!(j.fips_position(Vec3::ZERO, 0.).y < j.feet.y);
+                    assert!(j.fips_position(Vec3::ZERO, 0.).y < j.player.feet.y);
                     assert_eq!(j.travel_line(), Some(Line::Island));
                 }
             }
-            assert!(j.passage.island && j.grounded);
-            assert_eq!(j.feet, LAND);
+            assert!(j.passage.island() && j.player.grounded);
+            assert_eq!(j.player.feet, LAND);
             assert_eq!(j.passage.dust, if steer { 255 } else { 0 });
             assert_eq!(j.lumies.saved, if steer { 7 } else { 1 });
             assert_eq!(j.travel_line(), Some(Line::Chapter));
             j.wave(false);
             assert!(!j.passage.bloomed);
-            j.feet = CENTER;
+            j.player.feet = CENTER;
             j.wave(false);
             assert!(j.passage.bloomed);
             let first = j.passage.first_bloom;
@@ -355,7 +391,7 @@ mod tests {
             j.return_to_garden();
             assert!(j.enchanted() && j.passage.bloomed);
             assert_eq!(j.travel_time(), None);
-            j.feet = ARCH;
+            j.player.feet = ARCH;
             j.try_portal(Vec2::NEG_Y);
             assert_eq!(j.travel_time(), Some(0));
         }

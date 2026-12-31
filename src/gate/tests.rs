@@ -7,14 +7,14 @@ use crate::{
 };
 
 fn put(j: &mut Journey, p: Vec3) {
-    j.feet = p;
-    j.previous = p;
+    j.player.feet = p;
+    j.player.previous = p;
     j.heart.companion = p + vec3(0.88, 0.58, 0.08);
 }
 fn in_the_nest() -> Journey {
     let mut j = Journey::checkpoint(true);
     j.tick = 2000;
-    j.passage.island = true;
+    j.passage.route = crate::location::Route::Island;
     j.passage.bloomed = true;
     j.passage.luna = true;
     j.passage.home = true;
@@ -25,12 +25,12 @@ fn in_the_nest() -> Journey {
 }
 /// The order of movement::simulate and companion
 fn tick(j: &mut Journey) {
-    j.previous = j.feet;
+    j.player.previous = j.player.feet;
     j.tick += 1;
     if j.rising() {
         j.rise();
     } else if let Some(t) = j.opening() {
-        j.open_gate(t);
+        j.direct(t);
     } else if j.goal == Goal::Hug {
         if j.tick - j.hug_start >= 160 {
             j.goal = Goal::Follow;
@@ -120,8 +120,12 @@ fn a_hug_in_the_nest_always_opens_it() {
         }
         hug(&mut j);
         play_to_the_end(&mut j);
-        assert!(j.passage.gate && j.goal == Goal::Follow && j.grounded);
-        assert!(j.feet.distance(perch(TOP).at) < 1.3, "{}", j.feet);
+        assert!(j.passage.gate && j.goal == Goal::Follow && j.player.grounded);
+        assert!(
+            j.player.feet.distance(perch(TOP).at) < 1.3,
+            "{}",
+            j.player.feet
+        );
         assert_eq!((j.wood(0.), j.greening(0.)), (1., 1.));
         // Only once
         hug(&mut j);
@@ -201,27 +205,31 @@ fn the_wind_carries_them_up_only_when_the_gate_is_open() {
     assert_eq!(j.interaction(), Some(Interaction::Wind));
     j.take_the_wind();
     assert!(j.rising());
-    let mut was = j.feet;
+    let mut was = j.player.feet;
     let mut ticks = 0;
     while j.rising() {
         tick(&mut j);
         ticks += 1;
         assert!(!j.rising() || crate::voice::Line::hint(&j).is_none());
-        assert!(j.feet.distance(was) < 0.09, "{} at {ticks}", j.feet);
+        assert!(
+            j.player.feet.distance(was) < 0.09,
+            "{} at {ticks}",
+            j.player.feet
+        );
         // Never through a blossom of the way up
         for i in 0..TOP {
             let s = perch(i);
-            let inside = (j.feet - s.at).xz().length() < s.size * 0.9
-                && (s.at.y - 1.3..s.at.y + 0.05).contains(&j.feet.y);
-            assert!(!inside, "Through blossom {i} at {}", j.feet);
+            let inside = (j.player.feet - s.at).xz().length() < s.size * 0.9
+                && (s.at.y - 1.3..s.at.y + 0.05).contains(&j.player.feet.y);
+            assert!(!inside, "Through blossom {i} at {}", j.player.feet);
         }
-        was = j.feet;
+        was = j.player.feet;
     }
     assert!((300..400).contains(&ticks));
     assert_eq!(j.climb.on, Some(TOP));
     assert_eq!(j.climb.best, STEPS.len());
-    assert!(j.grounded && !j.heart.glide);
-    assert!(j.feet.distance(perch(TOP).at) < 0.3);
+    assert!(j.player.grounded && !j.heart.glide);
+    assert!(j.player.feet.distance(perch(TOP).at) < 0.3);
     assert_eq!(j.interaction(), Some(Interaction::Hug));
 }
 

@@ -1,12 +1,12 @@
 """The playground behind the rose arch: swing, tower, slide, sandbox and its toys.
 Rebuild with Blender -b --factory-startup --python art/spielplatz/build.py
 
-All measurements come from src/playground.rs, so the models fit the way Leonie
+All measurements come from art/spatial/playground.py, so the models fit the way Leonie
 climbs, hangs and slides. Every model stands on the origin that
 src/playground/show.rs gives it.
 """
 
-import re
+import os
 import sys
 from pathlib import Path
 
@@ -50,16 +50,16 @@ from werkzeug import (  # noqa: E402
     vec,
 )
 
-code = (ROOT / "src/playground.rs").read_text()
+sys.path.insert(0,str(HERE.parent/"spatial"))
+from playground import PARAMS
 
 
 def number(name):
-    return float(re.search(rf"pub const {name}: f32 = (-?[\d.]+);", code)[1])
+    return float(PARAMS[name])
 
 
 def numbers(name):
-    text = re.search(rf"pub const {name}: [^=]+= \w*\(?\[?([^;]*?)[\])]+;", code, re.S)[1]
-    return np.array([float(q) for q in re.findall(r"-?\d+\.?\d*", text)], F32)
+    return np.array(PARAMS[name], F32)
 
 
 ROPE, SEAT, DECK, RAIL, RAIL_Z, RAIL_LONG = (number(k) for k in ("ROPE", "SEAT", "DECK", "RAIL", "RAIL_Z", "RAIL_LONG"))
@@ -981,4 +981,6 @@ for i in range(6):
     d.put(moved(STAR, ((i - 2.5) * 0.21, 0.165, -0.120), None, 0.30), mats["lack"], GOLD)
 d.done()
 
-export(ROOT / "assets/spielplatz/Spielplatz.glb", HERE / "Spielplatz.blend", uv=False)
+scratch = os.getenv("LEONIE_EXPORT_DIR")
+path = (Path(scratch) if scratch else ROOT / "assets/spielplatz") / "Spielplatz.glb"
+export(path, None if scratch else HERE / "Spielplatz.blend", uv=False)

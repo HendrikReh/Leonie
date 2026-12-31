@@ -7,15 +7,15 @@ use crate::{
 };
 
 fn put(j: &mut Journey, p: Vec3) {
-    j.feet = p;
-    j.previous = p;
+    j.player.feet = p;
+    j.player.previous = p;
     j.heart.companion = p + vec3(0.88, 0.58, 0.08);
 }
 /// In the nest in front of the open gate
 fn in_the_nest() -> Journey {
     let mut j = Journey::checkpoint(true);
     j.tick = 2000;
-    j.passage.island = true;
+    j.passage.route = crate::location::Route::Island;
     j.passage.bloomed = true;
     j.passage.luna = true;
     j.passage.home = true;
@@ -33,7 +33,7 @@ fn on_the_clearing(p: Vec3) -> Journey {
 /// The order of movement::simulate and companion
 fn tick(j: &mut Journey, dir: Vec2, jump: bool) {
     let dir = j.steer(dir, Vec2::ZERO, false, DT);
-    j.previous = j.feet;
+    j.player.previous = j.player.feet;
     j.tick += 1;
     let dir = j.try_blossom(dir);
     if j.passing().is_some() {
@@ -41,10 +41,10 @@ fn tick(j: &mut Journey, dir: Vec2, jump: bool) {
     } else {
         j.try_hill();
         if let Some(t) = j.listening() {
-            j.listen(t);
+            j.direct(t);
         } else {
             let jump = jump.then_some(j.tick);
-            if j.passage.island {
+            if j.passage.island() {
                 j.walk_island(dir, jump, Aids::default(), DT);
             } else {
                 j.walk_glade(dir, jump, Aids::default(), DT);
@@ -55,21 +55,21 @@ fn tick(j: &mut Journey, dir: Vec2, jump: bool) {
 }
 /// The stick that leads to a place
 fn way(j: &Journey, to: Vec3) -> Vec2 {
-    let v = Quat::from_rotation_y(-j.look.bearing()) * (to - j.feet).with_y(0.);
+    let v = Quat::from_rotation_y(-j.look.bearing()) * (to - j.player.feet).with_y(0.);
     (v.xz() * 2.).clamp_length_max(1.)
 }
 fn go(j: &mut Journey, to: Vec3) {
     for _ in 0..1500 {
-        if j.feet.xz().distance(to.xz()) < 0.12 {
+        if j.player.feet.xz().distance(to.xz()) < 0.12 {
             return;
         }
         let dir = way(j, to);
         tick(j, dir, false);
     }
-    panic!("She never comes from {} to {to}", j.feet);
+    panic!("She never comes from {} to {to}", j.player.feet);
 }
 fn through(j: &mut Journey) {
-    let was = j.passage.glade;
+    let was = j.passage.glade();
     let goal = if was { DOOR } else { GATE };
     for _ in 0..900 {
         let dir = way(j, goal);
@@ -78,11 +78,27 @@ fn through(j: &mut Journey) {
             break;
         }
     }
-    assert!(j.passing().is_some(), "No way in at {}", j.feet);
-    while j.passing().is_some() {
+    assert!(j.passing().is_some(), "No way in at {}", j.player.feet);
+    while let Some(age) = j.passing() {
+        let expected = if was ^ (age >= CUT) {
+            crate::location::Place::Glade
+        } else {
+            crate::location::Place::Island
+        };
+        assert_eq!(j.location().place, expected);
+        assert_eq!(j.location().transit, crate::location::Transit::Blossom);
+        assert_eq!(j.passing_view().is_some(), age < CUT);
+        let (focus, eye) = j.passing_view().unwrap_or_else(|| {
+            if j.passage.glade() {
+                j.glade_view(j.player.feet)
+            } else {
+                j.climb_camera(j.player.feet)
+            }
+        });
+        assert!(focus.is_finite() && eye.is_finite());
         tick(j, Vec2::NEG_Y, false);
     }
-    assert_eq!((j.passage.glade, j.passage.island), (!was, was));
+    assert_eq!((j.passage.glade(), j.passage.island()), (!was, was));
 }
 fn rest(j: &mut Journey, ticks: usize) {
     for _ in 0..ticks {
@@ -94,26 +110,26 @@ fn rest(j: &mut Journey, ticks: usize) {
 fn both_ways_work_again_and_again() {
     let mut j = in_the_nest();
     j.passage.bear = true;
-    for _ in 0..6 {
+    for _ in 0..10 {
         through(&mut j);
-        assert!(j.grounded && j.feet.y < 0.02);
-        assert!((1.2..2.0).contains(&j.feet.xz().distance(DOOR.xz())));
+        assert!(j.player.grounded && j.player.feet.y < 0.02);
+        assert!((1.2..2.0).contains(&j.player.feet.xz().distance(DOOR.xz())));
         // The stick is still held, and that does not lead back at once.
         for _ in 0..200 {
             tick(&mut j, Vec2::NEG_Y, false);
-            assert!(j.passing().is_none() && j.passage.glade);
+            assert!(j.passing().is_none() && j.passage.glade());
         }
         rest(&mut j, 3);
         go(&mut j, by(-2.4, 0., 2.6));
         through(&mut j);
         assert_eq!(j.climb.on, Some(TOP));
-        assert!(j.feet.distance(perch(TOP).at) < 1.5 && j.grounded);
+        assert!(j.player.feet.distance(perch(TOP).at) < 1.5 && j.player.grounded);
         for _ in 0..200 {
             tick(&mut j, Vec2::NEG_Y, false);
-            assert!(j.passing().is_none() && j.passage.island);
+            assert!(j.passing().is_none() && j.passage.island());
         }
         rest(&mut j, 3);
-        assert!(j.heart.companion.distance(j.feet) < 2.2);
+        assert!(j.heart.companion.distance(j.player.feet) < 2.2);
     }
 }
 
@@ -124,7 +140,7 @@ fn a_closed_bud_is_no_way() {
     for _ in 0..900 {
         let dir = way(&j, GATE);
         tick(&mut j, dir, false);
-        assert!(j.passing().is_none() && !j.passage.glade);
+        assert!(j.passing().is_none() && !j.passage.glade());
     }
 }
 
@@ -147,17 +163,26 @@ fn nobody_walks_or_jumps_into_the_bear() {
             }
             let dir = way(&j, HILL);
             tick(&mut j, dir, k % 55 == 10);
-            assert!(deep(j.feet) > 0.93, "{n} {k}: {} {}", j.feet, deep(j.feet));
+            assert!(
+                deep(j.player.feet) > 0.93,
+                "{n} {k}: {} {}",
+                j.player.feet,
+                deep(j.player.feet)
+            );
             assert!(deep(j.heart.companion) > 0.9, "{n} {k}: Ina");
-            assert!((j.feet - CENTER).xz().length() < WALK + 0.01);
-            assert!((0. ..4.5).contains(&j.feet.y), "{}", j.feet);
+            assert!((j.player.feet - CENTER).xz().length() < WALK + 0.01);
+            assert!((0. ..4.5).contains(&j.player.feet.y), "{}", j.player.feet);
         }
         // Whoever has landed on the moss slides down softly.
         for _ in 0..400 {
             tick(&mut j, Vec2::ZERO, false);
         }
-        if j.passage.glade {
-            assert!(j.grounded && j.feet.y < 0.02, "{n}: {}", j.feet);
+        if j.passage.glade() {
+            assert!(
+                j.player.grounded && j.player.feet.y < 0.02,
+                "{n}: {}",
+                j.player.feet
+            );
         }
     }
 }
@@ -190,25 +215,16 @@ fn everything_on_the_clearing_can_be_reached() {
 
 #[test]
 fn the_hill_has_the_shape_of_the_model() {
-    // The numbers stand in the script that builds it.
-    let script = include_str!("../../art/lichtung/build.py");
-    let pair = |v: Vec3| format!("{:.2}, 0, {:.2}", v.x, v.z);
-    let bodies: Vec<_> = BODIES[..3]
-        .iter()
-        .map(|(at, half)| {
-            let (x, y, z) = (half.x, half.y, half.z);
-            format!("(({}), ({x:.2}, {y:.2}, {z:.2}))", pair(at - HILL))
-        })
-        .collect();
-    let line = format!("BODIES = [{}]", bodies.join(", ")).replace("-0.00", "0.00");
-    for line in [
-        "HILL = vec(-0.2, 0, -0.9)",
-        "DOOR = vec(-4.7, 0, -3.6)",
-        "HEAD, HEAD_YAW = vec(1.75, 0.46, 1.30), 0.36",
-        "WALK = 6.3",
-        &line,
-    ] {
-        assert!(script.contains(line), "{line}");
+    let model: serde_json::Value =
+        serde_json::from_str(include_str!("../../art/spatial/generated/glade.json")).unwrap();
+    let vector = |value: &serde_json::Value| {
+        Vec3::from_array(serde_json::from_value(value.clone()).unwrap())
+    };
+    assert_eq!(model["proxies"].as_array().unwrap().len(), BODIES.len());
+    for (i, (at, radii)) in BODIES.iter().enumerate() {
+        let proxy = &model["proxies"][i];
+        assert!((*at - CENTER).distance(vector(&proxy["center"])) < 0.00001);
+        assert_eq!(*radii, vector(&proxy["radii"]));
     }
     assert!((HILL - CENTER).distance(vec3(-0.2, 0., -0.9)) < 0.001);
     assert!((DOOR - CENTER).distance(vec3(-4.7, 0., -3.6)) < 0.001);
@@ -256,7 +272,7 @@ fn the_scene_plays_once_and_ends_where_it_should() {
         if j.passing().is_some() {
             continue;
         }
-        assert!(j.listening().is_some(), "{n}: nothing at {}", j.feet);
+        assert!(j.listening().is_some(), "{n}: nothing at {}", j.player.feet);
         assert!(j.leaf(0, 0.).is_some() && j.bare(0.) == 0.);
         let mut words = vec![];
         while let Some(t) = j.listening() {
@@ -266,7 +282,11 @@ fn the_scene_plays_once_and_ends_where_it_should() {
                 words.push(w);
             }
             if t > 560 {
-                assert!(j.feet.distance(MARK) < 0.15, "{n} {t}: {}", j.feet);
+                assert!(
+                    j.player.feet.distance(MARK) < 0.15,
+                    "{n} {t}: {}",
+                    j.player.feet
+                );
             }
             tick(&mut j, Vec2::X, true);
         }
@@ -274,7 +294,7 @@ fn the_scene_plays_once_and_ends_where_it_should() {
             words,
             [(Who::Ina, Line::HillBreathes), (Who::Leonie, Line::Hush)]
         );
-        assert!(j.passage.bear && j.grounded);
+        assert!(j.passage.bear && j.player.grounded);
         assert!((0..LEAF_COUNT).all(|i| j.leaf(i, 0.).is_none()));
         assert_eq!(j.bare(0.), 1.);
         for _ in 0..600 {
@@ -400,7 +420,7 @@ fn the_gate_can_be_reached_from_everywhere_in_the_nest() {
                 let dir = way(&j, GATE);
                 tick(&mut j, dir, false);
                 ticks += 1;
-                assert!(ticks < 160, "{n} {share}: {}", j.feet);
+                assert!(ticks < 160, "{n} {share}: {}", j.player.feet);
             }
         }
     }
@@ -420,14 +440,14 @@ fn a_hug_is_seen_from_everywhere() {
             j.steer(Vec2::ZERO, Vec2::ZERO, false, DT);
             let base = j.look.bearing();
             turned += usize::from(base != 0.);
-            let middle = j.feet + Vec3::Y * 0.74;
-            let (at, arm) = j.orbit(j.feet, middle, vec3(0., 0.85, 3.62));
+            let middle = j.player.feet + Vec3::Y * 0.74;
+            let (at, arm) = j.orbit(j.player.feet, middle, vec3(0., 0.85, 3.62));
             for k in 3..=10 {
                 let p = at + arm * k as f32 * 0.1;
                 assert!(
                     BODIES.iter().all(|b| outwards(p, *b, 0.2).is_none()),
                     "{}: {base}",
-                    j.feet
+                    j.player.feet
                 );
             }
         }
@@ -436,4 +456,21 @@ fn a_hug_is_seen_from_everywhere() {
     j.goal = Goal::Follow;
     j.steer(Vec2::ZERO, Vec2::ZERO, false, DT);
     assert_eq!(j.look.bearing(), 0.);
+}
+
+#[test]
+fn flower_response_matches_wave_front_including_padded_edge() {
+    for (big, reach) in [(false, 3.), (true, 5.5)] {
+        for (distance, expected) in [(reach * 0.5, 77), (reach + 0.25, 155)] {
+            let mut j = on_the_clearing(flower(0).at + Vec3::X * distance);
+            j.passage.bear = true;
+            j.wave(big);
+            j.tick += expected - 1;
+            assert!(!j.rings(0));
+            j.tick += 1;
+            assert!(j.rings(0));
+            j.tick += 1;
+            assert!(!j.rings(0));
+        }
+    }
 }

@@ -16,7 +16,7 @@ impl Plugin for Titles {
     fn build(&self, app: &mut App) {
         app.init_resource::<Ready>()
             .add_systems(Startup, (raise, veil))
-            .add_systems(FixedUpdate, perform)
+            .add_systems(FixedUpdate, perform.in_set(crate::movement::Phase::Action))
             .add_systems(Update, (soften, lift.after(Presenting)))
             .add_systems(
                 PostUpdate,
@@ -38,11 +38,11 @@ fn seconds(game: &Journey) -> f32 {
 fn opening() -> Journey {
     let mut game = Journey::checkpoint(true);
     game.tick = START;
-    game.passage.island = true;
+    game.passage.route = crate::location::Route::Island;
     game.heart.glide = true;
-    game.grounded = false;
-    (game.feet, game.yaw) = flight(0.);
-    game.previous = game.feet;
+    game.player.grounded = false;
+    (game.player.feet, game.player.yaw) = flight(0.);
+    game.player.previous = game.player.feet;
     game.heart.companion = beside(0.);
     game
 }
@@ -131,12 +131,12 @@ fn perform(mut game: ResMut<Journey>, menu: Res<Menu>, ready: Res<Ready>, mut on
     game.tick += 1;
     let s = seconds(&game);
     let (feet, yaw) = flight(s);
-    game.previous = game.feet;
-    game.feet = feet;
-    let turn = yaw - game.yaw;
-    game.yaw += turn.sin().atan2(turn.cos()) * 0.06;
+    game.player.previous = game.player.feet;
+    game.player.feet = feet;
+    let turn = yaw - game.player.yaw;
+    game.player.yaw += turn.sin().atan2(turn.cos()) * 0.06;
     // Ina looks where they fly, and at Leonie while she dances.
-    game.speed = if feet.distance(game.previous) > 0.014 {
+    game.player.speed = if feet.distance(game.player.previous) > 0.014 {
         1.
     } else {
         0.
@@ -300,7 +300,7 @@ type Hung<'w, 's> = Query<
 
 fn hang(
     (game, menu): (Res<Journey>, Res<Menu>),
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     time: Res<Time<Real>>,
     mut shown: Local<f32>,
     camera: Eye,
@@ -323,7 +323,7 @@ fn hang(
     let Projection::Perspective(lens) = projection else {
         return;
     };
-    let s = seconds(&game) + fixed.overstep_fraction() * 0.01;
+    let s = seconds(&game) + frame.fraction() * 0.01;
     const FAR: f32 = 4.2;
     let high = 2. * FAR * (lens.fov * 0.5).tan();
     let unit = TALL * high / SIZE.y;
@@ -419,7 +419,7 @@ struct Curtain {
 }
 
 fn lift(
-    menu: Res<Menu>,
+    (game, menu): (Res<Journey>, Res<Menu>),
     time: Res<Time<Real>>,
     letters: Query<&Children, With<Letter>>,
     rigs: Query<&crate::actors::Rig>,
@@ -429,10 +429,16 @@ fn lift(
 ) {
     // Give the graphics card a few frames to prepare the surfaces, too.
     if !ready.0 {
-        let there = letters.iter().count() == LETTERS.len() + 1 && rigs.iter().count() > 1;
+        let there = !game.access.island_blocked
+            && !game.access.garden_blocked
+            && letters.iter().count() == LETTERS.len() + 1
+            && rigs.iter().count() > 1;
         state.frames += u32::from(there);
         state.cover = 1.;
-        ready.0 = state.frames >= 24 || time.elapsed_secs() > 20.;
+        ready.0 = !menu.at_title()
+            || game.access.failed
+            || state.frames >= 24
+            || time.elapsed_secs() > 20.;
     }
     let title = menu.at_title();
     if state.title.replace(title).is_some_and(|was| was != title) {
@@ -440,6 +446,9 @@ fn lift(
         state.color = Some(if title { NIGHT } else { DAWN });
     } else if ready.0 {
         state.cover = (state.cover - time.delta_secs().min(0.05) / 0.9).max(0.);
+    }
+    if game.access.hold && !game.access.failed && menu.page == crate::controls::Page::Playing {
+        state.cover = 1.;
     }
     let (color, visible) = &mut *veil;
     let f = state.cover;
@@ -461,7 +470,7 @@ mod tests {
 
     #[test]
     fn title_keeps_moving_after_pause_and_in_its_settings() {
-        use crate::controls::{Page, pause_clock};
+        use crate::controls::Page;
         use bevy::time::{TimePlugin, TimeUpdateStrategy};
         let mut app = App::new();
         app.add_plugins(TimePlugin)
@@ -471,20 +480,20 @@ mod tests {
             .insert_resource(TimeUpdateStrategy::ManualDuration(
                 std::time::Duration::from_millis(40),
             ))
-            .add_systems(PreUpdate, pause_clock)
+            .add_plugins(crate::clock::Clocks)
             .add_systems(FixedUpdate, perform);
         app.world_mut().resource_mut::<Menu>().open(Page::Pause);
         app.update();
         app.world_mut().resource_mut::<Menu>().open(Page::Title);
         app.update();
         app.update();
-        let start = app.world().resource::<Journey>().feet;
+        let start = app.world().resource::<Journey>().player.feet;
         app.update();
-        let next = app.world().resource::<Journey>().feet;
+        let next = app.world().resource::<Journey>().player.feet;
         assert_ne!(start, next);
         app.world_mut().resource_mut::<Menu>().open(Page::Options);
         app.update();
-        assert_ne!(next, app.world().resource::<Journey>().feet);
+        assert_ne!(next, app.world().resource::<Journey>().player.feet);
     }
 
     #[test]
@@ -515,7 +524,7 @@ mod tests {
             app.update();
         }
         let game = app.world().resource::<Journey>();
-        assert!(game.at_tree() && game.passage.bloomed && !game.grounded);
+        assert!(game.at_tree() && game.passage.bloomed && !game.player.grounded);
         assert!(app.world().resource::<Menu>().at_title());
         *app.world_mut().resource_mut::<Journey>() = default();
         app.world_mut()
@@ -523,7 +532,7 @@ mod tests {
             .open(crate::controls::Page::Playing);
         app.update();
         let game = app.world().resource::<Journey>();
-        assert!(!game.passage.island && !game.awake() && game.tick == 0);
+        assert!(!game.passage.island() && !game.awake() && game.tick == 0);
         // Back at the title it starts from the beginning.
         app.world_mut()
             .resource_mut::<Menu>()

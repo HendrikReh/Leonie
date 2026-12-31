@@ -3697,6 +3697,7 @@ dependencies = [
  "avian3d",
  "bevy",
  "hound",
+ "ron",
  "serde",
  "serde_json",
 ]

@@ -72,18 +72,18 @@ pub(crate) struct Sight {
 impl Sight {
     fn new(game: &Journey, eye: Vec3) -> Self {
         Self {
-            feet: game.feet,
+            feet: game.player.feet,
             eye,
             outside: game.outside(),
             flat: game.in_home(),
-            away: game.at_tree() || game.in_tunnel() || game.passage.glade,
-            ajar: game.feet.z > KITCHEN - 0.2 && !parents(game.feet.xz())
+            away: game.at_tree() || game.in_tunnel() || game.passage.glade(),
+            ajar: game.player.feet.z > KITCHEN - 0.2 && !parents(game.player.feet.xz())
                 || game.home.amount(Door::Pantry) > 0.
                 || game.home.amount(Door::Entry) > 0.,
             called: [
-                parents(game.feet.xz()) || game.home.amount(Door::Parents) > 0.,
-                bathroom(game.feet.xz()) || game.home.amount(Door::Bath) > 0.,
-                closet(game.feet.xz()) || game.home.amount(Door::Guest) > 0.,
+                parents(game.player.feet.xz()) || game.home.amount(Door::Parents) > 0.,
+                bathroom(game.player.feet.xz()) || game.home.amount(Door::Bath) > 0.,
+                closet(game.player.feet.xz()) || game.home.amount(Door::Guest) > 0.,
             ],
         }
     }
@@ -272,7 +272,7 @@ pub(crate) fn animate(
             Visibility::Hidden
         });
     }
-    let line = eye - (game.feet + Vec3::Y * 0.42);
+    let line = eye - (game.player.feet + Vec3::Y * 0.42);
     for (leaf, mut t, mut vis) in &mut doors {
         let d = leaf.0;
         let smooth = game.home.amount(d);
@@ -484,14 +484,17 @@ fn act(id: &str) -> Option<Act> {
 /// Every pose is a function of the clock of the game, so a pause holds them all.
 pub(crate) fn live(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut things: Query<(&Living, &mut Transform)>,
 ) {
-    if !game.in_home() && !game.outside() {
+    if !matches!(
+        game.location().place,
+        crate::location::Place::Garden | crate::location::Place::Home
+    ) {
         return;
     }
-    let ahead = fixed.overstep_fraction();
-    let now = (game.tick as f32 + ahead) * 0.01;
+    let ahead = frame.fraction();
+    let now = frame.seconds(game.tick);
     for (Living(act, home), mut t) in &mut things {
         match *act {
             Act::Pendulum => {
@@ -534,7 +537,7 @@ pub(crate) fn live(
                 // It swims on the foam and makes room for everybody who sits there.
                 let wave = game.sway(ahead);
                 let mut at = home.xz() + 0.03 * vec2((now * 0.5).sin(), 0.5 * (now * 0.37).cos());
-                for who in [game.feet, game.heart.companion] {
+                for who in [game.player.feet, game.heart.companion] {
                     let away = at - who.xz();
                     let near = away.length().max(0.01);
                     at += away / near * (0.40 - near).max(0.);
@@ -605,10 +608,10 @@ pub(crate) fn live(
     }
 }
 
-pub(super) fn build(k: &mut Kit, server: &AssetServer) {
+pub(super) fn build(k: &mut Kit) {
     k.commands.spawn((
         Name::new("Unsere Wohnung"),
-        WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("wohnung/Wohnung.glb"))),
+        crate::props::LocalScene("wohnung/Wohnung.glb"),
         Wing,
     ));
     for (x0, z0, x1, z1) in [
@@ -682,7 +685,7 @@ mod tests {
 
     fn sight(feet: Vec3, eye: Vec3) -> Sight {
         let mut game = Journey::default();
-        game.feet = feet;
+        game.player.feet = feet;
         Sight::new(&game, eye)
     }
 
@@ -745,7 +748,7 @@ mod tests {
         let (closet, wall) = (of("Kleiderschrank"), of("Wand.16"));
         let see = |feet: Vec3, open: bool| {
             let mut game = Journey::default();
-            game.feet = feet;
+            game.player.feet = feet;
             if open {
                 game.home = crate::home::Home::unlocked();
             }
@@ -783,7 +786,7 @@ mod tests {
         let of = |id: &str| section(&format!("wohnung.{id}")).unwrap();
         let see = |feet: Vec3, door: Option<Door>| {
             let mut game = Journey::default();
-            game.feet = feet;
+            game.player.feet = feet;
             if let Some(door) = door {
                 game.home.swing_open(door);
                 (0..50).for_each(|_| game.home.step(feet.xz()));
@@ -817,7 +820,7 @@ mod tests {
         // No cover comes between her and a camera that was turned.
         let turned = |feet: Vec3, side: f32| {
             let mut game = Journey::default();
-            game.feet = feet;
+            game.player.feet = feet;
             Sight::new(&game, feet + vec3(side, 5.4, 2.9))
         };
         assert!(!turned(hall, 2.9).shows(cover) && turned(hall, 2.9).shows(tiles));

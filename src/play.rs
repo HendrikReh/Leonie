@@ -119,37 +119,52 @@ impl Friends {
     }
 
     pub fn choice(&self, feet: Vec3) -> Option<Toy> {
-        self.selected
-            .filter(|&t| self.reachable(t, feet))
-            .or_else(|| {
-                // All toys at home tie at distance zero. Start at the end of the
-                // pile (pink cat), so one forward step wraps around to Ina.
-                Toy::ALL
-                    .into_iter()
-                    .rev()
-                    .filter(|&t| self.reachable(t, feet))
-                    .min_by(|a, b| {
-                        let distance = |t: Toy| {
-                            self.placed[t as usize].map_or(0., |p| feet.distance_squared(p))
-                        };
-                        distance(*a).total_cmp(&distance(*b))
-                    })
-            })
+        self.target(feet, None, 0)
     }
-
-    pub fn next_choice(&self, feet: Vec3, direction: i32) -> Option<Toy> {
-        let current = self.choice(feet)?;
+    /// Filter before choosing the nearest or selected friend, and use
+    /// exactly the same candidates for cycling.
+    pub(crate) fn target(&self, feet: Vec3, marker: Option<Vec2>, direction: i32) -> Option<Toy> {
+        let eligible = |t: Toy| {
+            self.reachable(t, feet)
+                && marker.is_none_or(|spot| {
+                    self.placed[t as usize].is_some_and(|p| p.xz().distance(spot) < 0.5)
+                })
+        };
+        let current = self.selected.filter(|&t| eligible(t)).or_else(|| {
+            // All toys at home tie at distance zero. Start at the end of the
+            // pile (pink cat), so one forward step wraps around to Ina.
+            Toy::ALL
+                .into_iter()
+                .rev()
+                .filter(|&t| eligible(t))
+                .min_by(|a, b| {
+                    let distance =
+                        |t: Toy| self.placed[t as usize].map_or(0., |p| feet.distance_squared(p));
+                    distance(*a).total_cmp(&distance(*b))
+                })
+        })?;
+        if direction == 0 {
+            return Some(current);
+        }
         let count = Toy::ALL.len() as i32;
         (1..count)
             .map(|offset| (current as i32 + direction * offset).rem_euclid(count))
             .map(|i| Toy::ALL[i as usize])
-            .find(|&toy| self.reachable(toy, feet))
+            .find(|&toy| eligible(toy))
     }
 
-    pub fn cycle(&mut self, feet: Vec3, direction: i32) {
-        if let Some(toy) = self.next_choice(feet, direction) {
+    pub(crate) fn cycle_at(&mut self, feet: Vec3, marker: Option<Vec2>, direction: i32) {
+        if let Some(toy) = self.target(feet, marker, direction) {
             self.selected = Some(toy);
         }
+    }
+    #[cfg(test)]
+    pub fn next_choice(&self, feet: Vec3, direction: i32) -> Option<Toy> {
+        self.target(feet, None, direction)
+    }
+    #[cfg(test)]
+    pub fn cycle(&mut self, feet: Vec3, direction: i32) {
+        self.cycle_at(feet, None, direction)
     }
 
     pub fn pickup(&mut self, toy: Toy) {

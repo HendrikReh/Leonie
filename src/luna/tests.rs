@@ -7,21 +7,21 @@ use crate::{
 /// The tree has just bloomed, Leonie stands on the grass.
 fn bloomed(at: Vec3) -> Journey {
     let mut j = Journey::checkpoint(true);
-    j.passage.island = true;
+    j.passage.route = crate::location::Route::Island;
     j.passage.bloomed = true;
-    j.feet = at;
-    j.previous = at;
+    j.player.feet = at;
+    j.player.previous = at;
     j.heart.companion = at + vec3(0.88, 0.58, 0.08);
     j.stage_meeting(0);
     j
 }
 /// The order of movement::simulate and companion
 fn tick(j: &mut Journey) {
-    j.previous = j.feet;
+    j.player.previous = j.player.feet;
     j.tick += 1;
     j.try_meeting();
     match j.meeting() {
-        Some(t) => j.meet(t),
+        Some(t) => j.direct(t),
         None => j.visit_luna(),
     }
     j.follow();
@@ -57,23 +57,23 @@ fn the_scene_is_short_and_every_sentence_can_be_read() {
 #[test]
 fn it_waits_for_the_bloom_the_grass_and_free_arms_and_comes_only_once() {
     let mut j = Journey::checkpoint(true);
-    j.passage.island = true;
+    j.passage.route = crate::location::Route::Island;
     // A profile whose tree bloomed long ago: nothing until the next heart wave.
     j.passage.bloomed = true;
-    j.feet = CENTER;
-    j.grounded = true;
+    j.player.feet = CENTER;
+    j.player.grounded = true;
     for _ in 0..600 {
         tick(&mut j);
     }
     assert!(j.meeting().is_none() && !j.blossom_gone());
     j.wave(false);
     let wave = j.tick;
-    j.grounded = false;
+    j.player.grounded = false;
     while j.tick < wave + 2 * WAIT {
         tick(&mut j);
     }
     assert!(j.meeting().is_none(), "She was in the air");
-    j.grounded = true;
+    j.player.grounded = true;
     j.goal = Goal::Hug;
     tick(&mut j);
     assert!(j.meeting().is_none(), "They cuddled");
@@ -112,10 +112,14 @@ fn leonie_walks_to_her_place_from_anywhere_and_never_through_the_trunk() {
             let mut arrived = None;
             for t in 0..PLUCK {
                 tick(&mut j);
-                let step = j.feet.distance(j.previous);
-                assert!(step < 0.05 && j.feet.y < 0.02, "{start}: {step}");
-                assert!(from_trunk(j.feet) > 1.03, "{start}: {}", j.feet);
-                if arrived.is_none() && j.feet.distance(MARK) < 0.05 {
+                let step = j.player.feet.distance(j.player.previous);
+                assert!(step < 0.05 && j.player.feet.y < 0.02, "{start}: {step}");
+                assert!(
+                    from_trunk(j.player.feet) > 1.03,
+                    "{start}: {}",
+                    j.player.feet
+                );
+                if arrived.is_none() && j.player.feet.distance(MARK) < 0.05 {
                     arrived = Some(t);
                 }
             }
@@ -206,10 +210,10 @@ fn luna_stays_at_the_tree_and_has_something_to_say() {
     let near = HOME + vec3(1.1, 0.01, 1.2);
     let mut heard = Vec::new();
     for _ in 0..6 {
-        j.feet = LAND;
+        j.player.feet = LAND;
         tick(&mut j);
         assert_eq!(j.spoken(), None);
-        j.feet = near;
+        j.player.feet = near;
         tick(&mut j);
         heard.push(j.luna_says().unwrap());
     }

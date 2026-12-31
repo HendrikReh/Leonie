@@ -397,7 +397,7 @@ impl Journey {
     }
     /// How much the owl would dislike a perch. None is too close to Leonie.
     fn dislike(&self, perch: &Perch) -> Option<f32> {
-        let way = self.feet - perch.at;
+        let way = self.player.feet - perch.at;
         let low = perch.at.y < 1.;
         let (at, bricks) = (perch.at.xz(), self.around());
         let taken = low
@@ -411,7 +411,8 @@ impl Journey {
                     .flatten()
                     .any(|toy| toy.xz().distance(at) < 0.75));
         let roomy = !taken && (way.xz().length() > 0.95 || way.y < -1.75 || way.y > 0.75);
-        let bed = self.feet.y > 1.2 && self.feet.x < -1.5 && self.feet.z < -1.6;
+        let bed =
+            self.player.feet.y > 1.2 && self.player.feet.x < -1.5 && self.player.feet.z < -1.6;
         // On the bed Leonie would hide what sits right behind her.
         let hidden = perch.bed && bed && way.x.abs() < 1.;
         roomy.then(|| {
@@ -424,8 +425,8 @@ impl Journey {
     }
     /// Does the camera show an owl at this place, wherever Leonie has turned it?
     fn shows(&self, at: Vec3) -> bool {
-        let (focus, offset) = self.bedroom_view(self.feet);
-        let (focus, offset) = self.orbit(self.feet, focus, offset);
+        let (focus, offset) = self.bedroom_view(self.player.feet);
+        let (focus, offset) = self.orbit(self.player.feet, focus, offset);
         let eye = Transform::from_translation(focus + offset).looking_at(focus, Vec3::Y);
         let owl = at + Vec3::Y * 0.31;
         let seen = eye.rotation.inverse() * (owl - eye.translation);
@@ -474,7 +475,7 @@ impl Journey {
         }
         match self.owl.state {
             State::Paper => {
-                let ready = self.grounded
+                let ready = self.player.grounded
                     && self.riding().is_none()
                     && !self.crawling()
                     && !self.in_round()
@@ -540,7 +541,7 @@ impl Journey {
             self.owl.hoot = Some(self.tick);
         }
         self.owl.beside = near;
-        if near && self.speed > 0.1 {
+        if near && self.player.speed > 0.1 {
             self.owl.stir = self.tick;
         }
         let Some(best) = self.nicest(None).filter(|i| *i != perch) else {
@@ -564,8 +565,8 @@ impl Journey {
     pub(crate) fn watch_owl(&mut self) {
         self.halt();
         if let Some(bird) = self.bird(0.) {
-            let look = toward(self.feet, bird.place.translation);
-            self.yaw = turn(self.yaw, look, 0.07);
+            let look = toward(self.player.feet, bird.place.translation);
+            self.player.yaw = turn(self.player.yaw, look, 0.07);
         }
     }
 
@@ -642,9 +643,9 @@ impl Journey {
         );
 
         // It turns its head to Leonie, further than anybody else could.
-        let look = turn(0., toward(spot.at, self.feet) - spot.yaw, 1.).clamp(-1.9, 1.9);
-        let down = (spot.at.y + 0.45 - self.feet.y - 1.)
-            .atan2(self.feet.xz().distance(spot.at.xz()))
+        let look = turn(0., toward(spot.at, self.player.feet) - spot.yaw, 1.).clamp(-1.9, 1.9);
+        let down = (spot.at.y + 0.45 - self.player.feet.y - 1.)
+            .atan2(self.player.feet.xz().distance(spot.at.xz()))
             .clamp(-0.35, 0.45);
         let follow = awake * ease(age, 20., 70.);
 
@@ -675,7 +676,11 @@ impl Journey {
                 bird.place.translation.y += 0.07 * u;
             }
         }
-        let side = if self.feet.x > spot.at.x { -1. } else { 1. };
+        let side = if self.player.feet.x > spot.at.x {
+            -1.
+        } else {
+            1.
+        };
         bird.head = Quat::from_rotation_y(look * follow * (1. - glance) + 1.1 * side * glance)
             * Quat::from_rotation_x(down * follow * (1. - glance) + 0.24 * sleep)
             * Quat::from_rotation_z(tilt + 0.10 * sleep);
@@ -705,8 +710,8 @@ impl Journey {
     #[cfg(any(test, feature = "playtest"))]
     pub fn stage_owl(&mut self, feet: Vec3, before: u64, after: u64) {
         *self = Self::checkpoint(true);
-        self.feet = feet;
-        self.previous = feet;
+        self.player.feet = feet;
+        self.player.previous = feet;
         self.heart.companion = feet + vec3(0.88, 0.58, 0.08);
         self.goal = Goal::Follow;
         for t in 0..before + after {
@@ -719,7 +724,7 @@ impl Journey {
     #[cfg(any(test, feature = "playtest"))]
     fn pass_owl_tick(&mut self) {
         self.tick += 1;
-        self.previous = self.feet;
+        self.player.previous = self.player.feet;
         if self.owl_scene().is_some() {
             self.watch_owl();
         }

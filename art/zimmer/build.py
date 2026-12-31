@@ -18,6 +18,10 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "art/spatial"))
+import locations
+import manifest
+layout = locations.load("bedroom")["dimensions"]
 import katze
 import weich
 
@@ -528,7 +532,7 @@ def wallpaper():
 
 
 def loft():
-    x = -3.85
+    x = layout["DEN"]
     group("Hochbett")
     box((x, 1.625, -3), (4.6, 0.21, 2.4), milk, 0.045)
     for side in (-1, 1):
@@ -555,21 +559,21 @@ def loft():
         box((x - 2.10 + 0.14 * i, 1.851, -2.015), (0.078, 0.005, 0.014), shell, 0)
     group("Leiter")
     for s in (-1, 1):
-        box((-5.15 + s * 0.452, 1.09, -1.64), (0.11, 2.16, 0.22), milk, 0.041)
+        box((layout["LADDER"] + s * 0.452, 1.09, -1.64), (0.11, 2.16, 0.22), milk, 0.041)
     for i in range(5):
         h = 0.23 + i * 0.37
-        box((-5.15, h, -1.64), (0.89, 0.115, 0.26), white, 0.024)
-        box((-5.15, h + 0.058, -1.64), (0.78, 0.019, 0.213), (0x5C7FB5, "filz"), 0.009)
+        box((layout["LADDER"], h, -1.64), (0.89, 0.115, 0.26), white, 0.024)
+        box((layout["LADDER"], h + 0.058, -1.64), (0.78, 0.019, 0.213), (0x5C7FB5, "filz"), 0.009)
         for dx in [-0.45, 0.45]:
-            oval((-5.15 + dx, h, -1.526), (0.035, 0.035, 0.01), oak)
+            oval((layout["LADDER"] + dx, h, -1.526), (0.035, 0.035, 0.01), oak)
     group("Rutsche")
-    slope = Matrix.Rotation(math.atan2(1.85, 3.44), 3, "X")
-    length = math.hypot(1.85, 3.44)
-    box((-2.45, 0.885, -0.08), (1.16, 0.1, length), (0xFFF4F0, "lacquer"), 0.035, slope)
+    slope = Matrix.Rotation(math.atan2(layout["BED"], layout["RUN"]), 3, "X")
+    length = math.hypot(layout["BED"], layout["RUN"])
+    box((layout["SLIDE"], 0.885, -0.08), (1.16, 0.1, length), (0xFFF4F0, "lacquer"), 0.035, slope)
     # Hearts and stars are printed below the varnish.
     for i in range(7):
         u = -length / 2 + 0.42 + i * 0.52
-        middle = V((-2.45, 0.885, -0.08)) + slope @ V((0.13 * (-1) ** i, 0.0507, u))
+        middle = V((layout["SLIDE"], 0.885, -0.08)) + slope @ V((0.13 * (-1) ** i, 0.0507, u))
         c = [0xFFB3C6, 0xFFD98C, 0xB9E6DA, 0xCBBCF3][i % 4]
         outline = []
         for k in range(30):
@@ -584,14 +588,14 @@ def loft():
         mesh(outline, [tuple(range(30))], (c, "lacquer"))
     for sign in (-1, 1):
         box(
-            (-2.45 + sign * 0.57, 0.993, -0.06),
+            (layout["SLIDE"] + sign * 0.57, 0.993, -0.06),
             (0.093, 0.265, length + 0.02),
             0xFFB9CB,
             0.045,
             slope,
         )
         box(
-            (-2.45 + sign * 0.57, 1.127, -0.002),
+            (layout["SLIDE"] + sign * 0.57, 1.127, -0.002),
             (0.062, 0.017, length - 0.04),
             shell,
             0.007,
@@ -983,6 +987,7 @@ def export():
         export_cameras=False,
         export_lights=False,
     )
+    manifest.sidecar(path)
     # Editable preview lights stay in the authoring file. Bevy lights the same geometry in the game.
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new("Morgen")

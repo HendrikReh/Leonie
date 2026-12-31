@@ -88,6 +88,8 @@ impl Loudness {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    #[serde(skip_serializing_if = "crate::bindings::Bindings::is_default")]
+    pub bindings: crate::bindings::Bindings,
     pub device: Device,
     pub tips: bool,
     pub look_speed: u16,
@@ -124,6 +126,7 @@ impl Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            bindings: default(),
             device: Device::Auto,
             tips: true,
             look_speed: 100,
@@ -182,6 +185,10 @@ impl Default for Profiles {
     }
 }
 impl Profiles {
+    #[cfg(test)]
+    pub(crate) fn fixture(path: PathBuf) -> Self {
+        Self::open(path)
+    }
     pub fn load() -> io::Result<Self> {
         Ok(Self::open(paths::directory()?.join("settings.json")))
     }
@@ -193,7 +200,9 @@ impl Profiles {
         self.slots[self.active]
     }
     pub fn voice_root(&self) -> Option<&std::path::Path> {
-        if cfg!(feature = "playtest") || std::env::var_os("LEONIE_DATA_DIR").is_some() {
+        if cfg!(any(feature = "playtest", feature = "content-dev"))
+            || std::env::var_os("LEONIE_DATA_DIR").is_some()
+        {
             return None;
         }
         self.path.parent()?.parent()
@@ -246,10 +255,10 @@ impl Profiles {
                 j.passage.gate = saved.gate;
                 j.passage.bear = saved.bear;
                 if saved.here && j.lumies.portal_ready() {
-                    j.passage.island = true;
-                    j.feet = crate::portal::LAND;
-                    j.previous = j.feet;
-                    j.yaw = std::f32::consts::PI;
+                    j.passage.route = crate::location::Route::Island;
+                    j.player.feet = crate::portal::LAND;
+                    j.player.previous = j.player.feet;
+                    j.player.yaw = std::f32::consts::PI;
                     j.follow();
                 }
                 j
@@ -261,7 +270,7 @@ impl Profiles {
         let mut saved = self.islands[slot];
         // A replay of the bedroom never replaces a more advanced checkpoint.
         // Whoever stops on the clearing goes on at the Heart Tree.
-        let away = passage.island || passage.glade;
+        let away = passage.island() || passage.glade();
         if !passage.replaying && (away || passage.returned) {
             saved.here = away;
         }
@@ -395,7 +404,7 @@ mod tests {
         assert!(p.aids().late && !p.aids().early);
         assert!(!p.prefs().tips && !p.prefs().speech && p.prefs().text);
         let island = p.resume();
-        assert!(island.awake() && island.passage.island && island.passage.bear);
+        assert!(island.awake() && island.passage.island() && island.passage.bear);
         assert_eq!(
             (
                 island.magic.hearts,
@@ -443,13 +452,13 @@ mod tests {
         for dust in [0, 1] {
             let mut p = Profiles::default();
             let mut game = crate::Journey::checkpoint(true);
-            game.passage.island = true;
+            game.passage.route = crate::location::Route::Island;
             game.passage.dust = dust;
             p.remember_garden(0, 7, &game.passage);
             game.return_to_garden();
             p.remember_garden(0, 7, &game.passage);
             let mut replay = p.start_over();
-            replay.passage.island = true;
+            replay.passage.route = crate::location::Route::Island;
             p.remember_garden(0, 7, &replay.passage);
             assert!(p.resume().awake() && !p.resume().at_tree());
             assert_eq!(p.resume().passage.dust, dust);
@@ -481,7 +490,7 @@ mod tests {
             let stone = crate::Journey::checkpoint(false);
             j.garden = stone.garden;
             j.guide = stone.guide;
-            j.feet = stone.feet;
+            j.player.feet = stone.player.feet;
             j.tick = stone.tick;
             j.start_scene();
             j.tick += 150;
@@ -536,7 +545,7 @@ mod tests {
 
         let world = app.world_mut();
         let mut game = world.resource_mut::<Journey>();
-        game.jumps.press(0, false, false, Aids::default());
+        game.player.jumps.press(0, false, false, Aids::default());
         world.resource_mut::<Actions>().jump = Some(0);
         world.resource_mut::<Menu>().cursor = 2;
         world
@@ -549,6 +558,7 @@ mod tests {
         assert!(
             !app.world_mut()
                 .resource_mut::<Journey>()
+                .player
                 .jumps
                 .land(1, Aids::default())
         );
@@ -613,7 +623,7 @@ mod tests {
         j.passage.dust = 2;
         p.remember_garden(0, 1, &j.passage);
         assert!(p.reload().resume().enchanted());
-        j.passage.island = true;
+        j.passage.route = crate::location::Route::Island;
         j.passage.dust = 4;
         j.passage.bloomed = true;
         j.passage.luna = true;
@@ -629,26 +639,25 @@ mod tests {
         p.remember_garden(0, 1, &j.passage);
         assert!(!p.reload().resume().passage.bear);
         // Whoever stops on the clearing goes on at the Heart Tree.
-        j.passage.island = false;
-        j.passage.glade = true;
+        j.passage.route = crate::location::Route::Glade;
         j.passage.bear = true;
         p.remember_garden(0, 1, &j.passage);
         p.remember_garden(0, 0, &default());
         drop(p);
         let mut p = Profiles::open(path.clone());
         let mut j = p.resume();
-        assert_eq!(j.feet, crate::portal::LAND);
-        assert!(j.lumies.portal_ready() && j.passage.island && j.passage.bloomed);
+        assert_eq!(j.player.feet, crate::portal::LAND);
+        assert!(j.lumies.portal_ready() && j.passage.island() && j.passage.bloomed);
         // Luna sits at the tree and has left the garden.
         assert!(j.passage.luna && j.professor(0.).is_some());
         assert!(j.passage.home && j.passage.gate && j.passage.bear);
-        assert!(!j.passage.glade);
+        assert!(!j.passage.glade());
         assert!(j.moving().is_none() && j.opening().is_none());
         assert_eq!(j.wood(0.), 1.);
         assert_eq!(j.passage.dust, 6);
         assert_eq!(j.travel_line(), None);
         p.active = 1;
-        assert!(!p.resume().passage.island && !p.resume().passage.luna);
+        assert!(!p.resume().passage.island() && !p.resume().passage.luna);
         assert!(!p.resume().passage.home && !p.resume().passage.gate);
         p.active = 0;
         j.return_to_garden();

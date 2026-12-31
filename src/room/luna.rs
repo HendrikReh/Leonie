@@ -58,16 +58,11 @@ pub(super) fn build(k: &mut Kit) {
 
 pub(crate) fn animate(
     game: Res<Journey>,
-    menu: Res<crate::Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut parts: Query<(&Cast, &mut Transform, &mut Visibility)>,
     mut faces: Query<(&Face, &mut Mood)>,
 ) {
-    let ahead = if !menu.at_title() {
-        fixed.overstep_fraction()
-    } else {
-        0.
-    };
+    let ahead = frame.story_fraction();
     let (fussel, luna) = (game.fussel(ahead), game.professor(ahead));
     for (part, mut t, mut visible) in &mut parts {
         let place = match *part {
@@ -77,7 +72,7 @@ pub(crate) fn animate(
             Cast::Loop => game.loop_of_wool(ahead),
             Cast::Wool => game.wool(ahead),
             Cast::Thread(i) => game.thread(i, THREAD, ahead),
-            Cast::Left => (game.outside() && !game.at_tree() && !game.passage.glade).then(|| {
+            Cast::Left => (game.outside() && !game.at_tree() && !game.passage.glade()).then(|| {
                 Transform::from_translation(
                     garden::LUNA + vec3(0.52, crate::luna::BALL + 0.02, 0.42),
                 )

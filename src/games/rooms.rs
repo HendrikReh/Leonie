@@ -133,7 +133,7 @@ impl Journey {
     /// belongs to a round must not float where a room is left out of the picture.
     /// The rules follow the sections in room/home.rs.
     pub fn drawn(&self, p: Vec2) -> bool {
-        let (here, there) = (Room::of(self.feet.xz()), Room::of(p));
+        let (here, there) = (Room::of(self.player.feet.xz()), Room::of(p));
         if here == there {
             return true;
         }
@@ -153,7 +153,7 @@ impl Journey {
             // Painted hills stand behind the windows of the bedroom.
             Garden | Playground => here != Bedroom,
             _ if here.outside() => there == Lounge,
-            _ => here != Bedroom || self.feet.z >= 1.6,
+            _ => here != Bedroom || self.player.feet.z >= 1.6,
         }
     }
 }

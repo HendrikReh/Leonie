@@ -346,6 +346,9 @@ fn dress(
     mut scenery: ResMut<Assets<Scenery>>,
     mut made: Local<HashMap<AssetId<StandardMaterial>, Handle<Scenery>>>,
 ) {
+    if standard.is_changed() {
+        made.retain(|id, _| standard.contains(*id));
+    }
     for (entity, name, handle) in &parts {
         let (Some(look), Some(source)) = (look(&name.0), standard.get(handle)) else {
             continue;
@@ -377,13 +380,13 @@ fn dress(
 /// follow the clock of the game, so a pause holds every leaf.
 fn breathe(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut scenery: ResMut<Assets<Scenery>>,
     mut living: Local<Vec<AssetId<Scenery>>>,
     mut known: Local<usize>,
     mut last: Local<f32>,
 ) {
-    if scenery.len() != *known {
+    if scenery.len() != *known || living.iter().any(|id| !scenery.contains(*id)) {
         *known = scenery.len();
         *living = scenery
             .iter()
@@ -391,15 +394,14 @@ fn breathe(
             .map(|(id, _)| id)
             .collect();
     }
-    let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
+    let now = frame.seconds(game.tick);
     if now == *last {
         return;
     }
     *last = now;
-    let wave = game.heart.pulse.map(|(start, at)| {
-        let u = (game.tick - start) as f32 * 0.01 / 1.55;
-        let reach = if game.magic.big { 5.5 } else { 3. };
-        (at, reach * u, (1. - u).clamp(0., 1.))
+    let wave = game.heart.pulse.map(|wave| {
+        let u = wave.progress(game.tick);
+        (wave.origin, wave.mode.radius * u, (1. - u).clamp(0., 1.))
     });
     let awake = if game.outside() && game.awake() {
         0.16
@@ -412,7 +414,7 @@ fn breathe(
         };
         let look = &mut m.extension.look;
         look.life.x = now;
-        look.walker = game.feet.extend(look.walker.w);
+        look.walker = game.player.feet.extend(look.walker.w);
         if look.body.z > 0. {
             look.life.z = awake;
         }

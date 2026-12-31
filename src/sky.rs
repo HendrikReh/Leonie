@@ -54,34 +54,7 @@ struct Dome;
 #[derive(Component)]
 struct Rim;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place {
-    Room,
-    /// The flat, open to the garden through the glass front
-    Home,
-    Garden,
-    Tunnel,
-    Island,
-    /// The clearing in the Whispering Woods
-    Glade,
-}
-impl Place {
-    pub fn of(game: &Journey) -> Self {
-        if game.in_home() {
-            Self::Home
-        } else if !game.outside() {
-            Self::Room
-        } else if game.in_tunnel() {
-            Self::Tunnel
-        } else if game.passage.glade {
-            Self::Glade
-        } else if game.at_tree() {
-            Self::Island
-        } else {
-            Self::Garden
-        }
-    }
-}
+use crate::location::Place;
 
 #[derive(Clone, Copy)]
 struct Mood {
@@ -225,7 +198,7 @@ fn light(
     let changed = *place != Some(now);
     let to = mood(now);
     if changed {
-        let near = |p| matches!(p, Place::Room | Place::Home | Place::Garden);
+        let near = Place::local;
         *fade = match *fade {
             Some((.., shown)) if near(now) && place.is_some_and(near) => {
                 Some((shown, game.tick, shown))
@@ -284,7 +257,7 @@ fn light(
 fn follow(
     game: Res<Journey>,
     menu: Res<Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     camera: Single<&Transform, (With<Camera3d>, Without<Dome>)>,
     mut dome: Single<(&mut Transform, &mut Visibility, &MeshMaterial3d<Sky>), With<Dome>>,
     mut skies: ResMut<Assets<Sky>>,
@@ -306,7 +279,7 @@ fn follow(
     // Around the Heart Tree the camera looks in every direction. There the sky
     // begins right behind the last clouds and covers the bedroom and the garden.
     place.scale = Vec3::splat(if scene >= 2. { 68. / RADIUS } else { 1. });
-    let now = (game.tick as f32 + fixed.overstep_fraction()) * 0.01;
+    let now = frame.seconds(game.tick);
     let flight = game.travel_time().map_or(0., |t| {
         use crate::portal::{DESCEND, FLY};
         (t.saturating_sub(FLY) as f32 / (DESCEND - FLY) as f32).min(1.)
@@ -333,15 +306,15 @@ mod tests {
     fn every_place_has_its_own_light() {
         let mut j = Journey::default();
         assert_eq!(Place::of(&j), Place::Room);
-        j.feet = vec3(-11., 0.01, 1.);
+        j.player.feet = vec3(-11., 0.01, 1.);
         assert_eq!(Place::of(&j), Place::Home);
         j = Journey::checkpoint(true);
         assert_eq!(Place::of(&j), Place::Garden);
-        j.passage.start = Some(j.tick);
+        j.passage.route = crate::location::Route::Portal(j.tick);
         assert_eq!(Place::of(&j), Place::Garden);
         j.tick += crate::portal::FLY;
         assert_eq!(Place::of(&j), Place::Tunnel);
-        j.tick = j.passage.start.unwrap() + crate::portal::DESCEND;
+        j.tick = j.passage.start().unwrap() + crate::portal::DESCEND;
         assert_eq!(Place::of(&j), Place::Island);
         j = Journey::checkpoint(true);
         j.stage_glade(crate::glade::CENTER);

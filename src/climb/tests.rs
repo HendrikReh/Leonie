@@ -5,21 +5,21 @@ const DT: f32 = 0.01;
 
 fn arrived() -> Journey {
     let mut j = Journey::checkpoint(true);
-    j.passage.island = true;
+    j.passage.route = crate::location::Route::Island;
     j.passage.bloomed = true;
     j.passage.luna = true;
     put(&mut j, crate::portal::LAND);
     j
 }
 fn put(j: &mut Journey, p: Vec3) {
-    j.feet = p;
-    j.previous = p;
+    j.player.feet = p;
+    j.player.previous = p;
     j.heart.companion = p + vec3(0.88, 0.58, 0.08);
 }
 /// The order of movement::simulate and companion, without the menus
 fn tick(j: &mut Journey, stick: Vec2, jump: bool, hold: bool) {
     let dir = j.steer(stick, Vec2::ZERO, false, DT);
-    j.previous = j.feet;
+    j.player.previous = j.player.feet;
     j.tick += 1;
     if j.climb.lifted() {
         j.drift_back();
@@ -29,11 +29,15 @@ fn tick(j: &mut Journey, stick: Vec2, jump: bool, hold: bool) {
         j.walk_island(dir, press, Aids::default(), DT);
     }
     j.follow();
-    assert!(j.feet.is_finite() && j.feet.y > -0.01, "{}", j.feet);
+    assert!(
+        j.player.feet.is_finite() && j.player.feet.y > -0.01,
+        "{}",
+        j.player.feet
+    );
 }
 /// Stick on the screen that leads to a point of the island
 fn towards(j: &Journey, to: Vec3) -> Vec2 {
-    let way = (to - j.feet).xz().clamp_length_max(1.);
+    let way = (to - j.player.feet).xz().clamp_length_max(1.);
     let turned = Quat::from_rotation_y(-j.look.bearing()) * vec3(way.x, 0., way.y);
     turned.xz()
 }
@@ -50,13 +54,13 @@ fn hop(j: &mut Journey, to: usize, tricks: bool) -> bool {
     let mut second = tricks;
     for t in 0..400 {
         let way = towards(j, goal);
-        let again = second && t > 20 && j.vertical_speed() < 0.4;
+        let again = second && t > 20 && j.player.vertical_speed() < 0.4;
         second &= !again;
         tick(j, way, t == 0 || again, tricks);
         if j.climb.on == Some(to) {
             return true;
         }
-        if t > 5 && (j.grounded || j.climb.lifted()) {
+        if t > 5 && (j.player.grounded || j.climb.lifted()) {
             return false;
         }
     }
@@ -65,18 +69,18 @@ fn hop(j: &mut Journey, to: usize, tricks: bool) -> bool {
 fn fall_from(j: &mut Journey, i: usize, away: Vec3) {
     stand_on(j, i);
     for _ in 0..700 {
-        let way = towards(j, j.feet + away);
+        let way = towards(j, j.player.feet + away);
         tick(j, way, false, false);
-        if j.climb.lifted() || j.climb.on.is_none() && j.grounded {
+        if j.climb.lifted() || j.climb.on.is_none() && j.player.grounded {
             return;
         }
     }
-    panic!("Still up at {}", j.feet);
+    panic!("Still up at {}", j.player.feet);
 }
 fn settle_down(j: &mut Journey) {
     for _ in 0..500 {
         tick(j, Vec2::ZERO, false, false);
-        if j.grounded {
+        if j.player.grounded {
             return;
         }
     }
@@ -88,25 +92,30 @@ fn holding_right_and_jumping_leads_all_the_way_up() {
     let mut j = arrived();
     // Up onto the first blossom from the grass, then only to the right
     put(&mut j, perch(0).at.with_y(0.01) + vec3(-1.6, 0., 0.6));
-    assert!(hop(&mut j, 0, false), "{}", j.feet);
+    assert!(hop(&mut j, 0, false), "{}", j.player.feet);
     let mut second = false;
     let mut wait = 0;
     let mut ticks = 0;
     while j.climb.best < TOP {
         ticks += 1;
-        assert!(ticks < 9000, "Stuck at {:?} {}", j.climb.last, j.feet);
+        assert!(
+            ticks < 9000,
+            "Stuck at {:?} {}",
+            j.climb.last,
+            j.player.feet
+        );
         let stick = vec2(1., 0.);
         // Near the edge on the right she jumps, and once more at the top.
-        let edge = j.climb.on.map_or(j.grounded, |i| {
+        let edge = j.climb.on.map_or(j.player.grounded, |i| {
             let p = perch(i);
             let right = Quat::from_rotation_y(j.look.bearing()) * Vec3::X;
-            (j.feet - p.at).dot(right) > p.size * 0.35
+            (j.player.feet - p.at).dot(right) > p.size * 0.35
         });
-        wait = if j.grounded { wait + 1 } else { 0 };
-        let jump = j.grounded && edge && wait > 8;
+        wait = if j.player.grounded { wait + 1 } else { 0 };
+        let jump = j.player.grounded && edge && wait > 8;
         // Only two places need the second jump and the hat.
         let tricks = matches!(j.climb.last, Some(3 | 7));
-        let again = tricks && second && !j.grounded && j.vertical_speed() < 0.3;
+        let again = tricks && second && !j.player.grounded && j.player.vertical_speed() < 0.3;
         if jump {
             second = true;
         }
@@ -114,7 +123,11 @@ fn holding_right_and_jumping_leads_all_the_way_up() {
             second = false;
         }
         tick(&mut j, stick, jump || again, tricks);
-        assert_eq!(j.climb.falls, 0, "Fell at {:?} {}", j.climb.last, j.feet);
+        assert_eq!(
+            j.climb.falls, 0,
+            "Fell at {:?} {}",
+            j.climb.last, j.player.feet
+        );
     }
     println!("Up in {:.1} s", ticks as f32 * DT);
 }
@@ -124,7 +137,11 @@ fn every_blossom_is_within_reach_and_two_need_the_hat() {
     for i in 0..TOP {
         let mut j = arrived();
         stand_on(&mut j, i);
-        assert!(hop(&mut j, i + 1, true), "{i} with tricks: {}", j.feet);
+        assert!(
+            hop(&mut j, i + 1, true),
+            "{i} with tricks: {}",
+            j.player.feet
+        );
         let mut j = arrived();
         stand_on(&mut j, i);
         // A plain jump without the second one is enough nearly everywhere.
@@ -140,8 +157,8 @@ fn a_grown_blossom_makes_every_gap_a_plain_jump() {
         j.tick += 100;
         let between = STEPS.len() + i;
         stand_on(&mut j, i);
-        assert!(hop(&mut j, between, false), "onto {i}: {}", j.feet);
-        assert!(hop(&mut j, i + 1, false), "from {i}: {}", j.feet);
+        assert!(hop(&mut j, between, false), "onto {i}: {}", j.player.feet);
+        assert!(hop(&mut j, i + 1, false), "from {i}: {}", j.player.feet);
     }
 }
 
@@ -150,7 +167,7 @@ fn falls_are_soft_and_bring_first_ina_and_then_a_blossom() {
     let mut j = arrived();
     for fall in 1..=5 {
         fall_from(&mut j, 2, Vec3::X * 2.);
-        assert!(!j.climb.lifted() && j.feet.y < 0.02);
+        assert!(!j.climb.lifted() && j.player.feet.y < 0.02);
         assert_eq!(j.climb.falls, fall);
         assert_eq!(j.climb.shown().is_some(), fall >= 3, "fall {fall}");
         assert_eq!(j.climb.grown[2].is_some(), fall >= 5);
@@ -170,7 +187,7 @@ fn falls_are_soft_and_bring_first_ina_and_then_a_blossom() {
     for _ in 0..300 {
         tick(&mut j, Vec2::ZERO, false, false);
     }
-    assert!(j.heart.companion.distance(j.feet) < 1.9);
+    assert!(j.heart.companion.distance(j.player.feet) < 1.9);
 }
 
 #[test]
@@ -179,10 +196,10 @@ fn a_fall_never_gets_fast() {
     stand_on(&mut j, 4);
     let mut landing = 0.;
     for _ in 0..600 {
-        let before = j.vertical_speed();
-        let way = towards(&j, j.feet - Vec3::X * 2.);
+        let before = j.player.vertical_speed();
+        let way = towards(&j, j.player.feet - Vec3::X * 2.);
         tick(&mut j, way, false, false);
-        if j.grounded && j.climb.on.is_none() {
+        if j.player.grounded && j.climb.on.is_none() {
             landing = before;
             break;
         }
@@ -197,19 +214,23 @@ fn above_the_resting_place_the_wind_carries_her_back_there() {
         fall_from(&mut j, from, Vec3::Z * 2.);
         assert!(j.climb.lifted(), "from {from}");
         assert_eq!(j.climb.falls, 1);
-        let mut last = j.feet;
+        let mut last = j.player.feet;
         let mut ticks = 0;
         while j.climb.lifted() {
             tick(&mut j, Vec2::X, true, false);
-            assert!(j.feet.distance(last) < 0.15, "Jerk at {}", j.feet);
+            assert!(
+                j.player.feet.distance(last) < 0.15,
+                "Jerk at {}",
+                j.player.feet
+            );
             // Around the crown and never through it
-            let q = (j.feet - TREE).xz() / HALF;
-            assert!(q.length() > 0.9, "{}", j.feet);
-            last = j.feet;
+            let q = (j.player.feet - TREE).xz() / HALF;
+            assert!(q.length() > 0.9, "{}", j.player.feet);
+            last = j.player.feet;
             ticks += 1;
         }
         assert!(ticks < 420, "{ticks} from {from}");
-        assert!(j.grounded && j.climb.on == Some(REST));
+        assert!(j.player.grounded && j.climb.on == Some(REST));
         assert_eq!(j.climb.falls, 1, "The wind forgets nothing");
     }
 }
@@ -225,14 +246,14 @@ fn a_missed_jump_from_the_resting_place_returns_but_the_way_down_is_free() {
     // Backwards or straight out she comes down to the grass.
     for way in [Vec3::NEG_Z, Vec3::NEG_X] {
         fall_from(&mut j, REST, way * 2.);
-        assert!(!j.climb.lifted() && j.feet.y < 0.02, "{way}");
-        assert!(j.feet.distance(crate::portal::CENTER) < 5.87);
+        assert!(!j.climb.lifted() && j.player.feet.y < 0.02, "{way}");
+        assert!(j.player.feet.distance(crate::portal::CENTER) < 5.87);
     }
     // And from the nest she may leave on every side.
     for a in 0..8 {
         let (sin, cos) = (a as f32 * PI / 4.).sin_cos();
         fall_from(&mut j, TOP, vec3(sin, 0., cos) * 2.);
-        assert!(!j.climb.lifted() && j.feet.y < 0.02);
+        assert!(!j.climb.lifted() && j.player.feet.y < 0.02);
         assert_eq!(j.climb.falls, 0);
     }
 }
@@ -279,7 +300,10 @@ fn the_view_turns_calmly_and_returns_to_the_front() {
         assert!(way.min(2. * PI - way) < 0.17, "{a}: {way}");
         if up && turn > 460 {
             let camera = Quat::from_rotation_y(j.look.bearing()) * Vec3::Z;
-            assert!((j.feet - TREE).dot(camera) > 1.8, "Tree in the way at {a}");
+            assert!(
+                (j.player.feet - TREE).dot(camera) > 1.8,
+                "Tree in the way at {a}"
+            );
         }
     }
     stand_on(&mut j, TOP);
@@ -303,8 +327,8 @@ fn she_hugs_ina_on_a_blossom_and_stays_there() {
         }
         assert_eq!(j.interaction(), Some(Interaction::Hug), "{i}");
         let bearing = j.look.bearing();
-        j.interact(Interaction::Hug, &mut crate::Menu::default());
-        assert_eq!(j.yaw, bearing);
+        j.interact(Interaction::Hug);
+        assert_eq!(j.player.yaw, bearing);
         j.steer(Vec2::X, Vec2::X, false, DT);
         assert!((j.look.bearing() - bearing).abs() < 0.02);
     }
@@ -379,7 +403,7 @@ fn trunk_and_crown_never_stand_in_the_way_of_the_camera() {
             for tilt in [-0.4, 0., 0.5] {
                 put(&mut j, perch(i).at);
                 j.turn_view(yaw as f32 * PI / 12. - PI, tilt);
-                let eye = turned(j.feet, &j).1;
+                let eye = turned(j.player.feet, &j).1;
                 assert!(
                     !within(eye, trunk) && !within(eye, CROWN),
                     "{i} {yaw}: {eye}"
@@ -420,13 +444,17 @@ fn wild_buttons_never_leave_her_stuck_or_lost() {
             tick(&mut j, stick, jump, hold);
             lifted = if j.climb.lifted() { lifted + 1 } else { 0 };
             assert!(lifted < 500, "Seed {seed} never comes back");
-            let far = (j.feet - crate::portal::CENTER).xz().length();
-            assert!(far < 7.2 && j.feet.y < 10., "Seed {seed} at {}", j.feet);
+            let far = (j.player.feet - crate::portal::CENTER).xz().length();
+            assert!(
+                far < 7.2 && j.player.feet.y < 10.,
+                "Seed {seed} at {}",
+                j.player.feet
+            );
         }
         for _ in 0..900 {
             tick(&mut j, Vec2::ZERO, false, false);
         }
-        assert!(j.grounded, "Seed {seed} hangs at {}", j.feet);
+        assert!(j.player.grounded, "Seed {seed} hangs at {}", j.player.feet);
     }
 }
 
@@ -443,13 +471,13 @@ fn clumsy_climbers_reach_the_nest_as_well() {
                 times.push(t as f32 * DT);
                 break;
             };
-            let way = perch(next).at - j.feet;
+            let way = perch(next).at - j.player.feet;
             // A full stick, up to 35 degrees beside the right way
-            let stick = towards(&j, j.feet + way.normalize_or(Vec3::X) * 2.);
+            let stick = towards(&j, j.player.feet + way.normalize_or(Vec3::X) * 2.);
             let stick = Vec2::from_angle(wrong).rotate(stick);
             let walks = j.climb.on.is_some() || way.xz().length() < 2.2;
             let mut jump = false;
-            if j.grounded {
+            if j.player.grounded {
                 wait -= 1;
                 if wait < 0 && walks {
                     // Too early or too late, and one time in four the second
@@ -467,7 +495,7 @@ fn clumsy_climbers_reach_the_nest_as_well() {
                 again -= 1;
                 jump = again == 0;
             }
-            let still = j.grounded && walks;
+            let still = j.player.grounded && walks;
             let (before, last) = (j.climb.falls, j.climb.last.map_or(0, level));
             tick(
                 &mut j,

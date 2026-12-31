@@ -17,7 +17,10 @@ impl Plugin for Building {
     fn build(&self, app: &mut App) {
         app.init_resource::<Pictures>()
             .add_systems(Startup, spawn)
-            .add_systems(FixedPostUpdate, solidify.before(PhysicsSystems::First))
+            .add_systems(
+                FixedPostUpdate,
+                solidify.in_set(crate::movement::Post::Solids),
+            )
             .add_systems(Update, present.after(Presenting));
     }
 }
@@ -57,7 +60,7 @@ enum Piece {
 struct Body(usize);
 
 /// Middle of the board on the wall behind the chest
-const BOARD: Vec3 = vec3(7.40, 2.46, 3.42);
+use super::{BOARD, CHEST_SIZE, HINGE};
 const CARD: f32 = 0.47;
 fn hook(card: usize) -> Vec3 {
     let (row, column) = ((card / 3) as f32, (card % 3) as f32);
@@ -146,8 +149,8 @@ fn spawn(
     ));
     commands.spawn((
         RigidBody::Static,
-        Collider::cuboid(1.34, 0.96, 0.84),
-        Transform::from_translation(CHEST + Vec3::Y * 0.48).with_rotation(turned),
+        Collider::cuboid(CHEST_SIZE.x, CHEST_SIZE.y, CHEST_SIZE.z),
+        Transform::from_translation(CHEST + Vec3::Y * (CHEST_SIZE.y / 2.)).with_rotation(turned),
     ));
     let wall = Quat::from_rotation_y(-FRAC_PI_2);
     commands.spawn((
@@ -186,9 +189,6 @@ fn spawn(
     }
 }
 
-/// Hinge of the lid above the foot of the chest
-const HINGE: Vec3 = vec3(0., 0.60, -0.37);
-
 /// Solid bodies follow the plan of the buildings. A part that comes to rest
 /// where Leonie stands waits until she has moved on.
 fn solidify(
@@ -206,7 +206,7 @@ fn solidify(
                 if *t != place {
                     *t = place;
                 }
-                if off && !game.bricks.crowds(body.0, game.feet) {
+                if off && !game.bricks.crowds(body.0, game.player.feet) {
                     commands.entity(entity).remove::<ColliderDisabled>();
                 }
             }
@@ -253,19 +253,19 @@ struct Eased {
 fn present(
     game: Res<Journey>,
     menu: Res<Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     camera: Single<&Transform, (With<Camera3d>, Without<Piece>)>,
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
     mut eased: Local<Eased>,
 ) {
     let Eased { light, cards, last } = &mut *eased;
     let bricks = &game.bricks;
-    let ahead = fixed.overstep_fraction();
+    let ahead = frame.fraction();
     let now = game.tick as f32 + ahead;
     let ticks = (now - *last).clamp(0., 10.);
     *last = now;
     let seconds = now * 0.01;
-    let step = game.previous.lerp(game.feet, ahead) - game.feet;
+    let step = game.player.previous.lerp(game.player.feet, ahead) - game.player.feet;
     let chosen = match game.interaction() {
         Some(Interaction::Lift(i)) if menu.page == Page::Playing && !bricks.slides(i) => Some(i),
         _ => None,
@@ -295,8 +295,8 @@ fn present(
                 if bricks.carried == Some(i) {
                     *t = game.carried_brick();
                     t.translation += step;
-                    if game.speed > 0.1 && game.grounded && !game.crawling() {
-                        t.translation.y += game.step.sin().abs() * 0.03;
+                    if game.player.speed > 0.1 && game.player.grounded && !game.crawling() {
+                        t.translation.y += game.player.step.sin().abs() * 0.03;
                     }
                 } else if let Some(pose) = bricks.pose(i, now) {
                     *t = pose;

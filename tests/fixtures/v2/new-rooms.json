@@ -1,0 +1,104 @@
+{
+  "version": 2,
+  "id": "p01",
+  "revision": 9,
+  "data": {
+    "Player": {
+      "aids": {
+        "late": true,
+        "early": true
+      },
+      "preferences": {
+        "device": "Keyboard",
+        "tips": true,
+        "look_speed": 100,
+        "invert_y": false,
+        "speech": true,
+        "text": true,
+        "music": "Normal",
+        "sounds": "Normal"
+      },
+      "checkpoint": "Awake",
+      "hearts": 5,
+      "rescues": 1,
+      "island": {
+        "here": false,
+        "dust": 0,
+        "bloomed": false,
+        "luna": false,
+        "home": false,
+        "gate": false,
+        "bear": false
+      },
+      "bricks": {
+        "places": [
+          {
+            "x": -2,
+            "z": 28,
+            "y": 0.0,
+            "turn": 0,
+            "loose": false
+          },
+          {
+            "x": -2,
+            "z": 28,
+            "y": 0.4,
+            "turn": 0,
+            "loose": false
+          },
+          {
+            "x": 8,
+            "z": 17,
+            "y": 0.0,
+            "turn": 0,
+            "loose": false
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "toys": [
+          [
+            3,
+            [
+              -4.4,
+              0.8,
+              8.07
+            ]
+          ],
+          [
+            5,
+            [
+              -11.2,
+              0.01,
+              18.2
+            ]
+          ]
+        ],
+        "stars": 16
+      },
+      "sand": {
+        "cakes": [],
+        "found": 0
+      }
+    }
+  }
+}

@@ -27,7 +27,7 @@ pub(super) fn directory() -> io::Result<PathBuf> {
         .ok_or_else(refused)?;
     let family = home.join("Library/Application Support/Leonie/Prototype-0.1");
     let requested = env::var_os("LEONIE_DATA_DIR");
-    if !cfg!(feature = "playtest") && requested.is_none() {
+    if !cfg!(any(feature = "playtest", feature = "content-dev")) && requested.is_none() {
         return Ok(family);
     }
     let family = resolved(&family)?;

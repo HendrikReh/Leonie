@@ -55,12 +55,17 @@ mats = {
     name: paint(name, roughness=rough)
     for name, rough in [("wiese", 0.95), ("rinde", 0.95), ("halm", 0.7), ("blüte", 0.85), ("blatt", 0.6), ("zauber", 0.3), ("filz", 0.95), ("plüsch", 0.95), ("lack", 0.25), ("fels", 0.9)]
 }
-WALK = 6.3
-HILL = vec(-0.2, 0, -0.9)
-DOOR = vec(-4.7, 0, -3.6)
-# Middle and half size: back, rump, shoulders. The head is glade::HEAD.
-BODIES = [((-0.20, 0, -0.10), (2.35, 1.95, 1.75)), ((-1.45, 0, 0.15), (1.35, 1.45, 1.35)), ((1.15, 0, 0.10), (1.35, 1.62, 1.35))]
-HEAD, HEAD_YAW = vec(1.75, 0.46, 1.30), 0.36
+sys.path.insert(0, str(HERE.parent / "spatial"))
+import locations
+layout = locations.load("glade")
+d = layout["dimensions"]
+WALK = d["WALK"]
+HILL, DOOR = vec(*d["HILL"]), vec(*d["DOOR"])
+# Blender builds the bear relative to the hill, gameplay uses the clearing origin.
+def relative(p):
+    return tuple(round(x-y, 6) for x,y in zip(p,d["HILL"]))
+BODIES = [(relative(p), tuple(r)) for p,r in layout["bodies"][:3]]
+HEAD, HEAD_YAW = vec(*relative(d["HEAD"])), d["HEAD_YAW"]
 SIDES = (-1, 1)
 BIG = 60.0
 

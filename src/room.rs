@@ -50,6 +50,7 @@ struct Kit<'w, 's, 'a> {
     heart: Handle<Mesh>,
     ring: Handle<Mesh>,
     parent: Option<Entity>,
+    area: Option<Entity>,
 }
 impl Kit<'_, '_, '_> {
     fn form(&mut self, mesh: Handle<Mesh>, at: Vec3, size: Vec3, c: u32, rot: Quat) -> Entity {
@@ -66,7 +67,7 @@ impl Kit<'_, '_, '_> {
                 .with_scale(size)
                 .with_rotation(rot),
         ));
-        if let Some(p) = self.parent {
+        if let Some(p) = self.parent.or(self.area) {
             item.insert(ChildOf(p));
         }
         item.id()
@@ -74,7 +75,7 @@ impl Kit<'_, '_, '_> {
     /// A model from Blender, placed like a primitive
     fn prop(&mut self, name: &'static str, t: Transform) -> Entity {
         let mut item = self.commands.spawn((Prop(name), t, Visibility::Inherited));
-        if let Some(p) = self.parent {
+        if let Some(p) = self.parent.or(self.area) {
             item.insert(ChildOf(p));
         }
         item.id()
@@ -115,6 +116,9 @@ impl Kit<'_, '_, '_> {
                 Visibility::Inherited,
             ))
             .id();
+        if let Some(area) = self.area {
+            self.commands.entity(e).insert(ChildOf(area));
+        }
         self.parent = Some(e);
         e
     }
@@ -196,7 +200,6 @@ pub fn build(
     mut meshes: ResMut<Assets<Mesh>>,
     mut paints: ResMut<Assets<Scenery>>,
     patterns: Res<Patterns>,
-    server: Res<AssetServer>,
 ) {
     commands.insert_resource(ClearColor(colour(0xffd5bd)));
     commands.insert_resource(GlobalAmbientLight {
@@ -237,6 +240,7 @@ pub fn build(
         heart: meshes.add(plump_heart()),
         ring: meshes.add(Torus::new(0.93, 1.)),
         parent: None,
+        area: None,
     };
     // The automatic camera looks in from outside. Single-sided panels
     // complete the reverse angle without hiding the room or casting shadows.
@@ -265,7 +269,7 @@ pub fn build(
     k.stuff = "filz";
     k.parent = None;
     k.commands.spawn((
-        WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("garten/Apfelgarten.glb"))),
+        crate::props::LocalScene("garten/Apfelgarten.glb"),
         Transform::from_translation(crate::garden::ORIGIN),
         passage::PartFx::GardenScenery,
     ));
@@ -277,12 +281,12 @@ pub fn build(
     glade::build(&mut k);
     k.parent = None;
     k.commands.spawn((
-        WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset("zimmer/Kinderzimmer.glb"))),
+        crate::props::LocalScene("zimmer/Kinderzimmer.glb"),
         home::Section::Bedroom,
     ));
     bedroom(&mut k);
     owl::build(&mut k);
-    home::build(&mut k, &server);
+    home::build(&mut k);
     characters(&mut k);
     for (i, p) in SPARKS.iter().enumerate() {
         let e = k.group("stardust", *p);
@@ -455,30 +459,7 @@ pub(crate) fn tent() -> Vec<(Vec3, Vec3)> {
 
 /// Solid boxes of the loft bed with its den, and the slide
 pub(crate) fn loft() -> [(Vec3, Vec3, Quat); 6] {
-    let flat = Quat::IDENTITY;
-    let side = |s: f32| {
-        [
-            (vec3(DEN + s * 2.22, 0.76, -3.), vec3(0.16, 1.52, 2.4), flat),
-            (
-                vec3(DEN + s * 1.52, 0.76, -1.89),
-                vec3(1.56, 1.52, 0.18),
-                flat,
-            ),
-        ]
-    };
-    let ([a, b], [c, d]) = (side(-1.), side(1.));
-    [
-        (vec3(DEN, BED - 0.15, -3.), vec3(4.6, 0.30, 2.4), flat),
-        a,
-        b,
-        c,
-        d,
-        (
-            vec3(SLIDE, BED * 0.5 - 0.04, EDGE + RUN * 0.5),
-            vec3(1.16, 0.1, BED.hypot(RUN)),
-            Quat::from_rotation_x(BED.atan2(RUN)),
-        ),
-    ]
+    LOFT.map(|(p, s, pitch)| (p, s, Quat::from_rotation_x(pitch)))
 }
 
 fn characters(k: &mut Kit) {

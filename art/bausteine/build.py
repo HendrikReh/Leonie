@@ -1,12 +1,10 @@
 """The chest in the bedroom with all parts to build with, and the picture cards.
 Rebuild with Blender -b --factory-startup --python art/bausteine/build.py
 
-The order of the parts, their sizes and the six pictures come from src/bricks.rs
-and src/bricks/cards.rs. Every part stands on its origin, its long side runs
+The order of the parts, their sizes and the six pictures come from art/spatial/layout/blocks.json. Every part stands on its origin, its long side runs
 along x. Six cubes spell LEONIE, a turn of the first three spells INA.
 """
 
-import re
 import sys
 from pathlib import Path
 
@@ -15,6 +13,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "art/spatial"))
+import locations
 sys.path.insert(0, str(HERE.parent / "welt"))
 from werkzeug import (  # noqa: E402
     F32,
@@ -41,10 +41,9 @@ from werkzeug import (  # noqa: E402
     vec,
 )
 
-U = 0.4
-code = (ROOT / "src/bricks.rs").read_text()
-SET = re.findall(r"\b(Cube|Beam|Pillar|Arch|Roof|Flag)\b", re.search(r"pub const SET.*?= \[(.*?)\];", code, re.S)[1])
-assert len(SET) == 24 and f"pub const U: f32 = {U};" in code
+layout = locations.load("blocks")
+U, SET = layout["U"], layout["SET"]
+assert len(SET) == 24
 
 fresh()
 rng = np.random.default_rng(24)
@@ -397,9 +396,7 @@ for kind in SET:
 # --- the chest ------------------------------------------------------------------
 
 W, D, H = 0.65, 0.40, 0.60  # half width, half depth, height of the box
-HINGE = vec(0, 0.60, -0.37)
-source = (ROOT / "src/bricks/show.rs").read_text()
-assert "const HINGE: Vec3 = vec3(0., 0.60, -0.37);" in source
+HINGE = vec(*layout["HINGE"])
 
 
 def board(d, lo, hi, tone, mat="holz", r=0.014, count=260):
@@ -542,8 +539,7 @@ export(out / "Bausteine.glb", HERE / "Bausteine.blend", uv=False)
 
 # --- the pictures --------------------------------------------------------------------
 
-text = (ROOT / "src/bricks/cards.rs").read_text()
-CARDS = [(name, [(k, int(x), int(h)) for k, x, h in re.findall(r"\((\w+), (\d+), (\d+)\)", body)]) for name, body in re.findall(r'Card \{ name: "(.+?)".*?parts: &\[(.*?)\] \}', text)]
+CARDS = [(c["name"], c["parts"]) for c in layout["cards"]]
 assert len(CARDS) == 6 and all(p for _, p in CARDS)
 WIDE = {"Beam": 3, "Arch": 4, "Roof": 2}
 TALL = {"Beam": 0.5, "Pillar": 2, "Arch": 2, "Flag": 2.25}

@@ -11,13 +11,13 @@ use crate::{
     glide::{floating, noise},
     home::{self, Door},
     homes,
+    location::Place,
     lumies::{Lumie, TRIO},
     luna,
     movement::{Goal, Interaction, MAX_BOUNCE},
     owl::Heard,
     play::Toy,
     playground::{self, Fun, Pendulum, Play},
-    sky::Place,
     voice::Line,
 };
 use bevy::{audio::Volume, prelude::*};
@@ -162,12 +162,12 @@ fn scale(i: usize) -> i32 {
 
 /// Loudness of something at a fixed place, 1 right beside it
 fn near(game: &Journey, p: Vec2, reach: f32) -> f32 {
-    1. / (1. + (game.feet.xz().distance(p) / reach).powi(2))
+    1. / (1. + (game.player.feet.xz().distance(p) / reach).powi(2))
 }
 
 /// What Leonie's shoes touch. The rugs and tiles follow the scripts in art/.
 fn ground(game: &Journey) -> Clip {
-    let p = game.feet.xz();
+    let p = game.player.feet.xz();
     let within = |p: Vec2, c: Vec2, half: Vec2| (p - c).abs().cmple(half).all();
     match Place::of(game) {
         Place::Island if game.climb.on.is_some() => Clip::StepSoft,
@@ -175,12 +175,12 @@ fn ground(game: &Journey) -> Clip {
         Place::Garden => {
             let q = p - vec2(garden::X, garden::Z);
             let slab = |x: f32, z: f32, r: f32| q.distance(vec2(x, z)) < r;
-            if garden::cap(game.feet).is_some() {
+            if garden::cap(game.player.feet).is_some() {
                 Clip::StepSoft
-            } else if playground::area(game.feet) {
-                if playground::in_sand(game.feet) {
+            } else if playground::area(game.player.feet) {
+                if playground::in_sand(game.player.feet) {
                     Clip::StepSand
-                } else if game.feet.y > 0.15 {
+                } else if game.player.feet.y > 0.15 {
                     Clip::StepWood
                 } else {
                     Clip::StepGrass
@@ -198,9 +198,9 @@ fn ground(game: &Journey) -> Clip {
         Place::Home => {
             if game.in_foam() {
                 Clip::Foam
-            } else if home::spring(game.feet).is_some() && game.feet.y > 0.4 {
+            } else if home::spring(game.player.feet).is_some() && game.player.feet.y > 0.4 {
                 Clip::StepSoft
-            } else if game.feet.y > 0.3 {
+            } else if game.player.feet.y > 0.3 {
                 Clip::StepWood
             } else if ((p - vec2(3.15, 6.42)) / vec2(0.86, 0.46)).length() < 1.
                 || ((p - vec2(-10.35, 17.06)) / vec2(0.62, 0.40)).length() < 1.
@@ -224,7 +224,7 @@ fn ground(game: &Journey) -> Clip {
                 Clip::StepSoft
             } else if game.crawling()
                 || game.inside()
-                || game.feet.y < 0.2 && within(p, vec2(0., 1.25), vec2(4.64, 2.43))
+                || game.player.feet.y < 0.2 && within(p, vec2(0., 1.25), vec2(4.64, 2.43))
             {
                 Clip::StepRug
             } else {
@@ -267,7 +267,6 @@ struct Seen {
     pulse: Option<u64>,
     impact: Option<u64>,
     travel: bool,
-    pickup: Option<u64>,
     landed: Option<u64>,
     bloom: Option<u64>,
     /// How brightly the bud glows, and whether the wind carries her up
@@ -305,13 +304,13 @@ impl Seen {
     fn of(game: &Journey) -> Self {
         Self {
             tick: game.tick,
-            feet: game.feet,
-            stride: (game.step / std::f32::consts::PI).floor() as i32,
-            fall: game.vertical_speed(),
-            grounded: game.grounded,
+            feet: game.player.feet,
+            stride: (game.player.step / std::f32::consts::PI).floor() as i32,
+            fall: game.player.vertical_speed(),
+            grounded: game.player.grounded,
             airborne: game.airborne(),
             air_used: game.heart.air_used,
-            level: game.bounce.level,
+            level: game.player.bounce.level,
             slid: game.slide_progress().is_some_and(|s| s > 0.25),
             carried: game.bricks.carried,
             turn: game.bricks.turn,
@@ -333,19 +332,18 @@ impl Seen {
             picnic: game.garden.picnic_start,
             luna: game.luna_says().is_some()
                 || !game.passage.luna && game.nearby(garden::LUNA, 2.4),
-            pulse: game.heart.pulse.map(|p| p.0),
+            pulse: game.heart.pulse.map(|p| p.start),
             impact: game.magic.impact.map(|p| p.0),
-            travel: game.passage.start.is_some(),
-            pickup: game.passage.pickup,
+            travel: game.passage.start().is_some(),
             landed: game.passage.landed,
             bloom: game.passage.bloom_tick,
             glimmer: game.glimmer(0.),
             rising: game.rising(),
             lifted: game.climb.lifted(),
-            step: game.climb.step().filter(|_| game.passage.island),
+            step: game.climb.step().filter(|_| game.passage.island()),
             helpers: game.climb.helpers(),
-            island: game.passage.island,
-            glade: game.passage.glade,
+            island: game.passage.island(),
+            glade: game.passage.glade(),
             swings: game.playground.swings,
             fun: game.playground.fun.map(|f| f.0),
             cakes: game.playground.sand.cakes.last().map(|c| c.born),
@@ -370,6 +368,7 @@ impl Seen {
 
 #[derive(Resource, Default)]
 struct Ear {
+    cut: bool,
     seen: Option<Seen>,
     /// Sounds that start a little later
     waiting: Vec<(u64, Cue)>,
@@ -413,14 +412,15 @@ impl Ear {
             self.playground(game, &was, &now);
             self.games(game, &was, &now);
             self.creatures(game, &was, &now, speaking);
-            if let Some(t) = game.meeting() {
-                self.meeting(game, t);
-            }
-            if let Some(t) = game.moving() {
-                self.house(game, t);
-            }
-            if let Some(t) = game.opening() {
-                self.gate(game, t);
+            if let Some(run) = game.story {
+                use crate::timeline::Scene;
+                let t = game.tick - run.start;
+                match run.scene {
+                    Scene::Luna => self.meeting(game, t),
+                    Scene::MoveIn => self.house(game, t),
+                    Scene::Gate => self.gate(game, t),
+                    Scene::Bear | Scene::Awakening => {} // handled by the wood and paired rig
+                }
             }
             self.wood(game);
             self.owl(game);
@@ -428,7 +428,21 @@ impl Ear {
         self.seen = Some(now);
     }
 
+    fn take_cut(&mut self, game: &Journey) -> bool {
+        // A skip in PreUpdate can resume playback on a frame without a
+        // fixed tick. Discard old sounds before unpausing any sink.
+        if self
+            .seen
+            .as_ref()
+            .is_some_and(|seen| seen.tick != game.tick)
+        {
+            self.settle(Seen::of(game));
+        }
+        std::mem::take(&mut self.cut)
+    }
+
     fn settle(&mut self, now: Seen) {
+        self.cut = true;
         self.waiting.clear();
         self.heard.clear();
         self.pushed = 0;
@@ -500,7 +514,7 @@ impl Ear {
         if game.passing() == Some(20) {
             self.play(Cue::new(Clip::Through));
         }
-        if !game.passage.glade {
+        if !game.passage.glade() {
             return;
         }
         for i in 0..glade::FLOWERS {
@@ -577,7 +591,7 @@ impl Ear {
         } else if now.stride != was.stride && now.grounded && game.riding().is_none() {
             // Left and right shoe never sound quite the same.
             let foot = 0.96 + 0.05 * (now.stride & 1) as f32 + 0.05 * noise(now.stride as u32);
-            let mut cue = Cue::new(ground(game)).gain((0.45 + 0.11 * game.speed).min(1.));
+            let mut cue = Cue::new(ground(game)).gain((0.45 + 0.11 * game.player.speed).min(1.));
             cue.speed = foot * if game.crawling() { 0.84 } else { 1. };
             self.play(cue);
         }
@@ -892,15 +906,22 @@ impl Ear {
 
     fn magic(&mut self, game: &Journey, was: &Seen, now: &Seen) {
         let tick = now.tick;
-        if now.pulse.is_some() && now.pulse != was.pulse {
-            self.play(Cue::new(if game.magic.big {
-                Clip::BigWave
-            } else {
-                Clip::Wave
+        if now.pulse != was.pulse
+            && let Some(wave) = game.heart.pulse
+        {
+            use crate::content::Sound;
+            self.play(Cue::new(match wave.mode.sound {
+                Sound::Wave => Clip::Wave,
+                Sound::BigWave => Clip::BigWave,
             }));
         }
         // The sound swells until the big wave leaves her hands.
-        let start = enchantment::CHARGE.saturating_sub(62).max(1);
+        let start = game
+            .content
+            .stone
+            .charge_ticks
+            .saturating_sub(game.content.stone.charge_lead)
+            .max(1);
         if game.magic.press.is_some_and(|p| tick == p + start) {
             self.play(Cue::new(Clip::Charge));
         }
@@ -939,10 +960,6 @@ impl Ear {
         }
         if now.travel && !was.travel || was.island && !now.island && !now.glade {
             self.play(Cue::new(Clip::Portal));
-        }
-        if now.pickup.is_some() && now.pickup != was.pickup {
-            let count = game.passage.dust.count_ones() as usize;
-            self.play(Cue::new(Clip::Dust).tone(scale(count.max(1) - 1)));
         }
         if now.landed.is_some() && now.landed != was.landed {
             self.play(Cue::new(Clip::Land));
@@ -1010,7 +1027,7 @@ impl Ear {
 
 /// 0 on the grass of the island, 1 in the nest
 fn high(game: &Journey) -> f32 {
-    ((game.feet.y - 2.) / 4.).clamp(0., 1.)
+    ((game.player.feet.y - 2.) / 4.).clamp(0., 1.)
 }
 
 /// How loud a loop should be here and now
@@ -1158,17 +1175,44 @@ struct Fade(f32);
 pub struct Sounds;
 impl Plugin for Sounds {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Ear>()
+        app.add_plugins(Listening)
             .init_resource::<Duck>()
             .init_resource::<Bank>()
-            .add_systems(FixedPostUpdate, hear)
             .add_systems(Update, (duck, effects, clicks, airs, music).chain());
     }
 }
 
-fn hear(game: Res<Journey>, menu: Res<Menu>, mut ear: ResMut<Ear>, lines: Query<&Line>) {
+/// Fixed-tick cue decisions. Playback and device access live in Sounds.
+pub(crate) struct Listening;
+impl Plugin for Listening {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Ear>()
+            .add_systems(FixedPostUpdate, hear.in_set(crate::movement::Post::Observe));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn take_dust_cues(world: &mut World) -> usize {
+    world
+        .resource_mut::<Ear>()
+        .heard
+        .drain(..)
+        .filter(|cue| cue.clip == Clip::Dust)
+        .count()
+}
+
+fn hear(
+    game: Res<Journey>,
+    menu: Res<Menu>,
+    mut ear: ResMut<Ear>,
+    lines: Query<&Line>,
+    mut rewards: MessageReader<crate::portal::DustCollected>,
+) {
     if menu.page == Page::Playing {
         ear.listen(&game, !lines.is_empty());
+        for reward in rewards.read() {
+            ear.play(Cue::new(Clip::Dust).tone(scale(reward.total as usize - 1)));
+        }
     }
 }
 
@@ -1203,8 +1247,9 @@ fn effects(
 ) {
     let level = profiles.prefs().sounds.gain() * duck.sounds;
     let paused = menu.paused();
+    let cut = ear.take_cut(&game);
     for (entity, mut effect, sink) in &mut playing {
-        if !paused && menu.page != Page::Playing || level == 0. {
+        if cut || (!paused && menu.page != Page::Playing) || level == 0. {
             commands.entity(entity).despawn();
             continue;
         }
@@ -1240,43 +1285,77 @@ fn effects(
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum MenuValue {
+    Profile(usize),
+    Settings(crate::settings::Aids, crate::settings::Preferences),
+    None,
+}
+
+#[derive(Clone, Copy)]
+struct MenuState {
+    page: Page,
+    cursor: usize,
+    value: MenuValue,
+}
+
+impl MenuState {
+    fn read(menu: &Menu, profiles: &Profiles) -> Self {
+        let value = match menu.page {
+            Page::Title => MenuValue::Profile(profiles.active),
+            Page::Options => MenuValue::Settings(profiles.aids(), profiles.prefs()),
+            _ => MenuValue::None,
+        };
+        Self {
+            page: menu.page,
+            cursor: menu.cursor,
+            value,
+        }
+    }
+
+    /// The displayed strings and their translation never participate in feedback.
+    fn change(self, was: Self) -> Option<Clip> {
+        let depth = |page: Page| match page {
+            Page::Playing => 0,
+            Page::Title | Page::Pause => 1,
+            Page::Options => 2,
+        };
+        if self.page != was.page {
+            return Some(
+                if depth(self.page) > depth(was.page) || was.page == Page::Title {
+                    Clip::MenuOk
+                } else {
+                    Clip::MenuBack
+                },
+            );
+        }
+        if self.page == Page::Playing {
+            return None;
+        }
+        if self.value != was.value {
+            return Some(Clip::MenuOk);
+        }
+        (self.cursor != was.cursor).then_some(Clip::MenuMove)
+    }
+}
+
 fn clicks(
     mut commands: Commands,
     menu: Res<Menu>,
     profiles: Res<Profiles>,
     time: Res<Time<Real>>,
     mut bank: ResMut<Bank>,
-    mut last: Local<Option<(Page, usize, String)>>,
+    mut last: Local<Option<MenuState>>,
     mut quiet: Local<f32>,
 ) {
     *quiet -= time.delta_secs();
-    let rows = menu.entries(&profiles).concat();
-    let now = (menu.page, menu.cursor, rows);
-    let Some(was) = last.replace(now) else {
+    let now = MenuState::read(&menu, &profiles);
+    let Some(clip) = last.replace(now).and_then(|was| now.change(was)) else {
         return;
     };
-    let now = last.as_ref().unwrap();
-    let depth = |page: Page| match page {
-        Page::Playing => 0,
-        Page::Title | Page::Pause => 1,
-        Page::Options => 2,
-    };
-    let clip = if now.0 != was.0 {
-        if depth(now.0) > depth(was.0) || was.0 == Page::Title {
-            Clip::MenuOk
-        } else {
-            Clip::MenuBack
-        }
-    } else if now.0 == Page::Playing {
+    if clip == Clip::MenuMove && *quiet > 0. {
         return;
-    } else if now.2 != was.2 {
-        // Turning a row answers with the loudness that was just chosen.
-        Clip::MenuOk
-    } else if now.1 != was.1 && *quiet <= 0. {
-        Clip::MenuMove
-    } else {
-        return;
-    };
+    }
     *quiet = 0.07;
     let level = profiles.prefs().sounds.gain();
     if level > 0. {
@@ -1381,7 +1460,7 @@ fn music(
     let dt = time.delta_secs().min(0.1);
     let level = profiles.prefs().music.gain();
     // In the pause it can only be heard while its loudness is being chosen.
-    let trying = menu.page == Page::Options && menu.cursor == OPTION_MUSIC;
+    let trying = menu.page == Page::Options && menu.editor.is_none() && menu.cursor == OPTION_MUSIC;
     let on = level > 0. && (!menu.paused() || trying);
     if !menu.paused() {
         band.follow(tune(&menu, &game), dt);
@@ -1496,6 +1575,36 @@ mod tests {
     }
 
     #[test]
+    fn only_semantic_menu_changes_click() {
+        let mut menu = Menu::default();
+        let mut p = Profiles::default();
+        let title = MenuState::read(&menu, &p);
+        // A different "continue" label alone must stay silent.
+        let labels = menu.entries(&p);
+        p.progress[0] = crate::settings::Progress::Stone;
+        assert_ne!(menu.entries(&p), labels);
+        assert_eq!(MenuState::read(&menu, &p).change(title), None);
+        p.active = 1;
+        let switched = MenuState::read(&menu, &p);
+        assert_eq!(switched.change(title), Some(Clip::MenuOk));
+        menu.open(Page::Options);
+        let options = MenuState::read(&menu, &p);
+        assert_eq!(options.change(switched), Some(Clip::MenuOk));
+        menu.cursor = 1;
+        let moved = MenuState::read(&menu, &p);
+        assert_eq!(moved.change(options), Some(Clip::MenuMove));
+        p.slots[1].early = false;
+        let adjusted = MenuState::read(&menu, &p);
+        assert_eq!(adjusted.change(moved), Some(Clip::MenuOk));
+        p.preferences[1].invert_y = true;
+        assert_eq!(
+            MenuState::read(&menu, &p).change(adjusted),
+            Some(Clip::MenuOk)
+        );
+        assert_eq!(title.change(adjusted), Some(Clip::MenuBack));
+    }
+
+    #[test]
     fn a_new_or_loaded_game_starts_without_a_burst() {
         let mut game = Journey::default();
         let mut ear = attentive(&game);
@@ -1515,10 +1624,12 @@ mod tests {
 
     #[test]
     fn foam_and_chain_are_heard_once() {
-        let mut game = Journey::default();
-        game.tick = 1000;
-        game.grounded = true;
-        game.feet = vec3(3.1, 0.01, 6.1);
+        let mut game = Journey {
+            tick: 1000,
+            ..default()
+        };
+        game.player.grounded = true;
+        game.player.feet = vec3(3.1, 0.01, 6.1);
         let mut ear = attentive(&game);
         game.hop_in();
         let mut heard = vec![];
@@ -1535,9 +1646,11 @@ mod tests {
         game.hop_out(Vec2::ZERO);
         assert!(pass(&mut ear, &mut game).contains(&Clip::Foam));
         // The chain in the guest toilet
-        let mut game = Journey::default();
-        game.tick = 1000;
-        game.feet = vec3(-10.35, 0.01, 17.);
+        let mut game = Journey {
+            tick: 1000,
+            ..default()
+        };
+        game.player.feet = vec3(-10.35, 0.01, 17.);
         let mut ear = attentive(&game);
         game.flush(0);
         let heard: Vec<_> = (0..500).flat_map(|_| pass(&mut ear, &mut game)).collect();
@@ -1547,10 +1660,12 @@ mod tests {
     #[test]
     fn washing_hands_and_the_shower_sound_from_start_to_end() {
         let count = |heard: &[Clip], clip| heard.iter().filter(|c| **c == clip).count();
-        let mut game = Journey::default();
-        game.tick = 1000;
-        game.grounded = true;
-        game.feet = vec3(4.8, 0.01, 6.75);
+        let mut game = Journey {
+            tick: 1000,
+            ..default()
+        };
+        game.player.grounded = true;
+        game.player.feet = vec3(4.8, 0.01, 6.75);
         let mut ear = attentive(&game);
         game.settle(crate::wash::Stay::Basin(1));
         let (mut heard, mut loud) = (vec![], 0);
@@ -1563,7 +1678,7 @@ mod tests {
         assert_eq!(count(&heard, Clip::Clean), 1, "{heard:?}");
         assert!(count(&heard, Clip::Foam) > 2 && loud > 200);
         assert_eq!(air(Clip::TapAir, &game), 0.);
-        game.feet = crate::wash::TRAY.extend(0.01).xzy();
+        game.player.feet = crate::wash::TRAY.extend(0.01).xzy();
         game.turn_shower();
         assert!(pass(&mut ear, &mut game).contains(&Clip::Faucet));
         (0..60).for_each(|_| _ = pass(&mut ear, &mut game));
@@ -1572,6 +1687,23 @@ mod tests {
         assert!(pass(&mut ear, &mut game).contains(&Clip::Faucet));
         game.tick += 60;
         assert_eq!(air(Clip::ShowerAir, &game), 0.);
+    }
+
+    #[test]
+    fn skipping_silences_effects_even_before_the_next_fixed_tick() {
+        let mut game = Journey::checkpoint(false);
+        game.start_scene();
+        let mut ear = attentive(&game);
+        ear.take_cut(&game);
+        ear.play(Cue::new(Clip::Bloom));
+        ear.later(&game, 120, Cue::new(Clip::Bloom));
+        assert!(!ear.take_cut(&game));
+        let mut profiles = Profiles::default();
+        profiles.progress[0] = crate::settings::Progress::Awake;
+        assert!(game.skip_story(&profiles));
+        assert!(ear.take_cut(&game));
+        assert!(ear.heard.is_empty() && ear.waiting.is_empty());
+        assert!(!ear.take_cut(&game));
     }
 
     #[test]
@@ -1602,22 +1734,22 @@ mod tests {
             (garden::at(6.95, 0.01, 6.4), Clip::StepWood),
             (garden::CAPS[1], Clip::StepSoft),
         ] {
-            game.feet = feet;
+            game.player.feet = feet;
             assert_eq!(ground(&game), clip, "{feet}");
         }
-        game.feet = garden::at(3., 0.01, 3.5);
-        game.speed = 5.;
+        game.player.feet = garden::at(3., 0.01, 3.5);
+        game.player.speed = 5.;
         let mut ear = attentive(&game);
         let mut steps = 0;
         for _ in 0..200 {
-            game.step += game.speed * 0.01 * 3.2;
+            game.player.step += game.player.speed * 0.01 * 3.2;
             steps += pass(&mut ear, &mut game).len();
         }
-        assert_eq!(steps, (game.step / std::f32::consts::PI) as usize);
+        assert_eq!(steps, (game.player.step / std::f32::consts::PI) as usize);
         // In the air her feet touch nothing.
-        game.grounded = false;
+        game.player.grounded = false;
         for _ in 0..100 {
-            game.step += 0.16;
+            game.player.step += 0.16;
             assert!(pass(&mut ear, &mut game).is_empty());
         }
     }
@@ -1629,7 +1761,7 @@ mod tests {
         let mut last = 0.;
         // The first cube goes to the floor, three more on top of it.
         for storey in 0..4 {
-            game.feet = vec3(1.4, 0.01, 1.);
+            game.player.feet = vec3(1.4, 0.01, 1.);
             game.bricks.fetch();
             assert_eq!(pass(&mut ear, &mut game), [Clip::BlockUp]);
             game.build(false);
@@ -1655,7 +1787,7 @@ mod tests {
     #[test]
     fn doors_and_ladder_are_heard_where_they_are() {
         let mut game = Journey::default();
-        game.feet = vec3(-14.6, 0.01, -3.);
+        game.player.feet = vec3(-14.6, 0.01, -3.);
         let mut ear = attentive(&game);
         game.home.toggle(Door::Glass);
         game.tick += 1;
@@ -1702,14 +1834,14 @@ mod tests {
         let mut last = 0.;
         for step in [0, 2, 4, 6, 8] {
             let mut game = Journey::checkpoint(true);
-            game.passage.island = true;
+            game.passage.route = crate::location::Route::Island;
             game.passage.bloomed = true;
             game.passage.luna = true;
-            game.feet = crate::climb::perch(step).at + Vec3::Y * 0.01;
+            game.player.feet = crate::climb::perch(step).at + Vec3::Y * 0.01;
             game.arrive(step);
             let mut ear = attentive(&game);
             game.leap(Vec3::Y * 5.);
-            game.grounded = false;
+            game.player.grounded = false;
             game.tick += 1;
             ear.listen(&game, true);
             let cue = ear.heard.pop().unwrap();
@@ -1751,17 +1883,39 @@ mod tests {
     }
 
     #[test]
+    fn portal_and_clearing_mix_follow_the_camera_cut() {
+        let mut game = Journey::checkpoint(true);
+        let start = game.tick;
+        game.passage.route = crate::location::Route::Portal(start);
+        for (elapsed, garden, island) in [
+            (crate::portal::FLY - 1, 1., 0.),
+            (crate::portal::FLY, 0., 0.6),
+            (crate::portal::DESCEND, 0., 1.),
+        ] {
+            game.tick = start + elapsed;
+            assert_eq!(air(Clip::GardenAir, &game), garden);
+            assert_eq!(air(Clip::IslandAir, &game), island);
+        }
+        game.stage_glade(crate::glade::CENTER);
+        assert_eq!(air(Clip::IslandAir, &game), 0.);
+        assert_eq!(air(Clip::WoodAir, &game), 1.);
+        game.return_to_garden();
+        assert_eq!(air(Clip::WoodAir, &game), 0.);
+        assert_eq!(air(Clip::GardenAir, &game), 1.);
+    }
+
+    #[test]
     fn every_place_has_its_tune_but_a_threshold_does_not_flicker() {
         let mut menu = Menu::default();
         let mut game = Journey::default();
         assert_eq!(tune(&menu, &game), Some(Tune::Title));
         menu.open(Page::Playing);
         assert_eq!(tune(&menu, &game), Some(Tune::Room));
-        game.feet = vec3(-11., 0.01, 0.4);
+        game.player.feet = vec3(-11., 0.01, 0.4);
         assert_eq!(tune(&menu, &game), Some(Tune::Home));
-        game.feet = garden::GATE;
+        game.player.feet = garden::GATE;
         assert_eq!(tune(&menu, &game), Some(Tune::Garden));
-        game.passage.island = true;
+        game.passage.route = crate::location::Route::Island;
         assert_eq!(tune(&menu, &game), Some(Tune::Island));
 
         let mut band = Band::default();

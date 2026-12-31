@@ -1,0 +1,21 @@
+(
+    schema: 1,
+    id: Garden,
+    model: "garten/Apfelgarten.glb",
+    anchor: "Apfelholz",
+    spawn: ReturnAt,
+    camera: (0.0, 5.05, 9.62),
+    ability: Heartstone,
+    prompt: BubbleWave,
+    rescue: (object: FipsBubble, reward: Fips),
+    // Mandatory prerequisites for this slice, starting with the awakened stone.
+    route: [
+        (id: RescueFips, requires: [], grants: Fips),
+        (id: FlyToTree, requires: [Fips], grants: Landing),
+        (id: Bloom, requires: [Landing], grants: Blossoms),
+        (id: MeetLuna, requires: [Blossoms], grants: Luna),
+        (id: Settle, requires: [Luna], grants: Home),
+        (id: OpenGate, requires: [Home], grants: Gate),
+        (id: Cross, requires: [Gate], grants: Clearing),
+    ],
+)

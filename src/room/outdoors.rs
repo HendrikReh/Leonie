@@ -40,7 +40,10 @@ pub(crate) fn animate(
     game: Res<Journey>,
     mut items: Query<(&Motion, &mut Transform, &mut Visibility), Without<Part>>,
 ) {
-    if !game.outside() && !game.in_home() {
+    if !matches!(
+        game.location().place,
+        crate::location::Place::Garden | crate::location::Place::Home
+    ) {
         return;
     }
     let g = &game.garden;
@@ -104,13 +107,14 @@ pub(crate) fn animate(
             }
             Motion::Blossom(i) => {
                 let start = 8.9 + i as f32 * 0.13;
-                let wave = game.heart.pulse.map_or(0., |(tick, origin)| {
-                    let distance = t.translation.xz().distance(origin.xz());
-                    let radius = if game.magic.big { 5.5 } else { 3. };
+                let wave = game.heart.pulse.map_or(0., |wave| {
+                    let distance = t.translation.xz().distance(wave.origin.xz());
+                    let radius = wave.mode.radius;
                     if distance > radius {
                         return 0.;
                     }
-                    let since = age(Some(tick)) - distance * 1.55 / radius;
+                    let since =
+                        age(Some(wave.start)) - distance * (wave.duration as f32 * 0.01) / radius;
                     (since.clamp(0., 0.6) * PI / 0.6).sin()
                 });
                 let scale = ease(s, start, start + 0.64) * (1. + wave * 0.68);
@@ -142,18 +146,19 @@ pub(crate) fn animate(
                     .lerp(at(-8.25, 0., -2.85), ((f - 0.39) * 1.64).max(0.));
                 t.translation.y = 0.05 + 0.30 * (f * PI * 7.).sin().abs();
                 t.rotation = Quat::from_rotation_y(
-                    (game.feet.x - t.translation.x).atan2(game.feet.z - t.translation.z),
+                    (game.player.feet.x - t.translation.x)
+                        .atan2(game.player.feet.z - t.translation.z),
                 );
             }
             Motion::Frog => {
                 let f = age(g.frog_start);
                 let u = (f / 0.55).min(1.) * (1. - ((f - 1.35) / 0.55).clamp(0., 1.));
                 let spot = POND + Vec3::new(0., 0.12, 0.);
-                t.translation =
-                    spot.lerp(game.feet + Vec3::Y * 1.39, u) + Vec3::Y * (u * (1. - u) * 3.4);
+                t.translation = spot.lerp(game.player.feet + Vec3::Y * 1.39, u)
+                    + Vec3::Y * (u * (1. - u) * 3.4);
             }
             Motion::Rabbit(base) => {
-                let near = game.feet.xz().distance(base.xz()) < 2.6;
+                let near = game.player.feet.xz().distance(base.xz()) < 2.6;
                 let leap = if near {
                     (now * 5. + base.x).sin().abs()
                 } else {
@@ -202,7 +207,7 @@ pub(crate) fn animate(
                     * Quat::from_rotation_z(0.03 * (now * 0.9 + phase).sin());
             }
             Motion::Butterfly(p) => {
-                let rise = (2.6 - p.xz().distance(game.feet.xz())).max(0.);
+                let rise = (2.6 - p.xz().distance(game.player.feet.xz())).max(0.);
                 t.translation = p + Vec3::new(
                     0.47 * (now * 2. + p.z).sin(),
                     rise * 0.5 + 0.18 * (now * 3. + p.x).sin(),
@@ -269,16 +274,28 @@ pub(super) fn build(k: &mut Kit) {
     k.parent = None;
     // The exported garden is centred at garden::ORIGIN. These gameplay
     // colliders stay independent of the grass and the sculpted trunk.
-    k.solid(at(0., -0.16, 0.), Vec3::new(20., 0.32, 16.));
+    for &(p, size) in GARDEN_SOLIDS {
+        k.solid(p, size);
+    }
+    k.area = Some(
+        k.commands
+            .spawn((
+                Name::new("garden.props"),
+                Transform::IDENTITY,
+                Visibility::Inherited,
+                passage::PartFx::GardenScenery,
+            ))
+            .id(),
+    );
     tree(k);
     corners(k);
+    k.area = None;
     enchanted::build(k);
     super::lumies::build(k);
     k.parent = None;
 }
 fn tree(k: &mut Kit) {
     k.parent = None;
-    k.solid(TREE, Vec3::new(1.63, 5.4, 1.52));
     for (side, name) in [(-1., "WurzelL"), (1., "WurzelR")] {
         let root = k.prop(
             name,
@@ -371,8 +388,6 @@ fn tree(k: &mut Kit) {
 
 fn corners(k: &mut Kit) {
     // Shed, hedgerow and the hidden route behind it are part of the scenery.
-    k.solid(SHED, Vec3::new(3.12, 4.9, 2.35));
-    k.solid(at(-6.12, 0.33, 2.), Vec3::new(3.22, 0.66, 0.72));
     object(k, "garden.luna", LUNA, Motion::Cat);
     k.prop("Luna", Transform::IDENTITY);
     k.parent = None;

@@ -49,6 +49,15 @@ pub(super) enum Data {
     },
 }
 
+impl Data {
+    pub(super) fn version(&self) -> u32 {
+        if matches!(self, Self::Player{preferences,..} if !preferences.bindings.is_default()) {
+            3
+        } else {
+            2
+        }
+    }
+}
 impl Profiles {
     pub(super) fn snapshot(&self, id: Id) -> Data {
         if id == Id::Global {
@@ -106,20 +115,23 @@ pub(super) struct Record {
 }
 impl Record {
     pub fn initial(id: Id, profiles: &Profiles) -> Self {
+        let data = profiles.snapshot(id);
         Self {
-            version: 2,
+            version: data.version(),
             id,
             revision: 1,
-            data: profiles.snapshot(id),
+            data,
         }
     }
     pub fn valid_for(&self, id: Id) -> bool {
-        self.version == 2
+        self.version == self.data.version()
             && self.id == id
             && self.revision > 0
             && match &self.data {
                 Data::Global { active } => id == Id::Global && *active != Id::Global,
-                Data::Player { .. } => id != Id::Global,
+                Data::Player { preferences, .. } => {
+                    id != Id::Global && preferences.bindings.valid()
+                }
             }
     }
 }
@@ -130,7 +142,7 @@ impl Record {
         let json: serde_json::Value =
             serde_json::from_slice(bytes).map_err(|_| Problem::Damaged)?;
         match json.get("version") {
-            Some(v) if v == 2 => {}
+            Some(v) if v == 2 || v == 3 => {}
             Some(_) => return Err(Problem::Unsupported),
             None => return Err(Problem::Damaged),
         }
@@ -155,7 +167,7 @@ impl Record {
     }
 }
 
-// V1 intentionally supplies defaults. V2 requires every field, including
+// V1 intentionally supplies defaults. V2 and V3 require every field, including
 // nullable bricks and all nested fields. Float formatting may differ.
 fn same_fields(a: &serde_json::Value, b: &serde_json::Value) -> bool {
     use serde_json::Value::*;

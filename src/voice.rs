@@ -25,11 +25,19 @@ macro_rules! lines {
             fn personal_file(self) -> Option<&'static str> {
                 match self { $(Self::$id => (stringify!($speaker) == "Leonie").then_some(concat!(stringify!($id), ".wav")),)+ }
             }
-            fn clip(self) -> AudioSource {
-                let bytes: &[u8] = match self {
+            fn bytes(self) -> &'static [u8] {
+                match self {
                     $(Self::$id => include_bytes!(concat!("../assets/voices/", stringify!($id), ".ogg")),)+
-                };
-                AudioSource { bytes: bytes.into() }
+                }
+            }
+            pub(crate) fn ticks(self)->Option<u64> {
+                match self { $(Self::$id => {
+                    static LENGTH: std::sync::OnceLock<Option<u64>>=std::sync::OnceLock::new();
+                    *LENGTH.get_or_init(||vorbis_ticks(self.bytes()))
+                },)+ }
+            }
+            fn clip(self)->AudioSource {
+                AudioSource { bytes:self.bytes().into() }
             }
         }
     };
@@ -327,35 +335,42 @@ impl Line {
     }
 
     pub fn hint(game: &Journey) -> Option<Self> {
+        Self::hint_for(game, &game.available())
+    }
+
+    pub(crate) fn hint_for(game: &Journey, choices: &crate::actions::Available) -> Option<Self> {
         use Interaction as I;
-        if game.on_stage() || game.passage.start.is_some() || game.in_round() {
+        if game.on_stage() || game.passage.start().is_some() || game.in_round() {
             return None;
         }
         if game.carried() {
             return None;
         }
-        if game.crawling() && game.interaction().is_none() {
+        if game.crawling() && choices.primary.is_none() {
             return Some(Self::Den);
         }
         if let Some(line) = game.garden_hint() {
             return Some(line);
         }
-        if game.heart.pulse.is_some_and(|(t, _)| game.tick - t < 145)
+        if game
+            .heart
+            .pulse
+            .is_some_and(|wave| game.tick - wave.start < 145)
             && game.goal != Goal::Hug
-            && game.interaction() == Some(I::Hug)
+            && choices.primary == Some(I::Hug)
         {
             return Some(Self::Magic);
         }
-        if game.wears_hat() && !game.grounded && game.riding().is_none() {
+        if game.wears_hat() && !game.player.grounded && game.riding().is_none() {
             return Some(Self::Fly);
         }
-        if let Some(action) = game.interaction() {
+        if let Some(action) = choices.primary {
             return match action {
                 I::Door(_) | I::Tub | I::Sit(_) | I::Flush(_) | I::Hands(_) | I::Shower => None,
                 I::Slide => Some(Self::Slide),
                 I::Up => Some(Self::Up),
                 I::Down => Some(Self::Down),
-                I::Pickup(_) if game.friends.next_choice(game.feet, 1).is_some() => {
+                I::Pickup(_) if choices.cycle == Some(crate::actions::Cycle::Friends) => {
                     Some(Self::Choose)
                 }
                 I::Pickup(_) => Some(Self::PickUp),
@@ -375,7 +390,7 @@ impl Line {
             };
         }
         if game.bricks.carried.is_some() {
-            return (game.grounded && !game.outside()).then_some(Self::Build);
+            return (game.player.grounded && !game.outside()).then_some(Self::Build);
         }
         if game.play_ride().is_some() {
             return None;
@@ -387,14 +402,19 @@ impl Line {
                 Self::Climb
             });
         }
-        if game.goal == Goal::Hug || game.outside() || (game.in_home() && game.bounce.level == 0) {
+        if game.goal == Goal::Hug
+            || game.outside()
+            || (game.in_home() && game.player.bounce.level == 0)
+        {
             return None;
         }
-        Some(if game.bounce.level == MAX_BOUNCE {
+        Some(if game.player.bounce.level == MAX_BOUNCE {
             Self::Bounce
-        } else if game.bounce.level > 0 {
+        } else if game.player.bounce.level > 0 {
             Self::Higher
-        } else if game.feet.y < 0.25 && game.feet.xz().distance(game.cat.position) < 1.38 {
+        } else if game.player.feet.y < 0.25
+            && game.player.feet.xz().distance(game.cat.position) < 1.38
+        {
             Self::Cat
         } else if game.awake() {
             return None;
@@ -414,6 +434,50 @@ impl Line {
     }
 }
 
+/// The last Vorbis granule is a sample count, independent of encoder padding.
+/// Read the packaged mono stream once per ID, without decoding it on the game thread.
+fn vorbis_ticks(bytes: &[u8]) -> Option<u64> {
+    if bytes.get(..4)? != b"OggS" {
+        return None;
+    }
+    let header = 27 + usize::from(*bytes.get(26)?);
+    if bytes.get(header..header + 7)? != b"\x01vorbis" {
+        return None;
+    }
+    let rate = u32::from_le_bytes(bytes.get(header + 12..header + 16)?.try_into().ok()?) as u64;
+    let last = bytes.windows(4).rposition(|w| w == b"OggS")?;
+    if bytes.get(last + 5)? & 4 == 0 || rate == 0 {
+        return None;
+    }
+    let samples = u64::from_le_bytes(bytes.get(last + 6..last + 14)?.try_into().ok()?);
+    let ticks = samples.checked_mul(100)?.div_ceil(rate);
+    (ticks > 0).then_some(ticks)
+}
+
+struct Recording {
+    source: AudioSource,
+    ticks: u64,
+}
+
+fn select_recording(
+    line: Line,
+    personal: Option<Recording>,
+    available: u64,
+    bundled: Option<u64>,
+) -> Option<(Recording, bool)> {
+    if let Some(take) = personal.filter(|take| take.ticks <= available) {
+        return Some((take, true));
+    }
+    let ticks = bundled.filter(|&ticks| ticks <= available)?;
+    Some((
+        Recording {
+            source: line.clip(),
+            ticks,
+        },
+        false,
+    ))
+}
+
 pub struct Voices;
 impl Plugin for Voices {
     fn build(&self, app: &mut App) {
@@ -429,7 +493,7 @@ impl Plugin for Voices {
 
 // A take is local to this Mac. Only Leonie's lines may be overridden.
 // Read on cue so a freshly approved take works without restarting the game.
-fn approved_take(line: Line, root: &std::path::Path) -> Option<AudioSource> {
+fn approved_take(line: Line, root: &std::path::Path) -> Option<Recording> {
     let file = line.personal_file()?;
     let approved = root.join("Stimmen");
     if approved.is_symlink() || root.is_symlink() {
@@ -448,7 +512,7 @@ fn approved_take(line: Line, root: &std::path::Path) -> Option<AudioSource> {
     personal_take(line, &old.join("Stimmen"))
 }
 
-fn personal_take(line: Line, folder: &std::path::Path) -> Option<AudioSource> {
+fn personal_take(line: Line, folder: &std::path::Path) -> Option<Recording> {
     use std::{fs, io::Cursor};
     if folder.is_symlink() {
         return None;
@@ -473,14 +537,19 @@ fn personal_take(line: Line, folder: &std::path::Path) -> Option<AudioSource> {
         .samples::<i16>()
         .try_fold(0, |peak, sample| sample.map(|s| peak.max(s.unsigned_abs())))
         .ok()?;
-    (peak > 100).then(|| AudioSource {
-        bytes: bytes.into(),
+    let ticks = u64::from(wav.duration()).div_ceil(240);
+    (peak > 100).then(|| Recording {
+        source: AudioSource {
+            bytes: bytes.into(),
+        },
+        ticks,
     })
 }
 
 #[derive(Default)]
 struct Narration {
     tick: u64,
+    scene: Option<(crate::timeline::Scene, u64)>,
     main: Option<Line>,
     main_due: u64,
     hint: Option<Line>,
@@ -594,7 +663,7 @@ impl Narration {
 fn speak(
     mut commands: Commands,
     menu: Res<Menu>,
-    game: Res<Journey>,
+    mut game: ResMut<Journey>,
     profiles: Res<Profiles>,
     mut sources: ResMut<Assets<AudioSource>>,
     playing: Query<(Entity, &Line, Option<&AudioSink>)>,
@@ -606,14 +675,38 @@ fn speak(
     if reset {
         *state = default();
     }
+    let scene = game.story.map(|run| (run.scene, run.start));
+    use crate::timeline::Scene;
+    // The nest hug starts before the gate takes control. Its line belongs
+    // to both beats and may finish during the opening movement.
+    let carry_hug = state.scene.is_none()
+        && matches!(scene, Some((Scene::Gate, _)))
+        && state.main == Some(game.cuddles.line.unwrap_or(Line::Love));
+    let cut = scene != state.scene && !carry_hug;
+    if cut {
+        // Skipping walks the fixed clock without polling the mixer. Suppress
+        // the same follow-up narration as an uninterrupted viewing.
+        match state.scene {
+            Some((Scene::Gate, _)) if game.passage.gate => {
+                state.heard.insert(Line::WoodGate);
+            }
+            Some((Scene::Luna, _)) if game.passage.luna => {
+                state.heard.insert(Line::ClimbUp);
+            }
+            _ => {}
+        }
+        state.main = None;
+        state.hint = None;
+    }
+    state.scene = scene;
     let next = if prefs.speech && menu.page == Page::Playing {
-        state.next(&game, prefs.tips, !playing.is_empty())
+        state.next(&game, prefs.tips, !cut && !playing.is_empty())
     } else {
         None
     };
     for (entity, line, sink) in &playing {
         let muted_hint = !prefs.tips && Some(*line) != state.main && line.personal_file().is_none();
-        if reset || next.is_some() || muted_hint || (game.scene() == Some(0)) {
+        if reset || next.is_some() || muted_hint || cut {
             if let Some(sink) = sink {
                 sink.stop();
             }
@@ -630,16 +723,23 @@ fn speak(
         let personal = profiles
             .voice_root()
             .and_then(|root| approved_take(line, root));
+        let tick = game.tick;
+        // A longer approved take can borrow silence, never the next speaker's time.
+        let budget = game
+            .story
+            .zip(game.story_cue())
+            .map_or(u64::MAX, |(run, cue)| run.start + cue.next - tick);
+        let Some((clip, _local)) = select_recording(line, personal, budget, line.ticks()) else {
+            return; // the caption still uses the typed line
+        };
+        if let Some(run) = &mut game.story {
+            run.voice = Some((line, tick + clip.ticks));
+        }
         #[cfg(feature = "playtest")]
-        println!(
-            "Speech: {line:?} personal={} {}",
-            personal.is_some(),
-            game.tick
-        );
-        let clip = personal.unwrap_or_else(|| line.clip());
+        println!("Speech: {line:?} personal={_local} {tick}");
         commands.spawn((
             line,
-            AudioPlayer::new(sources.add(clip)),
+            AudioPlayer::new(sources.add(clip.source)),
             PlaybackSettings::DESPAWN.with_volume(Volume::Linear(game.carries(line))),
         ));
     }
@@ -718,7 +818,7 @@ mod tests {
     #[test]
     fn cycling_every_toy_speaks_one_neutral_hint() {
         let mut game = Journey::default();
-        game.feet = TENT;
+        game.player.feet = TENT;
         let mut voice = Narration::default();
         assert_eq!(voice.next(&game, true, false), Some(Line::Find));
         game.tick = 100;
@@ -769,14 +869,14 @@ mod tests {
     #[test]
     fn nobody_is_interrupted_at_the_trunk_and_the_narrator_does_not_repeat_luna() {
         let mut j = Journey::checkpoint(true);
-        j.passage.island = true;
+        j.passage.route = crate::location::Route::Island;
         j.passage.bloomed = true;
-        j.feet = crate::portal::LAND;
+        j.player.feet = crate::portal::LAND;
         j.stage_meeting(0);
         let mut voice = Narration::default();
         let heard = told(&mut j, &mut voice, |j| {
             if let Some(t) = j.meeting() {
-                j.meet(t);
+                j.direct(t);
             }
         });
         assert_eq!(heard, crate::luna::WORDS.map(|w| w.3));
@@ -789,12 +889,12 @@ mod tests {
     fn the_hug_ends_what_ina_says_about_the_bud() {
         let mut j = Journey::checkpoint(true);
         j.tick = 2000;
-        j.passage.island = true;
+        j.passage.route = crate::location::Route::Island;
         j.passage.bloomed = true;
         j.passage.luna = true;
         j.passage.home = true;
         j.lumies.saved = 1;
-        j.feet = crate::climb::perch(crate::climb::TOP).at + Vec3::Y * 0.01;
+        j.player.feet = crate::climb::perch(crate::climb::TOP).at + Vec3::Y * 0.01;
         j.arrive(crate::climb::TOP);
         let mut voice = Narration::default();
         let mut heard = vec![];
@@ -812,7 +912,7 @@ mod tests {
             heard.extend(voice.next(&j, false, false));
             j.tick += 1;
             match j.opening() {
-                Some(t) => j.open_gate(t),
+                Some(t) => j.direct(t),
                 None => j.try_gate(),
             }
         }
@@ -825,17 +925,17 @@ mod tests {
     #[test]
     fn luna_repeats_a_tip_only_after_a_while() {
         let mut j = Journey::checkpoint(true);
-        j.passage.island = true;
+        j.passage.route = crate::location::Route::Island;
         j.passage.bloomed = true;
         j.passage.luna = true;
         j.climb.best = crate::climb::TOP + 1;
         let mut voice = Narration::default();
         let mut visit = |j: &mut Journey, wait: u64| {
-            j.feet = crate::portal::LAND;
+            j.player.feet = crate::portal::LAND;
             j.visit_luna();
             voice.next(j, false, false);
             j.tick += wait;
-            j.feet = crate::luna::HOME + vec3(1.1, 0.01, 1.2);
+            j.player.feet = crate::luna::HOME + vec3(1.1, 0.01, 1.2);
             j.visit_luna();
             assert_eq!(j.luna_says(), Some(Line::Somebody));
             voice.next(j, false, false)
@@ -858,7 +958,7 @@ mod tests {
         let door = crate::glade::DOOR + vec3(0.7, 0.01, 0.5);
         for _ in 0..3 {
             for feet in [door, crate::glade::CENTER + vec3(0., 0.01, 4.)] {
-                j.feet = feet;
+                j.player.feet = feet;
                 j.tick += 400;
                 let line = voice.next(&j, false, false);
                 assert!(line.is_none() || line == Some(Line::WayBack), "{line:?}");
@@ -872,8 +972,8 @@ mod tests {
         use crate::games::{Phase, Sport};
         let mut j = Journey::checkpoint(true);
         j.tick = 1000;
-        j.feet = vec3(-9.6, 0.01, 1.7);
-        j.heart.companion = j.feet + vec3(0.8, 0.57, 0.);
+        j.player.feet = vec3(-9.6, 0.01, 1.7);
+        j.heart.companion = j.player.feet + vec3(0.8, 0.57, 0.);
         let mut voice = Narration::default();
         voice.next(&j, false, false);
         j.begin_round(Sport::Hide);
@@ -913,11 +1013,10 @@ mod tests {
     #[test]
     fn the_first_hugs_keep_their_words() {
         let mut j = Journey::default();
-        let mut menu = Menu::default();
-        let mut hug = |j: &mut Journey, toy| {
+        let hug = |j: &mut Journey, toy| {
             j.friends.pickup(toy);
             j.tick += 700;
-            j.interact(Interaction::Hug, &mut menu);
+            j.interact(Interaction::Hug);
             Line::main(j)
         };
         assert_eq!(hug(&mut j, Toy::Cat), Line::Missed);
@@ -972,7 +1071,11 @@ mod recording_tests {
         }
         writer.finalize().unwrap();
         assert_eq!(
-            personal_take(Line::Love, &dir).unwrap().decoder().count(),
+            personal_take(Line::Love, &dir)
+                .unwrap()
+                .source
+                .decoder()
+                .count(),
             6_000
         );
         assert!(personal_take(Line::Missed, &dir).is_none());
@@ -995,5 +1098,138 @@ mod recording_tests {
         fs::copy(&path, dir.join("Find.wav")).unwrap();
         assert!(personal_take(Line::Find, &dir).is_none());
         fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod track_tests {
+    use super::*;
+    use crate::timeline::Scene;
+    use bevy::audio::Source;
+
+    #[test]
+    fn all_story_cues_fit_and_identify_the_speaker() {
+        use Scene::*;
+        let mut count = 0;
+        for scene in [Awakening, Luna, MoveIn, Gate, Bear] {
+            for t in 0..crate::heart::LENGTH {
+                let Some(cue) = scene.cue(t).filter(|c| c.at == t) else {
+                    continue;
+                };
+                count += 1;
+                assert!(cue.at < cue.until && cue.until <= cue.next, "{cue:?}");
+                assert!(cue.line.ticks().unwrap() <= cue.next - t, "{cue:?}");
+                if let Some(who) = cue.who {
+                    assert_eq!(who.name(), cue.line.speaker());
+                }
+            }
+        }
+        assert_eq!(count, 22);
+    }
+
+    #[test]
+    fn catalog_has_text_speaker_and_measured_duration_for_every_id() {
+        for &line in Line::ALL {
+            assert!(!line.text().trim().is_empty());
+            assert!(
+                matches!(line.speaker(), "Leonie" | "Ina" | "Luna" | "Guide"),
+                "{line:?}"
+            );
+            assert_eq!(line.personal_file().is_some(), line.speaker() == "Leonie");
+            let ticks = line.ticks().unwrap();
+            let (bundled, local) = select_recording(line, None, u64::MAX, Some(ticks)).unwrap();
+            assert!(!local);
+            let audio = bundled.source.decoder();
+            let rate = u64::from(audio.channels().get()) * u64::from(audio.sample_rate().get());
+            let decoded = (audio.count() as u64 * 100).div_ceil(rate);
+            // A decoder may include the tail of the final Vorbis block.
+            assert!(
+                decoded.abs_diff(ticks) <= 5,
+                "{line:?} {decoded} vs {ticks}"
+            );
+            assert!(select_recording(line, None, u64::MAX, None).is_none());
+        }
+        assert_eq!(vorbis_ticks(b"invalid"), None);
+    }
+
+    #[test]
+    fn speech_captions_and_interruption_are_independent() {
+        for speech in [false, true] {
+            for text in [false, true] {
+                let mut app = App::new();
+                let mut game = Journey::checkpoint(false);
+                game.start_scene();
+                game.tick += 130;
+                let mut prefs = Profiles::default();
+                prefs.preferences[0].speech = speech;
+                prefs.preferences[0].text = text;
+                prefs.preferences[0].tips = false;
+                app.init_resource::<Assets<AudioSource>>()
+                    .insert_resource(prefs)
+                    .insert_resource(game)
+                    .init_resource::<Menu>()
+                    .add_plugins(Voices);
+                app.world_mut().resource_mut::<Menu>().open(Page::Playing);
+                app.update();
+                let world = app.world_mut();
+                assert_eq!(
+                    world.query::<&Line>().iter(world).count(),
+                    usize::from(speech)
+                );
+                let game = world.resource::<Journey>();
+                assert_eq!(game.caption(text).is_some(), text);
+                assert_eq!(game.scene_line(), Some(Line::Glow));
+                world.resource_mut::<Menu>().open(Page::Pause);
+                app.update();
+                assert_eq!(app.world().resource::<Journey>().scene(), Some(130));
+                app.world_mut().resource_mut::<Menu>().open(Page::Title);
+                app.update();
+                let world = app.world_mut();
+                assert_eq!(world.query::<&Line>().iter(world).count(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn longer_synthetic_take_can_borrow_only_the_gap_between_cues() {
+        let folder =
+            std::env::temp_dir().join(format!("leonie-r7-synthetic-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("Listen.wav");
+        let mut writer = hound::WavWriter::create(
+            file,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 24_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..72_000 {
+            writer.write_sample((i % 800 - 400) as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        let line = Line::Listen;
+        let choose = |available| {
+            select_recording(line, personal_take(line, &folder), available, line.ticks()).unwrap()
+        };
+        let (long, local) = choose(430);
+        assert!(local && long.ticks == 300 && long.ticks > line.ticks().unwrap());
+        let (fallback, local) = choose(299);
+        assert!(!local && fallback.ticks == line.ticks().unwrap());
+        std::fs::remove_dir_all(folder).unwrap();
+
+        let mut game = Journey::checkpoint(false);
+        game.begin(Scene::Awakening);
+        let start = game.tick;
+        game.tick = start + 1560;
+        game.story.as_mut().unwrap().voice = Some((line, game.tick + long.ticks));
+        game.tick += 299;
+        assert_eq!(game.scene_line(), Some(line));
+        game.tick += 1;
+        assert_eq!(game.scene_line(), None);
+        game.tick = start + 1990;
+        assert_eq!(game.scene_line(), Some(Line::Sneeze));
     }
 }

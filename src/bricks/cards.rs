@@ -11,18 +11,7 @@ pub struct Card {
 
 pub const ALL: u8 = 0x3f;
 
-use Kind::*;
-// art/bausteine/build.py reads these lines and renders the pictures from them.
-#[rustfmt::skip]
-pub const CARDS: [Card; 6] = [
-    Card { name: "Turm", done: "Dein Turm ist fertig!", parts: &[(Cube, 0, 0), (Cube, 0, 2), (Cube, 0, 4), (Flag, 0, 6)] },
-    Card { name: "Haus", done: "Dein Haus ist fertig!", parts: &[(Cube, 0, 0), (Cube, 1, 0), (Cube, 0, 2), (Cube, 1, 2), (Roof, 0, 4)] },
-    Card { name: "Brücke", done: "Deine Brücke ist fertig!", parts: &[(Cube, 0, 0), (Cube, 2, 0), (Cube, 3, 0), (Cube, 5, 0), (Beam, 0, 2), (Beam, 3, 2)] },
-    Card { name: "Treppe", done: "Deine Treppe ist fertig!", parts: &[(Cube, 0, 0), (Cube, 1, 0), (Cube, 1, 2), (Cube, 2, 0), (Cube, 2, 2), (Cube, 2, 4)] },
-    Card { name: "Tor", done: "Dein Tor ist fertig!", parts: &[(Pillar, 0, 0), (Pillar, 3, 0), (Arch, 0, 4), (Roof, 1, 8)] },
-    Card { name: "Schloss", done: "Dein Schloss ist fertig!", parts: &[(Pillar, 0, 0), (Arch, 1, 0), (Pillar, 5, 0), (Cube, 0, 4), (Roof, 2, 4), (Cube, 5, 4), (Flag, 0, 6)] },
-];
-
+pub use super::PICTURES as CARDS;
 /// The middle of a part in half cells, so that quarter turns stay whole numbers
 fn middle(kind: Kind, p: &Place) -> IVec2 {
     ivec2(p.x, p.z) * 2 + p.size(kind)

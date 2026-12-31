@@ -130,18 +130,18 @@ pub(super) fn build(k: &mut Kit) {
 }
 
 pub(crate) fn animate(
+    mut active: Local<Option<bool>>,
     game: Res<Journey>,
     menu: Res<crate::Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility, Option<&mut Halo>)>,
 ) {
     // The start screen gives nothing away.
     let here = game.at_tree() && !menu.at_title();
-    let ahead = if !menu.at_title() {
-        fixed.overstep_fraction()
-    } else {
-        0.
-    };
+    if active.replace(here) == Some(false) && !here {
+        return;
+    }
+    let ahead = frame.story_fraction();
     let now = (game.tick as f32 + ahead) * 0.01;
     let (grown, green) = (game.boughs(), game.greening(ahead));
     let (places, wood) = (game.places(), game.wood(ahead));

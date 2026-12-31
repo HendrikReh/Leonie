@@ -2,26 +2,11 @@
 //! coordinates keep both entrances and all puzzle positions in the same scene.
 use bevy::prelude::*;
 
-pub const X: f32 = -6.6;
-pub const Z: f32 = crate::home::FRONT - 8.;
-pub const ORIGIN: Vec3 = at(0., 0., 0.);
+include!("generated/garden.rs");
+
 pub fn outdoors(p: Vec3) -> bool {
     p.z < crate::home::FRONT || p.x > 20.
 }
-pub const GATE: Vec3 = at(crate::movement::EXIT.x - X, 0., 7.);
-pub const TREE: Vec3 = at(0., 0., -4.3);
-pub const STONE: Vec3 = at(0., 1.05, -2.95);
-pub const CAPS: [Vec3; 3] = [at(0., 0.67, 1.2), at(-3.1, 0.67, -1.7), at(3.1, 0.67, -1.7)];
-pub const BUDS: [Vec3; 3] = [
-    at(0., 0.46, -2.62),
-    at(-1.35, 0.46, -2.74),
-    at(1.35, 0.46, -2.74),
-];
-pub const POND: Vec3 = at(6.6, 0., 0.9);
-pub const CARROT: Vec3 = at(-6.5, 0., 0.25);
-pub const PICNIC: Vec3 = at(5.1, 0., 5.);
-pub const LUNA: Vec3 = at(-4.6, 0., 3.7);
-pub const SHED: Vec3 = at(-7.3, 0., -4.9);
 pub const fn at(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(X + x, y, Z + z)
 }

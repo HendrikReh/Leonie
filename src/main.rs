@@ -1,7 +1,11 @@
+mod actions;
 mod actors;
 mod bath;
+mod bindings;
 mod bricks;
 mod climb;
+mod clock;
+mod content;
 mod controls;
 mod enchantment;
 mod fabric;
@@ -13,7 +17,9 @@ mod glide;
 mod heart;
 mod home;
 mod homes;
+mod intent;
 mod jump;
+mod location;
 mod look;
 mod lumies;
 mod luna;
@@ -30,6 +36,9 @@ mod room;
 mod settings;
 mod sky;
 mod sound;
+mod spatial;
+pub mod storybook;
+mod timeline;
 mod title;
 mod ui;
 mod view;
@@ -60,6 +69,10 @@ fn main() {
         }
         return;
     }
+    if let Err(message) = content::packaged() {
+        eprintln!("Ungültiger Spielinhalt: {message}");
+        std::process::exit(2)
+    }
     let profiles = Profiles::load().unwrap_or_else(|e| {
         eprintln!("Spielstand oder Testordner nicht verfügbar: {e}");
         std::process::exit(2)
@@ -74,7 +87,7 @@ fn main() {
         ..default()
     }))
     .add_plugins(PhysicsPlugins::default())
-    .insert_resource(Time::<Fixed>::from_hz(100.0))
+    .add_plugins(clock::Clocks)
     .insert_resource(profiles)
     .add_systems(Last, settings::drain_saves)
     .init_resource::<Journey>()
@@ -118,6 +131,12 @@ fn main() {
             room::lumies::doze,
         ),
     );
+    #[cfg(feature = "content-dev")]
+    app.add_systems(PreUpdate, content::dev::inspect.after(controls::read_input));
+    #[cfg(feature = "playtest")]
+    if std::env::var_os("LEONIE_RESIDENCY_TEST").is_some() {
+        app.add_systems(Last, props::probe);
+    }
     #[cfg(feature = "playtest")]
     app.add_systems(PostStartup, playtest::prepare_capture)
         .add_systems(Last, playtest::check_hug)
@@ -163,3 +182,6 @@ fn main() {
     app.run();
     drop(window);
 }
+
+#[cfg(test)]
+mod scenario;

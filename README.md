@@ -6,6 +6,8 @@ Doppelklicke im Finder auf **Mein Kinderzimmer.command**. Auf dem Startbildschir
 
 Die fünf Sterne kannst du unterwegs sammeln. Auch ohne Sterne lässt sich die Gartentür öffnen. Die Kamera folgt Leonie automatisch. Mit dem rechten Stick kannst du dich umsehen. Beim Loslassen bleibt die Blickrichtung erhalten. Drücke den rechten Stick (R3) für die gewohnte Ansicht. Der linke Stick bewegt Leonie immer in Blickrichtung, wenn du ihn nach vorne schiebst. Die deutschen Stimmen sind im Spiel enthalten und funktionieren auch ohne Internet.
 
+Die Tabelle und die Beispiele zeigen die Standardbelegung. Unter **Einstellungen → Tastenbelegung** kannst du sie für dein Profil ändern.
+
 | Aktion | DualSense | Tastatur |
 | --- | --- | --- |
 | Laufen und Menüauswahl | <img src="assets/controls/stick.png" width="28" alt="linker stick"> oder <img src="assets/controls/dpad.png" width="28" alt="steuerkreuz"> | WASD oder Pfeiltasten |
@@ -97,6 +99,8 @@ Schläft Ina noch, schaukelt und rutscht sie in Leonies Armen mit. Ist sie wach,
 ### Inas erste Umarmung
 
 Berühre den Stein mit <img src="assets/controls/triangle.png" width="28" alt="Dreieck">, **E** oder einem Klick auf **Berühren**. Schau auf Inas Nase! Du kannst die Szene jederzeit pausieren. Danach läuft Ina mit dir mit. Geh zu ihr und drück die Kuscheltaste, wenn du sie noch einmal umarmen möchtest.
+
+Beim ersten Mal schaut ihr jede Szene bis zum Ende an. Habt ihr sie in diesem Profil schon erlebt, könnt ihr beim nächsten Mal in der Pause **Szene überspringen** wählen. Das gilt für Inas Erwachen, das Treffen mit Luna, Fips’ Einzug, das Waldtor und den Moosbären. Wenn ihr beim ersten Mal mittendrin aufhört, bringt euch **Weiter** zum letzten sicheren Ort. Löst die Szene dort oder auf dem weiteren Weg noch einmal aus.
 
 Im Zimmer trägt Leonie ihre Paillettenschleife. Zum Krabbeln in die Höhle nimmt sie die Schleife ab. Nach der ersten erwiderten Umarmung trägt sie das Hexenkleid mit dem wippenden Hut, auch beim Krabbeln. Die Szene dauert 46,5 Sekunden. Beim erneuten Kuscheln drückt Ina dich gleich wieder.
 
@@ -224,6 +228,12 @@ Nach der Landung steht im Startmenü **Weiter am Herzbaum**. Wenn ihr mit dem Ap
 - **Musik** und **Geräusche** stellst du getrennt auf Aus, Leise, Normal oder Laut. Wähle mit links oder rechts oder bestätige mehrmals.
 - **Spieltipps** ergänzt die Ziele um Hinweise zur Umgebung und zur Steuerung. Schalte die Tipps aus, wenn du lieber alles selbst entdeckst.
 
+**Tasten ändern**
+
+Öffne **Einstellungen → Tastenbelegung** und wähle **Tastatur**, **Laufen mit Tasten** oder **Controller**. Wähle eine Aktion und drücke die gewünschte Taste. Auf der Tastatur gehen A bis Z, Leertaste und F5. Am Controller kannst du die acht angezeigten Tasten tauschen. Ist eine Taste belegt, steht zuerst **Abbrechen** zur Auswahl. Wähle **Tauschen**, um die beiden Aktionen zu vertauschen. Springen und Schweben bleiben zusammen. Die Stampftaste am Controller öffnet am Boden auch die Pause.
+
+Im Menü bleiben Pfeiltasten, Eingabe, Escape, Steuerkreuz, Kreuz und Kreis gleich. Beim Einlesen einer neuen Taste kannst du mit Escape abbrechen oder auf **Abbrechen** klicken. Beim Controller geht auch die Share-Taste. **Standard wiederherstellen** setzt nach Bestätigung entweder alle Tastaturtasten einschließlich Laufen oder die Controller-Tasten zurück. Das andere Profil bleibt gleich.
+
 Am Anfang sind Sprache, Text und Spieltipps an, Musik und Geräusche stehen auf Normal. Die Menüs, die Sterne, der Herzpfeil und die anklickbaren Maustasten bleiben immer verfügbar.
 
 **Mit der Maus spielen**
@@ -235,7 +245,7 @@ Beide Sprunghilfen sind anfangs aktiv und lassen sich einzeln ein- und ausschalt
 - **Später abspringen** gibt dir noch 150 ms Zeit, wenn du über eine Kante gelaufen bist.
 - **Sprung vormerken** merkt sich einen bis zu 180 ms vor der Landung gedrückten Sprung für die nächste Bodenberührung.
 
-Im Startmenü wechselt **Profil** zwischen Leonie und Test. Beim ersten Start übernimmt das Spiel beide Spielstände aus `~/Library/Application Support/Leonie/Prototype-0.1/settings.json`. Es lässt die alten Dateien unverändert. Neue Fortschritte liegen im selben Spielordner unter `Profiles-v2`. Beide Profile und die Auswahl im Startmenü werden getrennt gespeichert. Die alte Spielversion sieht spätere Änderungen nicht. Wechselt nach dem Umstieg bitte nicht zwischen den Versionen.
+Im Startmenü wechselt **Profil** zwischen Leonie und Test. Beim ersten Start übernimmt das Spiel beide Spielstände aus `~/Library/Application Support/Leonie/Prototype-0.1/settings.json`. Es lässt die alten Dateien unverändert. Neue Fortschritte liegen im selben Spielordner unter `Profiles-v2`. Beide Profile und die Auswahl im Startmenü werden getrennt gespeichert. Die alte Spielversion sieht spätere Änderungen nicht. Wechselt nach dem Umstieg bitte nicht zwischen den Versionen. Ab der ersten eigenen Tastenbelegung braucht dieses Profil R4 oder neuer. Auch nach dem Zurücksetzen können Sicherungen mit eigenen Tasten vorhanden sein.
 
 **Weiter** führt zum sicheren Einstiegspunkt zurück. Mit **Von Anfang an**, **Neu starten** oder **F5** könnt ihr die Geschichte noch einmal erleben. Eure Entdeckungen, Rettungen, Sternenstaub und Bauwerke bleiben erhalten. Was ihr beim erneuten Spielen baut oder im Sand verändert, bleibt ebenfalls gespeichert. Eine angefangene Szene kann beim nächsten Besuch wieder von vorn beginnen.
 
@@ -273,7 +283,15 @@ just verify-local
 
 `just run-local` und `just playtest-local` legen für jeden Aufruf ein eigenes Testprofil an. Der Doppelklick auf **Mein Kinderzimmer.command** verwendet weiter den normalen Spielstand. Die Programme liegen getrennt unter `target/interactive`, `target/playtest`, `target/checks`, `target/benchmark` und `target/package` im jeweiligen Arbeitsverzeichnis. Die [Anleitung zu R0](docs/r0.md) beschreibt den Vergleichsstand und die Messungen.
 
-Mit `just preview-r2` startet ihr für [R2](docs/r2.md) eine eigene Kopie des Profils Test. Wählt **Weiter im Garten**, solange Ina noch schläft. Jeder Aufruf beginnt mit einem frischen Teststand.
+Mit `just test-scenarios` prüft ihr die [Simulation](docs/simulation.md) ohne Spielfenster, Ton oder Eingabegeräte. Die Tests vergleichen den Spielverlauf mit [R2](docs/r2.md).
+
+Mit `just preview-r7` startet ihr eine frische Testkopie für [R7](docs/r7.md). Wählt **Weiter im Garten** und berührt den Stein. Nach Inas Erwachen könnt ihr über **Neu starten** noch einmal bis zum Stein spielen und die Szene in der Pause überspringen. Die [Anleitung zu den Szenen](docs/narrative.md) beschreibt die fünf Abläufe, die deutschen Stimmen und die Wiedergabe ohne Speichern.
+
+Der erste Produktionsbuild ist für den lokalen Mac mini mit M4 Pro und 64 GB Arbeitsspeicher vorgesehen. Prüft die [Inhalte und Herzwellen](docs/content.md) mit `just check-content`. Mit `just preview-r6` startet ihr eine frische Testkopie. In `just dev-content-local` zeigt F8 den Spielzustand im Terminal. F9 prüft beide Inhaltsdateien und übernimmt gültige Änderungen gemeinsam. Fehler lassen die bisherige Fassung aktiv. Die normale Spielversion enthält diese Tasten nicht.
+
+Mit `just preview-r5` könnt ihr die [Steuerung](docs/controls.md) in einer frischen Kopie von Test ausprobieren. Eigene Tasten bleiben in diesem Testordner. `just test-remap` prüft den Controller-Tausch mit simulierten Eingaben und Bildschirmfotos, `just test-stomp` den Sandkasten mit Maus, Tastatur und Controller.
+
+Mit `just preview-r3` startet ihr für [R3](docs/r3.md) eine eigene Kopie des Profils Test. Wählt **Weiter im Garten**, solange Ina noch schläft. Jeder Aufruf beginnt mit einem frischen Teststand.
 
 `just test-profiles` prüft die Migration und die Befehle für Erwachsene an Testkopien. `just test-studio` verwendet ausschließlich künstliche Töne. Die [Speicherregeln](docs/profiles.md) beschreiben den Ablauf. `just test-paths` prüft die Trennung der Spielstände mit einem künstlichen Benutzerordner. `just test-stomp` backt und zerdrückt Kuchen mit allen drei Eingabegeräten, vor und nach Inas Erwachen, mit und ohne Tipps. Beide Tests öffnen das Spiel mit einer eigenen Testkamera. Für wiederverwendbare Testdaten ein eigenes Verzeichnis unter `target/fixtures/` anlegen und dessen absoluten Pfad dem Testprogramm direkt als `LEONIE_DATA_DIR` übergeben. Testläufe können beide Profile ändern. Verwendet ausschließlich künstliche Daten ohne Verknüpfungen und ohne persönliche Aufnahmen.
 
@@ -282,6 +300,14 @@ Für einzelne Rust-Tests im selben Terminal gilt
 ```sh
 export CARGO_TARGET_DIR="$PWD/target/checks"
 ```
+
+### Ortswechsel und Modelle
+
+Die [Ortswechsel](docs/locations.md) steuern auch, welche Modelle im Speicher bleiben. Durch die Glastür bleibt der Garten sichtbar. Auf dem Weg in die Baumkrone gibt das Spiel die entfernten Räume frei. Ist ein Ziel noch nicht geladen, wartet Leonie am Übergang. Bei einem Ladefehler bleibt der letzte sichere Spielstand erhalten.
+
+Mit `just test-residency` prüft ihr zehn Reisen zwischen Garten, Insel und Lichtung in einem eigenen Testordner. Die Zahlen zeigen, wie viele Objekte und Modelle Bevy jeweils hält.
+
+Die gemeinsamen Maße stehen unter [art/spatial](art/spatial). Nach Änderungen am Modell zuerst die betroffene Szene in Blender exportieren, dann `just export-spatial` und `just check-spatial` ausführen. Die erzeugten Dateien unter `art/spatial/generated` und `src/generated` gehören zusammen. `just test-playground-export` vergleicht zwei neue Exporte in getrennten Testordnern mit dem vorhandenen Spielplatz.
 
 ### Oberflächen, Licht und Luft der Orte
 
@@ -307,11 +333,11 @@ Jedes Skript startet wie beim Kinderzimmer mit `Blender -b --factory-startup --p
 
 `src/props.rs` stellt Modelle über ihren Namen auf. Teile wie `Luna.Schweif` oder `FalterRosa.Falter.L` bewegt es von selbst. `src/sky.rs` setzt Himmel, Sonne, Dunst und Farbstimmung je Ort. `src/motes.rs` zeichnet Pollen, Blütenblätter, Glühwürmchen, Sonnenstrahlen, Seifenblasen und Sternenstaub. Alle Bewegungen folgen dem Simulationstakt, die Pause hält sie an.
 
-`src/luna.rs` enthält die Szene am Stamm: Sätze, Wege, Gesten und Kamera stehen dort mit ihren Zeiten in Hundertstelsekunden. `src/room/luna.rs` zeigt sie an. Genauso beschreiben `src/homes.rs` den Einzug der Lumies und `src/gate.rs` die Knospe, das Tor und den Aufwind. Beide zeigt `src/room/crown.rs` an. `src/glade.rs` regelt die Lichtung: den Weg durch beide Blüten, Atem und Szene des Bären und die Riesenblumen. `src/room/glade.rs` zeigt sie an. Die Körper des Bären stehen dort und im Blender-Skript mit denselben Zahlen, ein Test vergleicht sie. Fips’ Haus ist im Modell ein eigenes Teil namens `Blumenhaus` und lässt sich austauschen.
+`src/luna.rs` enthält die Szene am Stamm: Sätze, Wege, Gesten und Kamera stehen dort mit ihren Zeiten in Hundertstelsekunden. `src/room/luna.rs` zeigt sie an. Genauso beschreiben `src/homes.rs` den Einzug der Lumies und `src/gate.rs` die Knospe, das Tor und den Aufwind. Beide zeigt `src/room/crown.rs` an. `src/glade.rs` regelt die Lichtung: den Weg durch beide Blüten, Atem und Szene des Bären und die Riesenblumen. `src/room/glade.rs` zeigt sie an. Die Körper des Bären verwenden in Blender und im Spiel dieselben Maße aus `art/spatial/layout/glade.json`. Fips’ Haus ist im Modell ein eigenes Teil namens `Blumenhaus` und lässt sich austauschen.
 
 `src/owl.rs` regelt die weiße Eule: das Blinzeln auf dem Bild, das Erwachen, die Flugwege und ihre Sitzplätze. Sie wählt den nächsten freien Platz, den die Kamera gerade zeigt, und macht Leonie, Ina, Kuscheltieren und Bausteinen Platz. `src/room/owl.rs` zeigt sie an. Das Bild an der Wand zeichnet `owl()` in `art/zimmer/build.py` mit denselben Maßen wie das Modell. Wer das Bild verschiebt, muss auch `PAPER` in `src/owl.rs` anpassen.
 
-`src/bath.rs` regelt die Wanne, `src/wash.rs` Toiletten, Waschbecken und Dusche. Ihre Plätze stehen dort und in `art/wohnung/bad.py` mit denselben Zahlen. Wasserstrahlen, Ketten und Strudel sind im Modell eigene Teile, `src/room/home.rs` bewegt sie.
+`src/bath.rs` regelt die Wanne, `src/wash.rs` Toiletten, Waschbecken und Dusche. Ihre Plätze stehen dort, in `art/wohnung/bad.py` und für die festen Körper in `art/spatial/layout/home.json` mit denselben Zahlen. Ein Test vergleicht Wanne, Toiletten und Tritthocker mit dem Grundriss. Wer Dusche oder Wasserhähne verschiebt, passt `TRAY` und `JETS` in `src/wash.rs` von Hand an. Wasserstrahlen, Ketten und Strudel sind im Modell eigene Teile, `src/room/home.rs` bewegt sie.
 
 Für einzelne Blickwinkel gibt es die Galerie des Testbuilds. Jeder Eintrag nennt Name, Kamera, Blickpunkt und Ort. Möglich sind `room`, `home`, `asleep`, `garden`, `tunnel`, `bare` und `island`. `den/-3.85,-3.1,3.14` zeigt Leonie in der Kuschelhöhle (Ort und Drehung), `den-witch/…` dasselbe im Hexenkleid, `#5` am Ende das sechste Kuscheltier und `#b17` den achtzehnten Baustein auf ihrem Rücken; mit `-` als Kamera und Blickpunkt filmt auch hier die Spielkamera. Mit dem Ort `walk` filmt die Spielkamera: Dann stehen an den beiden Stellen Leonies Füße und danach Drehung, Neigung und die Glastür (1 ist offen), zum Beispiel `sofa@-11,0.01,2@0.4,0,0@walk`.
 
@@ -349,7 +375,7 @@ Der folgende Befehl erzeugt `art/wohnung/Wohnung.blend` und `assets/wohnung/Wohn
 cargo test --release --locked room::home
 ```
 
-Die Wände stehen in `src/home.rs` unter `WALLS`. Das Skript liest sie von dort, Modell und Kollision passen deshalb zusammen. Die Stellflächen der Möbel stehen daneben unter `PIECES`. Der Test vergleicht beides mit dem Export. `src/room/home.rs` legt fest, was die Kamera zeigt: Wände und hohe Möbel vor Leonie sinken in ihren Sockel, von der Wiese aus ist das Haus geschlossen. Der gemalte Ausblick des Kinderzimmers ist nur im Kinderzimmer zu sehen. Dort stehen auch die Bewegungen von Uhr, Lampen, Mobile, Topfdeckel und Film.
+Die Wände und die Stellflächen der Möbel stehen in `art/spatial/layout/home.json`. Der Test vergleicht beides mit dem Export. `src/room/home.rs` legt fest, was die Kamera zeigt: Wände und hohe Möbel vor Leonie sinken in ihren Sockel, von der Wiese aus ist das Haus geschlossen. Der gemalte Ausblick des Kinderzimmers ist nur im Kinderzimmer zu sehen. Dort stehen auch die Bewegungen von Uhr, Lampen, Mobile, Topfdeckel und Film.
 
 ### Apfelgarten in Blender
 
@@ -368,7 +394,7 @@ Der Export enthält die Farben und die Windstärke an den Meshes. Die Bäume im 
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python art/spielplatz/build.py
 ```
 
-`build.py` liest Orte und Maße aus den Konstanten am Anfang von `src/playground.rs`, damit Modell, Boden und Bewegungen zusammenpassen. Ändere sie dort und exportiere danach neu. Hecken, Blumen und die ebene Fläche unter dem Spielplatz gehören zu `art/garten/build.py`.
+`build.py` liest Orte und Maße aus `art/spatial/playground.py`. Ändere sie dort und exportiere danach neu. Hecken, Blumen und die ebene Fläche unter dem Spielplatz gehören zu `art/garten/build.py`.
 
 ### Figuren und Spieltests
 

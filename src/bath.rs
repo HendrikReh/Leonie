@@ -81,7 +81,7 @@ impl Journey {
     }
     /// How far Leonie has sat down in the foam
     pub fn soak(&self, ahead: f32) -> f32 {
-        if !self.in_foam() || self.speed > 0.1 {
+        if !self.in_foam() || self.player.speed > 0.1 {
             return 0.;
         }
         ease((self.tick - self.bath.rests) as f32 + ahead, 4., 46.)
@@ -95,24 +95,24 @@ impl Journey {
     /// Right beside the tub with free hands or a friend in her arms
     pub(crate) fn at_tub(&self) -> bool {
         !self.outside()
-            && self.feet.y < 0.2
+            && self.player.feet.y < 0.2
             && self.bricks.carried.is_none()
-            && over(self.feet.xz(), 0.66)
+            && over(self.player.feet.xz(), 0.66)
     }
     pub(crate) fn hop_in(&mut self) {
-        self.sink_from(self.feet, CLIMB);
+        self.sink_from(self.player.feet, CLIMB);
     }
     /// She has landed on the foam, which carries nobody.
     pub(crate) fn sink_in(&mut self) {
-        let soft = self.grounded
+        let soft = self.player.grounded
             && self.bricks.carried.is_none()
             && self.goal != Goal::Hug
             && !self.bathing()
-            && over(self.feet.xz(), 0.05)
-            && !garden::outdoors(self.feet)
-            && (self.feet.y - FOAM).abs() < 0.06;
+            && over(self.player.feet.xz(), 0.05)
+            && !garden::outdoors(self.player.feet)
+            && (self.player.feet.y - FOAM).abs() < 0.06;
         if soft {
-            self.sink_from(self.feet, SINK);
+            self.sink_from(self.player.feet, SINK);
         }
     }
     fn sink_from(&mut self, from: Vec3, ticks: u64) {
@@ -133,7 +133,7 @@ impl Journey {
             vec2(x, TUB.y + TUB_HALF.y + 0.40)
         };
         let end = |s: f32| TUB + vec2(s * (TUB_HALF.x + 0.40), 0.2);
-        let x = self.feet.x;
+        let x = self.player.feet.x;
         let mut ways = vec![front(x), front(x - 0.7), front(x + 0.7), end(-1.), end(1.)];
         if stick.x.abs() > 0.5 && stick.x.abs() > stick.y.abs() {
             ways.insert(0, end(stick.x.signum()));
@@ -147,7 +147,7 @@ impl Journey {
         self.leave_ground(Hop {
             start: self.tick,
             ticks: CLIMB,
-            from: self.feet,
+            from: self.player.feet,
             to: vec3(to.x, 0.01, to.y),
             inwards: false,
         });
@@ -157,7 +157,7 @@ impl Journey {
         self.halt();
         let way = hop.to.xz() - hop.from.xz();
         if way.length() > 0.1 {
-            self.yaw = way.x.atan2(way.y);
+            self.player.yaw = way.x.atan2(way.y);
         }
         self.bath.since = None;
         self.bath.hop = Some(hop);
@@ -170,16 +170,16 @@ impl Journey {
             return;
         }
         let Some(since) = self.bath.since else { return };
-        self.grounded = true;
+        self.player.grounded = true;
         // The end of a round calls her out.
         if leave || self.called_out() && self.tick > since + 70 {
             self.hop_out(stick);
             return;
         }
         let v = stick * 1.3;
-        let wish = self.feet.xz() + v * 0.01;
+        let wish = self.player.feet.xz() + v * 0.01;
         let next = wish.clamp(TUB - ROOM, TUB + ROOM);
-        self.bath.lean = if stick.length() > 0.5 && next.distance(self.feet.xz()) < 0.002 {
+        self.bath.lean = if stick.length() > 0.5 && next.distance(self.player.feet.xz()) < 0.002 {
             self.bath.lean + 1
         } else {
             0
@@ -189,18 +189,18 @@ impl Journey {
             self.hop_out(stick);
             return;
         }
-        self.feet = vec3(next.x, INSIDE, next.y);
-        self.speed = if v.length() > 0.15 { v.length() } else { 0. };
-        let to = if self.speed > 0.1 {
+        self.player.feet = vec3(next.x, INSIDE, next.y);
+        self.player.speed = if v.length() > 0.15 { v.length() } else { 0. };
+        let to = if self.player.speed > 0.1 {
             self.bath.rests = self.tick;
-            self.step += self.speed * 0.032;
+            self.player.step += self.player.speed * 0.032;
             self.stir(60);
             v.x.atan2(v.y)
         } else {
             self.look.bearing()
         };
-        let turn = to - self.yaw;
-        self.yaw += turn.sin().atan2(turn.cos()) * 0.12;
+        let turn = to - self.player.yaw;
+        self.player.yaw += turn.sin().atan2(turn.cos()) * 0.12;
     }
     fn hop_on(&mut self, hop: Hop) {
         let t = ((self.tick - hop.start) as f32 / hop.ticks as f32).min(1.);
@@ -216,14 +216,14 @@ impl Journey {
             let top = FOAM + 0.16 - hop.from.y.lerp(hop.to.y, 0.5);
             top * (PI * ease(t, 0., 1.)).sin().max(0.).powf(0.6)
         };
-        self.feet = hop.from.lerp(hop.to, along);
-        self.feet.y = hop.from.y.lerp(hop.to.y, along) + lift;
-        self.grounded = t >= 1.;
-        self.speed = 0.;
+        self.player.feet = hop.from.lerp(hop.to, along);
+        self.player.feet.y = hop.from.y.lerp(hop.to.y, along) + lift;
+        self.player.grounded = t >= 1.;
+        self.player.speed = 0.;
         if t < 1. {
             return;
         }
-        self.feet = hop.to;
+        self.player.feet = hop.to;
         self.bath.hop = None;
         self.bath.lean = 0;
         if hop.inwards {
@@ -259,9 +259,9 @@ impl Journey {
     /// Ina sits beside her in the foam. Her place and how high her feet are
     pub(crate) fn ina_in_foam(&self) -> Option<Vec2> {
         self.in_foam().then(|| {
-            let side = if self.feet.x > TUB.x { -1. } else { 1. };
+            let side = if self.player.feet.x > TUB.x { -1. } else { 1. };
             vec2(
-                (self.feet.x + side * 0.72).clamp(TUB.x - 0.62, TUB.x + 0.62),
+                (self.player.feet.x + side * 0.72).clamp(TUB.x - 0.62, TUB.x + 0.62),
                 TUB.y,
             )
         })
@@ -270,10 +270,10 @@ impl Journey {
     /// Puts Leonie into the foam for the gallery and the tests.
     #[cfg(any(test, feature = "playtest"))]
     pub fn stage_bath(&mut self) {
-        self.feet = vec3(TUB.x, INSIDE, TUB.y);
-        self.previous = self.feet;
-        self.grounded = true;
-        self.speed = 0.;
+        self.player.feet = vec3(TUB.x, INSIDE, TUB.y);
+        self.player.previous = self.player.feet;
+        self.player.grounded = true;
+        self.player.speed = 0.;
         self.bath.hop = None;
         self.bath.since = Some(self.tick);
         self.bath.rests = self.tick;
@@ -287,9 +287,11 @@ mod tests {
     use crate::home::Home;
 
     fn beside() -> Journey {
-        let mut g = Journey::default();
-        g.tick = 1000;
-        g.feet = vec3(3.1, 0.01, 6.1);
+        let mut g = Journey {
+            tick: 1000,
+            ..default()
+        };
+        g.player.feet = vec3(3.1, 0.01, 6.1);
         g
     }
     fn wait(g: &mut Journey, ticks: u32, stick: Vec2) {
@@ -306,17 +308,21 @@ mod tests {
         g.hop_in();
         let mut top = 0f32;
         for _ in 0..CLIMB {
-            let was = g.feet;
+            let was = g.player.feet;
             wait(&mut g, 1, Vec2::ZERO);
-            assert!(g.feet.distance(was) < 0.09, "{was} {}", g.feet);
-            top = top.max(g.feet.y);
+            assert!(
+                g.player.feet.distance(was) < 0.09,
+                "{was} {}",
+                g.player.feet
+            );
+            top = top.max(g.player.feet.y);
             // She never cuts through the edge.
-            if !over(g.feet.xz(), 0.) && over(g.feet.xz(), 0.12) {
-                assert!(g.feet.y > 0.4, "{}", g.feet);
+            if !over(g.player.feet.xz(), 0.) && over(g.player.feet.xz(), 0.12) {
+                assert!(g.player.feet.y > 0.4, "{}", g.player.feet);
             }
         }
         assert!(
-            g.in_foam() && g.grounded && (0.7..1.0).contains(&top),
+            g.in_foam() && g.player.grounded && (0.7..1.0).contains(&top),
             "{top}"
         );
         assert_eq!(g.bath.splash.map(|s| s.1), Some(true));
@@ -324,25 +330,25 @@ mod tests {
         assert_eq!(g.soak(0.), 1.);
         // Wading keeps her in the tub, leaning against its edge leads out.
         wait(&mut g, 30, Vec2::X);
-        assert!(g.in_foam() && g.soak(0.) == 0. && over(g.feet.xz(), -0.3));
+        assert!(g.in_foam() && g.soak(0.) == 0. && over(g.player.feet.xz(), -0.3));
         wait(&mut g, 30, Vec2::ZERO);
         wait(&mut g, 60, Vec2::Y);
         assert!(!g.in_foam());
         wait(&mut g, CLIMB as u32, Vec2::ZERO);
-        assert!(!g.bathing() && g.grounded && g.feet.y == 0.01);
-        assert!(Home::default().contains(g.feet.xz()) && !over(g.feet.xz(), 0.3));
+        assert!(!g.bathing() && g.player.grounded && g.player.feet.y == 0.01);
+        assert!(Home::default().contains(g.player.feet.xz()) && !over(g.player.feet.xz(), 0.3));
     }
 
     #[test]
     fn foam_carries_nobody_but_a_builder() {
         let mut g = beside();
-        g.feet = vec3(3.4, FOAM + 0.01, 5.2);
+        g.player.feet = vec3(3.4, FOAM + 0.01, 5.2);
         g.sink_in();
         assert!(g.bathing());
         wait(&mut g, SINK as u32, Vec2::ZERO);
         assert!(g.in_foam());
         let mut g = beside();
-        g.feet = vec3(3.4, FOAM + 0.01, 5.2);
+        g.player.feet = vec3(3.4, FOAM + 0.01, 5.2);
         g.bricks.fetch();
         g.sink_in();
         assert!(!g.bathing());
@@ -359,10 +365,10 @@ mod tests {
         ] {
             let mut g = beside();
             g.stage_bath();
-            g.feet.x = x;
+            g.player.feet.x = x;
             g.hop_out(stick);
             wait(&mut g, CLIMB as u32, Vec2::ZERO);
-            let p = g.feet.xz();
+            let p = g.player.feet.xz();
             assert!(g.home.contains(p), "{p}");
             for piece in PIECES {
                 let gap = ((p - piece.at).abs() - piece.size * 0.5).max_element();

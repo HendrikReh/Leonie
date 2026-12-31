@@ -231,20 +231,19 @@ fn twitch(now: f32, side: f32) -> f32 {
 }
 
 pub(crate) fn animate(
+    mut active: Local<Option<bool>>,
     game: Res<Journey>,
     menu: Res<crate::Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     camera: Single<&Transform, (With<Camera3d>, Without<Piece>)>,
-    time: Res<Time>,
     mut sunk: Local<[f32; FLOWERS + 1]>,
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility, Option<&mut Halo>)>,
 ) {
-    let here = game.passage.glade && !menu.at_title();
-    let ahead = if !menu.at_title() {
-        fixed.overstep_fraction()
-    } else {
-        0.
-    };
+    let here = game.passage.glade() && !menu.at_title();
+    if active.replace(here) == Some(false) && !here {
+        return;
+    }
+    let ahead = frame.story_fraction();
     let now = (game.tick as f32 + ahead) * 0.01;
     let show = |on: bool| {
         if on {
@@ -272,8 +271,8 @@ pub(crate) fn animate(
                     let f = flower(i);
                     (f.at, f.at + Vec3::Y * 2.5 * f.size)
                 };
-                let hidden = !game.acting() && hides(middle, camera.translation, game.feet);
-                let step = time.delta_secs() * 3.5;
+                let hidden = !game.acting() && hides(middle, camera.translation, game.player.feet);
+                let step = frame.delta_secs() * 3.5;
                 let goal = if hidden { 1. } else { 0. };
                 sunk[i] += (goal - sunk[i]).clamp(-step, step);
                 let size = 1. - ease(sunk[i], 0., 1.);
@@ -334,14 +333,10 @@ pub(crate) fn animate(
 pub(crate) fn veil(
     game: Res<Journey>,
     menu: Res<crate::Menu>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut sheet: Single<(&mut BackgroundColor, &mut Visibility), With<Veil>>,
 ) {
-    let ahead = if !menu.at_title() {
-        fixed.overstep_fraction()
-    } else {
-        0.
-    };
+    let ahead = frame.story_fraction();
     let share = if menu.at_title() {
         0.
     } else {

@@ -213,7 +213,7 @@ pub(crate) fn animate(
                 if let Some(tick) = m.finale(game.tick).filter(|age| *age > 160) {
                     let u = ((tick - 160) as f32 * 0.004 + i as f32 * 0.071).fract();
                     let a = i as f32 * 2.4;
-                    t.translation = game.feet + vec3(2.2 * a.cos(), 3.4 * u, 1.35 * a.sin());
+                    t.translation = game.player.feet + vec3(2.2 * a.cos(), 3.4 * u, 1.35 * a.sin());
                     size = (u * PI).sin();
                     t.rotation = Quat::from_rotation_z(a.sin() * 0.32);
                     t.scale = Vec3::splat(size.max(0.001));
@@ -239,7 +239,7 @@ pub(crate) fn animate(
                 size = (PI * u).sin();
             }
             Effect::Beacon(w) => {
-                if m.knows(w) || game.passage.start.is_some() {
+                if m.knows(w) || game.passage.start().is_some() {
                     continue;
                 }
                 t.translation.y = if w == Spring { 2.1 } else { 1.49 }
@@ -263,7 +263,7 @@ pub(crate) fn animate(
                 size = 1. - u;
             }
             Effect::Aim => {
-                if game.passage.start.is_some() || game.aim_fips(game.magic.press.is_some()) {
+                if game.passage.start().is_some() || game.aim_fips(game.magic.press.is_some()) {
                     continue;
                 }
                 let Some(w) = target else {

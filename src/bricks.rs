@@ -16,16 +16,12 @@ pub mod cards;
 pub mod push;
 pub mod show;
 
-/// Width of a cell of the grid. Leonie jumps onto two cubes at once.
-pub const U: f32 = 0.4;
-/// The chest in the free corner beside the play kitchen, turned to the viewer
-pub const CHEST: Vec3 = vec3(6.70, 0., 3.46);
-pub const CHEST_TURN: f32 = 0.29 - FRAC_PI_2;
+include!("generated/blocks.rs");
+
 /// Ticks to hold the button until everything flies back into the chest
 pub const TIDY: u16 = 75;
-/// How far a stomp and a big wave of magic reach
+/// How far a stomp reaches
 pub const STOMP: f32 = 1.3;
-pub const BLAST: f32 = 1.9;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -100,16 +96,6 @@ impl Kind {
 }
 
 pub const COUNT: usize = 24;
-/// All parts of the chest. art/bausteine/build.py models them in this order.
-pub const SET: [Kind; COUNT] = [
-    Cube, Cube, Cube, Cube, Cube, Cube, Cube, Cube, //
-    Beam, Beam, Beam, Beam, Beam, //
-    Pillar, Pillar, Pillar, Pillar, //
-    Arch, Arch, //
-    Roof, Roof, Roof, Roof, //
-    Flag,
-];
-
 /// Where a part stands: its corner cell, the height of its foot and quarter turns
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Place {
@@ -1127,47 +1113,50 @@ fn lay(kind: Kind, foot: Vec3, rotation: Quat) -> Transform {
 impl Journey {
     pub fn around(&self) -> Around<'_> {
         Around {
-            feet: self.feet,
-            yaw: self.yaw,
+            feet: self.player.feet,
+            yaw: self.player.yaw,
             cat: self.cat.position,
             toys: &self.friends,
         }
     }
     pub fn at_chest(&self) -> bool {
         !self.outside()
-            && self.feet.y < 0.9
-            && self.feet.xz().distance(CHEST.xz()) < 1.42
+            && self.player.feet.y < 0.9
+            && self.player.feet.xz().distance(CHEST.xz()) < 1.42
             && self.friends.held.is_none()
     }
     /// The part Leonie carries. Long ones are held across. While she crawls it
     /// lies on her back and sways a little with her.
     pub fn carried_brick(&self) -> Transform {
-        let facing = Quat::from_rotation_y(self.yaw);
+        let facing = Quat::from_rotation_y(self.player.yaw);
         let kind = self.bricks.carried.map_or(Cube, |i| SET[i]);
         let size = kind.carried();
         if self.crawling() {
             let (seat, side) = kind.saddle();
             let sway = facing
-                * Quat::from_rotation_z(self.step.sin() * 0.05)
+                * Quat::from_rotation_z(self.player.step.sin() * 0.05)
                 * Quat::from_rotation_x(-0.2);
             let part = lay(kind, Vec3::ZERO, side);
             return Transform {
-                translation: self.feet + facing * seat + sway * part.translation * size,
+                translation: self.player.feet + facing * seat + sway * part.translation * size,
                 rotation: sway * part.rotation,
                 scale: Vec3::splat(size),
             };
         }
         Transform {
-            translation: self.feet + facing * vec3(0., 0.62 - kind.tall() * 0.32 * size, 0.42),
+            translation: self.player.feet
+                + facing * vec3(0., 0.62 - kind.tall() * 0.32 * size, 0.42),
             rotation: facing,
             scale: Vec3::splat(size),
         }
     }
     /// In the house a stomp knocks buildings down, in the garden it digs and on
-    /// the playground it flattens sand cakes.
+    /// the playground it flattens sand cakes. On her hop into the tub or onto a
+    /// seat there is nothing to stomp on.
     pub fn can_stomp(&self) -> bool {
-        !self.grounded
+        !self.player.grounded
             && self.riding().is_none()
+            && !self.occupied()
             && (self.enchanted()
                 || self.at_playground()
                 || !self.outside() && self.bricks.carried.is_none())
@@ -1175,16 +1164,17 @@ impl Journey {
     /// One tick of building at the end of a step
     pub fn build(&mut self, holding: bool) {
         let near = self.at_chest();
-        let free = self.grounded && self.riding().is_none() && !self.crawling() && !self.outside();
+        let free =
+            self.player.grounded && self.riding().is_none() && !self.crawling() && !self.outside();
         self.bricks.glide(&mut self.friends, self.tick);
         let around = Around {
-            feet: self.feet,
-            yaw: self.yaw,
+            feet: self.player.feet,
+            yaw: self.player.yaw,
             cat: self.cat.position,
             toys: &self.friends,
         };
         self.bricks.step(&around, near, free, self.tick);
-        let ready = near && holding && self.bricks.carried.is_none() && self.grounded;
+        let ready = holding && self.secondary() == Some(crate::actions::Secondary::Tidy);
         self.bricks.tidying = match self.bricks.tidying {
             _ if !ready => 0,
             // Let go before the next time.
@@ -1200,11 +1190,11 @@ impl Journey {
     /// Walking against a single part pushes it along. The push slows her down and
     /// keeps her behind the part.
     pub fn lean_on_bricks(&mut self, direction: Vec2, seconds: f32) -> Vec2 {
-        if !self.grounded || self.crawling() || self.outside() {
+        if !self.player.grounded || self.crawling() || self.outside() {
             return direction;
         }
         let way = self.bricks.shove(
-            self.feet,
+            self.player.feet,
             direction * 5. * seconds,
             self.cat.position,
             &mut self.friends,
@@ -1219,7 +1209,7 @@ impl Journey {
     pub fn knock_down(&mut self, radius: f32) {
         if !self.outside() {
             self.bricks.knock(
-                self.feet,
+                self.player.feet,
                 radius,
                 self.tick,
                 self.cat.position,

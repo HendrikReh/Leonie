@@ -57,16 +57,19 @@ mats = {name: paint(name, roughness=rough) for name, rough in KINDS.items()}
 SIDES = (-1, 1)
 WHITE, GOLD, PINK, ROSE = srgb("fff5e6"), srgb("ffc445"), srgb("f0588c"), srgb("ffa9c6")
 GREENS = [srgb(c) for c in ("2f8a55", "4aa354", "74b84c", "8dc653", "57a86a")]
-TREE, POND, SHED = vec(0, 0, -4.3), vec(6.6, 0, 0.9), vec(-7.3, 0, -4.9)
+sys.path.insert(0, str(HERE.parent / "spatial"))
+import locations
+layout = locations.load("garden")["dimensions"]
+TREE, POND, SHED = (vec(*layout[k]) for k in ("TREE", "POND", "SHED"))
 # Local coordinates of the bedroom heart door and the house facade.
-GATE_X, HOUSE = 6.95, 8.0
+GATE_X, HOUSE = layout["GATE"][0], locations.load("home")["dimensions"]["FRONT"] - layout["Z"]
 # Outer walls of the flat and the bedroom: west, east, front and back
 PLOT = (-9.5, 14.35, HOUSE, 20.2)
 WING = (-9.5, -0.9, HOUSE, 29.8)
 # What was built on later: the parents' room behind the hall, and the end of the
 # entrance hall with the guest toilet
 CHAMBERS = [(-0.9, 7.35, 20.2, 25.75), (-9.6, -2.5, 29.6, 31.8)]
-CAPS = [(0.0, 1.2), (-3.1, -1.7), (3.1, -1.7)]
+CAPS = [(x,z) for x,_,z in layout["CAPS"]]
 # The playground of art/spielplatz lies on the same level behind the rose arch.
 PLAY = (10.0, 22.9, -5.9, 7.3)
 leaf, leaf_shade, leaf_tip = leaf_shape(0.30, 0.25, 0.30, 3)

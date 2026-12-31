@@ -12,7 +12,7 @@ use std::f32::consts::PI;
 
 /// The blossoms stand on an ellipse around the trunk, because the crown is wide
 /// and flat.
-const HALF: Vec2 = vec2(4.9, 3.3);
+const HALF: Vec2 = crate::portal::CLIMB_HALF;
 pub struct Step {
     /// Degrees around the tree, 0 in front and 90 on the right
     turn: f32,
@@ -21,7 +21,7 @@ pub struct Step {
     /// Share of the ellipse
     out: f32,
 }
-const fn step(turn: f32, height: f32, size: f32, out: f32) -> Step {
+pub(crate) const fn step(turn: f32, height: f32, size: f32, out: f32) -> Step {
     Step {
         turn,
         height,
@@ -29,20 +29,7 @@ const fn step(turn: f32, height: f32, size: f32, out: f32) -> Step {
         out,
     }
 }
-pub const STEPS: [Step; 10] = [
-    step(30., 0.50, 0.95, 1.),
-    step(73., 1.00, 0.95, 1.),
-    step(123., 1.50, 0.95, 1.),
-    step(162., 2.00, 1.00, 1.),
-    // Far enough apart to try the hat
-    step(232., 2.30, 1.05, 1.),
-    step(277., 2.90, 1.25, 1.06),
-    step(321.5, 3.70, 0.95, 1.),
-    step(355., 4.60, 0.95, 1.),
-    // Only two jumps in a row reach this one.
-    step(382.5, 6.45, 1.00, 1.),
-    step(360., 6.70, 1.45, 0.15),
-];
+pub use crate::portal::CLIMB_STEPS as STEPS;
 /// Where Fips lives, see homes.rs
 pub const REST: usize = 5;
 pub const TOP: usize = STEPS.len() - 1;
@@ -244,18 +231,18 @@ impl Journey {
     /// ahead and slows down where she can land.
     fn homing(&self, dir: Vec2, perches: &[Perch]) -> Vec2 {
         let push = dir.length();
-        if self.grounded || self.magic.slamming || push < 0.3 {
+        if self.player.grounded || self.magic.slamming || push < 0.3 {
             return dir;
         }
         let ahead = dir / push;
         let mut dir = dir;
-        let falling = self.vertical_speed() < 0.;
+        let falling = self.player.vertical_speed() < 0.;
         let nearest = perches
             .iter()
             .filter_map(|p| {
-                let way = (p.at - self.feet).xz();
+                let way = (p.at - self.player.feet).xz();
                 let side = way - ahead * way.dot(ahead);
-                let below = self.feet.y - p.at.y;
+                let below = self.player.feet.y - p.at.y;
                 let ok = way.dot(ahead) > 0.
                     && way.length() < 5.6
                     && side.length() < 1.5
@@ -268,8 +255,8 @@ impl Journey {
         }
         // A full stick would carry her across the blossom she is heading for.
         let over = |p: &Perch, lowest: f32| {
-            (p.at - self.feet).xz().length() < p.size * 0.95
-                && (lowest..1.6).contains(&(self.feet.y - p.at.y))
+            (p.at - self.player.feet).xz().length() < p.size * 0.95
+                && (lowest..1.6).contains(&(self.player.feet.y - p.at.y))
         };
         let goal = self.climb.next().map(perch);
         if goal.is_some_and(|p| over(&p, if falling { -LIP } else { -1.2 })) {
@@ -314,15 +301,15 @@ impl Journey {
     }
     /// Her feet touch a blossom, also when she jumps off again at once.
     pub(crate) fn on_blossom(&self) -> bool {
-        self.passage.island
+        self.passage.island()
             && self
-                .perch_below(self.feet, 0.12)
-                .is_some_and(|i| (self.feet.y - perch(i).at.y).abs() < 0.03)
+                .perch_below(self.player.feet, 0.12)
+                .is_some_and(|i| (self.player.feet.y - perch(i).at.y).abs() < 0.03)
     }
 
     fn tread(&mut self, stood: Option<Vec3>, flown: bool) {
         let on = stood.and_then(|p| self.perch_below(p, 0.12));
-        let grounded = self.grounded;
+        let grounded = self.player.grounded;
         let tick = self.tick;
         let c = &mut self.climb;
         if let Some(i) = on {
@@ -360,25 +347,25 @@ impl Journey {
             (c.last, c.soft, c.leaving) = (None, false, false);
             return;
         }
-        if level(last) == TOP || self.feet.y > perch(last).at.y - 1.2 {
+        if level(last) == TOP || self.player.feet.y > perch(last).at.y - 1.2 {
             return;
         }
         // Everything ahead of the resting place leads back there. To leave it
         // she jumps off on any other side.
-        let (turn, out) = around(self.feet);
+        let (turn, out) = around(self.player.feet);
         let ahead = (turn - STEPS[REST].turn).rem_euclid(360.);
         let onward = out < 1.25 && (8. ..120.).contains(&ahead);
         if !c.leaving && (level(last) > REST || level(last) == REST && onward) {
             // A blossom of the upper half may still catch her.
             let caught = self
-                .perch_below(self.feet, 0.)
+                .perch_below(self.player.feet, 0.)
                 .is_some_and(|i| level(i) >= REST);
             if !caught {
                 self.climb.fell(last, tick);
-                let long = 70. + 24. * self.feet.distance(perch(REST).at);
+                let long = 70. + 24. * self.player.feet.distance(perch(REST).at);
                 self.climb.lift = Some(Lift {
                     start: tick,
-                    from: self.feet,
+                    from: self.player.feet,
                     long,
                 });
                 self.halt();
@@ -404,9 +391,9 @@ impl Journey {
         let turn = b + ((a - b + 180.).rem_euclid(360.) - 180.) * (1. - ease(u, 0., 1.));
         let out = near + (far - near) * ease(u, 0., 1.);
         let height = lift.from.y + (home.y - lift.from.y) * ease(u, 0., 0.8);
-        self.feet = on_ring(turn, height + 0.75 * (PI * u).sin(), out);
+        self.player.feet = on_ring(turn, height + 0.75 * (PI * u).sin(), out);
         self.heart.glide = true;
-        self.grounded = false;
+        self.player.grounded = false;
         if u >= 1. {
             self.climb.lift = None;
             self.arrive(REST);
@@ -415,7 +402,7 @@ impl Journey {
     /// A wind has set her down on a blossom.
     pub(crate) fn arrive(&mut self, i: usize) {
         self.heart.glide = false;
-        self.grounded = true;
+        self.player.grounded = true;
         let c = &mut self.climb;
         (c.on, c.last) = (Some(i), Some(i));
         // Being carried back does not make her forget how often she fell.
@@ -438,10 +425,10 @@ impl Journey {
     /// it looks at the trunk from outside, so the way up always leads to the
     /// right. On the grass in front it stays where it was.
     pub(crate) fn island_view(&self) -> (f32, f32) {
-        if !self.passage.island {
+        if !self.passage.island() {
             return (0., 0.);
         }
-        let (turn, out) = around(self.feet);
+        let (turn, out) = around(self.player.feet);
         let (sin, cos) = turn.to_radians().sin_cos();
         let outward = (sin / HALF.x).atan2(cos / HALF.y);
         match self.climb.last {

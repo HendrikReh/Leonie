@@ -5,10 +5,10 @@ use crate::{
     bricks::{CHEST, COUNT, Kind, Landing, Party, SET, TIDY},
     glide::{GOLD, LILAC, Light, MINT, PEARL, ROSE, Shape, Sheet, Shimmer, noise},
     heart::ease,
+    location::Place,
     lumies::Lumie,
     movement::*,
     portal::{self, ARCH, DUST, FLY, star},
-    sky::Place,
     title::Letter,
     view::Presenting,
 };
@@ -21,11 +21,42 @@ use std::f32::consts::{PI, TAU};
 pub struct Motes;
 impl Plugin for Motes {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, spawn).add_systems(
-            PostUpdate,
-            drift.after(Presenting).before(TransformSystems::Propagate),
-        );
+        app.add_plugins(Flashes)
+            .add_systems(PostStartup, spawn)
+            .add_systems(
+                PostUpdate,
+                drift.after(Presenting).before(TransformSystems::Propagate),
+            );
     }
+}
+
+/// Convert completed pickups into short-lived poses before the next tick.
+pub(crate) struct Flashes;
+impl Plugin for Flashes {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Bursts>()
+            .add_systems(FixedPostUpdate, receive.in_set(Post::Observe));
+    }
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Bursts(Vec<portal::DustCollected>);
+impl Bursts {
+    #[cfg(test)]
+    pub(crate) fn at(&self, tick: u64) -> impl Iterator<Item = portal::DustCollected> + '_ {
+        self.0.iter().copied().filter(move |r| r.tick == tick)
+    }
+}
+
+fn receive(
+    game: Res<Journey>,
+    mut rewards: MessageReader<portal::DustCollected>,
+    mut active: ResMut<Bursts>,
+) {
+    active
+        .0
+        .retain(|r| game.in_tunnel() && game.tick.checked_sub(r.tick).is_some_and(|age| age < 90));
+    active.0.extend(rewards.read().copied());
 }
 
 /// Something that shines in the dark, set beside its model
@@ -75,6 +106,7 @@ struct Painter {
     up: Vec3,
     eye: Vec3,
     now: f32,
+    ahead: f32,
 }
 impl Painter {
     fn spot(&mut self, shape: Shape, at: Vec3, size: f32, angle: f32, color: Vec3, alpha: f32) {
@@ -157,8 +189,9 @@ struct Mote {
 
 #[allow(clippy::too_many_arguments)]
 fn drift(
+    bursts: Res<Bursts>,
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     camera: Single<&Transform, (With<Camera3d>, Without<Air>)>,
     mut sheet: Single<(&Mesh3d, &mut Transform, &mut Visibility), With<Air>>,
     halos: Query<(&Halo, &GlobalTransform, &InheritedVisibility)>,
@@ -167,14 +200,15 @@ fn drift(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let place = Place::of(&game);
-    let origin = game.feet;
+    let origin = game.player.feet;
     let mut p = Painter {
         sheet: Sheet::default(),
         origin,
         right: *camera.right(),
         up: *camera.up(),
         eye: camera.translation,
-        now: (game.tick as f32 + fixed.overstep_fraction()) * 0.01,
+        now: frame.seconds(game.tick),
+        ahead: frame.fraction(),
     };
     for (halo, at, visible) in &halos {
         if visible.get() {
@@ -206,7 +240,14 @@ fn drift(
         Place::Room => room(&mut p, &game),
         Place::Home => home(&mut p, &game),
         Place::Garden => garden(&mut p, &game),
-        Place::Tunnel => tunnel(&mut p, &game),
+        Place::Tunnel => {
+            tunnel(&mut p, &game);
+            for reward in &bursts.0 {
+                if let Some(age) = game.tick.checked_sub(reward.tick) {
+                    burst(&mut p, &game, age);
+                }
+            }
+        }
         Place::Island => island(&mut p, &game),
         Place::Glade => glade(&mut p, &game),
     }
@@ -234,7 +275,7 @@ fn round(p: &mut Painter, game: &Journey) {
     for (n, (spot, share)) in game.glowing().enumerate() {
         let hue = [GOLD, ROSE, MINT, LILAC][n % 4];
         // A halo in front of her would hide her face.
-        let calm = if spot.at.distance(game.feet) < 0.9 {
+        let calm = if spot.at.distance(game.player.feet) < 0.9 {
             0.2
         } else {
             1.
@@ -568,7 +609,7 @@ fn celebrate(p: &mut Painter, party: &Party, u: f32) {
 fn home(p: &mut Painter, game: &Journey) {
     let warm = vec3(1.0, 0.88, 0.62);
     let fall = vec3(2.2, -3.8, 2.1);
-    if game.feet.x < crate::home::EAST {
+    if game.player.feet.x < crate::home::EAST {
         for i in 0..6 {
             let x = -15.3 + 1.4 * i as f32;
             for k in 0..2 {
@@ -656,10 +697,10 @@ fn home(p: &mut Painter, game: &Journey) {
             }
         }
     }
-    if crate::home::parents(game.feet.xz()) {
+    if crate::home::parents(game.player.feet.xz()) {
         night(p, game);
     }
-    if crate::home::bathroom(game.feet.xz()) || game.home.open(crate::home::Door::Bath) {
+    if crate::home::bathroom(game.player.feet.xz()) || game.home.open(crate::home::Door::Bath) {
         froth(p, game);
     }
     for loo in 0..2 {
@@ -668,7 +709,7 @@ fn home(p: &mut Painter, game: &Journey) {
     scrubbing(p, game);
     rain(p, game);
     if game.awake() {
-        let feet = game.feet + Vec3::Y * 1.2;
+        let feet = game.player.feet + Vec3::Y * 1.2;
         for m in p.field(71, 16, feet, vec3(4., 1.3, 3.), vec3(0.05, 0.04, 0.)) {
             let on = (p.now * (0.9 + m.seed) + m.second * TAU)
                 .sin()
@@ -834,7 +875,7 @@ fn rain(p: &mut Painter, game: &Journey) {
     if share < 0.01 {
         return;
     }
-    let below = in_tray(game.feet.xz());
+    let below = in_tray(game.player.feet.xz());
     for i in 0..210u32 {
         let h = |k: u32| noise(4700 + i * 7 + k);
         if h(5) > share {
@@ -849,10 +890,10 @@ fn rain(p: &mut Painter, game: &Journey) {
             TRAY.y + 0.02 + wide * spread * a.sin(),
         );
         // On her hat the drops jump aside.
-        let hat = game.feet.y + 1.34;
-        if below && at.y < hat && at.xz().distance(game.feet.xz()) < 0.24 {
+        let hat = game.player.feet.y + 1.34;
+        if below && at.y < hat && at.xz().distance(game.player.feet.xz()) < 0.24 {
             let v = ((hat - at.y) / 0.35).min(1.);
-            let from = game.feet.xz();
+            let from = game.player.feet.xz();
             let out = (at.xz() - from).normalize_or(Vec2::X) * (0.20 + 0.20 * v);
             let y = hat - 0.10 + 0.34 * v * (1. - v) - 0.1 * v;
             let q = vec3(from.x + out.x, y, from.y + out.y);
@@ -905,8 +946,8 @@ fn rain(p: &mut Painter, game: &Journey) {
 fn night(p: &mut Painter, game: &Journey) {
     use crate::home::{Spring, spring};
     let wall = crate::home::PARENTS + 0.16;
-    let jumps = spring(game.bounce.origin) == Some(Spring::BigBed);
-    let level = if jumps { game.bounce.level } else { 0 };
+    let jumps = spring(game.player.bounce.origin) == Some(Spring::BigBed);
+    let level = if jumps { game.player.bounce.level } else { 0 };
     let glow = 0.35 + 0.13 * f32::from(level);
     for i in 0..34u32 {
         let h = |k: u32| noise(2300 + i * 7 + k);
@@ -929,7 +970,7 @@ fn night(p: &mut Painter, game: &Journey) {
         p.halo(vec3(x, 0.84, 7.95), 0.62, vec3(1., 0.80, 0.50), 0.26);
     }
     p.halo(vec3(-2.45, 3.58, 10.9), 0.85, vec3(1., 0.86, 0.58), 0.22);
-    let u = (game.tick - game.bounce.contact) as f32 / 95.;
+    let u = (game.tick - game.player.bounce.contact) as f32 / 95.;
     if level == crate::movement::MAX_BOUNCE && u < 1. {
         for k in 0..26 {
             let back = k as f32 / 26.;
@@ -1031,7 +1072,7 @@ fn sparkle(p: &mut Painter, seed: u32, at: Vec3, u: f32, wide: f32, count: u32, 
 /// Everything that glitters on the playground
 fn playground(p: &mut Painter, game: &Journey) {
     use crate::playground::{self as ground, Play, pivot, sand};
-    if game.feet.x < ground::ARCH.x - 7. {
+    if game.player.feet.x < ground::ARCH.x - 7. {
         return;
     }
     let play = &game.playground;
@@ -1073,7 +1114,7 @@ fn playground(p: &mut Painter, game: &Journey) {
     }
     if let Some(tick) = play.leapt {
         let u = age(tick) / 0.8;
-        sparkle(p, 6200, game.feet + Vec3::Y * 0.2, u, 0.9, 16, GOLD);
+        sparkle(p, 6200, game.player.feet + Vec3::Y * 0.2, u, 0.9, 16, GOLD);
     }
     let sand = &play.sand;
     if let Some(ride) = game.play_ride() {
@@ -1102,7 +1143,8 @@ fn playground(p: &mut Painter, game: &Journey) {
                     let h = |n: u32| noise(6400 + k * 7 + n);
                     let up = h(0) * (ride.s * 0.8).min(1.1);
                     let turn = h(1) * TAU + up * 5.;
-                    let at = game.feet + vec3(turn.cos() * 0.16, 1.15 + up, turn.sin() * 0.16);
+                    let at =
+                        game.player.feet + vec3(turn.cos() * 0.16, 1.15 + up, turn.sin() * 0.16);
                     p.spot(
                         Shape::Star,
                         at,
@@ -1130,7 +1172,7 @@ fn playground(p: &mut Painter, game: &Journey) {
             _ => {}
         }
     }
-    let near = 1. - ((game.feet.distance(ground::SAND) - 4.) / 3.).clamp(0., 1.);
+    let near = 1. - ((game.player.feet.distance(ground::SAND) - 4.) / 3.).clamp(0., 1.);
     if near > 0. {
         for (i, at) in sand.glints().enumerate() {
             // Each buried treasure blinks in its own rhythm.
@@ -1195,7 +1237,7 @@ fn playground(p: &mut Painter, game: &Journey) {
     {
         let from = sand.spot.unwrap_or_default();
         let from = ground::SAND + vec3(from.x, ground::SAND_TOP, from.y);
-        let t = ground::show::treasure_way(i, from, game.feet, age(tick));
+        let t = ground::show::treasure_way(i, from, game.player.feet, age(tick));
         let on = (age(tick) * 3.).min(1.) * ((3. - age(tick)) * 2.).min(1.);
         p.halo(t.translation, 0.62, GOLD, 0.42 * on);
         for k in 0..10 {
@@ -1218,7 +1260,7 @@ fn playground(p: &mut Painter, game: &Journey) {
 
 fn garden(p: &mut Painter, game: &Journey) {
     playground(p, game);
-    let feet = game.feet;
+    let feet = game.player.feet;
     let area = feet + vec3(0., 1.5, -1.);
     for m in p.field(11, 110, area, vec3(8., 2.1, 6.5), vec3(0.24, 0.02, 0.10)) {
         let glint = 0.45 + 0.55 * (p.now * (0.8 + m.seed) + m.second * TAU).sin();
@@ -1396,19 +1438,15 @@ fn tunnel(p: &mut Painter, game: &Journey) {
             );
         }
     }
-    burst(p, game);
 }
 
 /// Stars fly apart where Leonie caught one.
-fn burst(p: &mut Painter, game: &Journey) {
-    let Some(tick) = game.passage.pickup else {
-        return;
-    };
-    let u = (game.tick - tick) as f32 / 90.;
+fn burst(p: &mut Painter, game: &Journey, age: u64) {
+    let u = age as f32 / 90.;
     if u >= 1. {
         return;
     }
-    let center = game.feet + vec3(0., 0.7, 0.3);
+    let center = game.player.feet + vec3(0., 0.7, 0.3);
     p.spot(Shape::Ring, center, 0.4 + 2.2 * u, u, GOLD, (1. - u) * 0.9);
     p.halo(center, 1.2 + u, GOLD, (1. - u) * 0.8);
     for i in 0..40u32 {
@@ -1432,7 +1470,7 @@ fn burst(p: &mut Painter, game: &Journey) {
 /// Sunbeams, fireflies and pollen on the clearing in the Whispering Woods
 fn glade(p: &mut Painter, game: &Journey) {
     use crate::glade::{self, CENTER, DOOR, DOOR_YAW, FLOWERS, HILL, MOUTH};
-    let ahead = p.now * 100. - game.tick as f32;
+    let ahead = p.ahead;
     // Light falls slantwise through the gaps in the leaves.
     for (i, (x, z, wide)) in [
         (-3.4, -2.6, 0.75),
@@ -1497,7 +1535,7 @@ fn glade(p: &mut Painter, game: &Journey) {
         }
     }
     // The way back shines a little, more when they come close.
-    let near = 1. - ease(game.feet.xz().distance(DOOR.xz()), 1.6, 4.);
+    let near = 1. - ease(game.player.feet.xz().distance(DOOR.xz()), 1.6, 4.);
     let out = Quat::from_rotation_y(DOOR_YAW);
     for i in 0..18u32 {
         let h = |k: u32| noise(7900 + i * 17 + k);
@@ -1580,7 +1618,7 @@ fn gate_air(p: &mut Painter, game: &Journey) {
         gate::{GATE, WIND},
         homes,
     };
-    let ahead = p.now * 100. - game.tick as f32;
+    let ahead = p.ahead;
     // Sparks gather around the bud while it glows, and fly apart when it opens.
     let bud = game.bud_frame(ahead);
     let middle = bud.transform_point(Vec3::Z * 0.42);
@@ -1617,7 +1655,7 @@ fn gate_air(p: &mut Painter, game: &Journey) {
     }
     let wind = ease(game.greening(ahead), 0.6, 0.95);
     if wind > 0. {
-        let near = 1. - ease(game.feet.xz().distance(WIND.xz()), 1.0, 2.6);
+        let near = 1. - ease(game.player.feet.xz().distance(WIND.xz()), 1.0, 2.6);
         for i in 0..72u32 {
             let h = |k: u32| noise(6900 + i * 19 + k);
             let u = (p.now * (0.16 + 0.10 * h(0)) + h(1)).fract();
@@ -1643,7 +1681,7 @@ fn gate_air(p: &mut Painter, game: &Journey) {
             let u = (p.now * (0.9 + 0.5 * h(0)) + h(1)).fract();
             let a = TAU * h(2) + p.now * 3. + u * 4.;
             let r = 0.45 + 0.35 * h(3);
-            let at = game.feet + vec3(a.cos() * r, -0.9 + 2.3 * u, a.sin() * r);
+            let at = game.player.feet + vec3(a.cos() * r, -0.9 + 2.3 * u, a.sin() * r);
             let hue = [GOLD, ROSE, PEARL][i as usize % 3];
             p.spot(Shape::Star, at, 0.11, a, hue, (u * PI).sin());
         }
@@ -1725,5 +1763,4 @@ fn island(p: &mut Painter, game: &Journey) {
             );
         }
     }
-    burst(p, game);
 }

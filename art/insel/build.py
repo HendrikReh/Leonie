@@ -50,8 +50,14 @@ mats = {
     name: paint(name, roughness=rough)
     for name, rough in [("fels", 0.9), ("wiese", 0.95), ("rinde", 0.95), ("halm", 0.7), ("blüte", 0.85), ("blatt", 0.6), ("zauber", 0.3), ("kristall", 0.1)]
 }
-TREE = vec(0, 0, -2.25)
-BACK = vec(-3.45, 0, 2.65)
+sys.path.insert(0, str(HERE.parent / "spatial"))
+import locations
+island = locations.load("island")
+def on_ground(name):
+    x, _, z = island["dimensions"][name]
+    cx, _, cz = island["dimensions"]["CENTER"]
+    return vec(x-cx, 0, z-cz)
+TREE, BACK = on_ground("TREE"), on_ground("BACK")
 SIDES = (-1, 1)
 
 
@@ -222,15 +228,7 @@ stones.done()
 
 # --- the Heart Tree -----------------------------------------------------------
 
-BRANCHES = [
-    ((1.38, 2.89), (2.62, 3.01), (3.38, 3.82)),
-    ((2.54, 3.01), (3.05, 2.81), (3.72, 3.02)),
-    ((1.42, 3.67), (2.10, 4.27), (2.06, 5.01)),
-    ((2.11, 4.28), (2.62, 4.42), (2.96, 4.80)),
-    ((0.67, 4.20), (1.04, 4.76), (0.76, 5.35)),
-    ((0.99, 4.68), (1.44, 4.95), (1.56, 5.48)),
-    ((2.58, 3.02), (2.67, 3.50), (2.48, 3.86)),
-]
+BRANCHES = island["branches"]
 limbs = []
 for i in range(9):
     a = 2 * np.pi * i / 9 + 0.25

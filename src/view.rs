@@ -135,7 +135,7 @@ impl Journey {
         let eye = self.watched(pos);
         let focus = Vec3::new(
             eye.x * 0.73,
-            0.63 + pos.y.min(BED) * 0.63 + 0.21 * f32::from(self.bounce.level),
+            0.63 + pos.y.min(BED) * 0.63 + 0.21 * f32::from(self.player.bounce.level),
             eye.z * 0.56 - 0.18,
         );
         // Ease closer at the entrance while keeping the direction of travel stable.
@@ -144,7 +144,7 @@ impl Journey {
         let centre = TENT + Vec3::new(0., 0.82 + pos.y * 0.35, 0.24);
         (
             focus.lerp(centre, close),
-            Vec3::new(0., 5.18, 7.44).lerp(Vec3::new(0., 3.03, 3.97), close),
+            crate::movement::ROOM_VIEW.lerp(crate::movement::TENT_VIEW, close),
         )
     }
 }
@@ -152,8 +152,7 @@ impl Journey {
 fn present(
     game: Res<Journey>,
     menu: Res<Menu>,
-    time: Res<Time>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     mut parts: Query<(&Part, &mut Transform, &mut Visibility)>,
     mut selection: Local<Option<(Toy, u64)>>,
     mut flight: ResMut<Flight>,
@@ -162,20 +161,23 @@ fn present(
         return;
     }
     flight.step(&game);
-    let pos = game.previous.lerp(game.feet, fixed.overstep_fraction());
-    let facing = Quat::from_rotation_y(game.yaw);
-    let walk = game.speed.min(2.) * 0.5;
+    let pos = game
+        .player
+        .previous
+        .lerp(game.player.feet, frame.fraction());
+    let facing = Quat::from_rotation_y(game.player.yaw);
+    let walk = game.player.speed.min(2.) * 0.5;
     let climbing = game.climbing();
-    let swing = game.step.sin() * if climbing { 1. } else { walk };
+    let swing = game.player.step.sin() * if climbing { 1. } else { walk };
     let bob = if !game.airborne() && !climbing {
         swing.abs() * 0.055
     } else {
         0.
     };
     let now = game.tick as f32 * 0.01;
-    let level = f32::from(game.bounce.level);
-    let age = (game.tick - game.bounce.contact) as f32 * 0.01;
-    let soft = crate::home::spring(game.bounce.origin);
+    let level = f32::from(game.player.bounce.level);
+    let age = (game.tick - game.player.bounce.contact) as f32 * 0.01;
+    let soft = crate::home::spring(game.player.bounce.origin);
     let spring = if level > 0. {
         -(age * 32.).sin() * (1. - age * 3.).max(0.).powi(2) * (0.055 + level * 0.005)
     } else {
@@ -194,10 +196,6 @@ fn present(
     let stride = game.heart.step.sin() * walk;
     // The story has its own small heart of lights. Keep the much larger
     // interactive pulse out of the close-ups.
-    let pulse = game
-        .heart
-        .pulse
-        .map(|(start, point)| ((game.tick - start) as f32 * 0.01, point));
     *selection = match game.interaction() {
         Some(Interaction::Pickup(id)) => match *selection {
             Some((last, start)) if last == id && start <= game.tick => Some((id, start)),
@@ -217,19 +215,13 @@ fn present(
                     crate::title::camera(now)
                 } else if let Some(t) = game.travel_time() {
                     game.flight_camera(t)
-                } else if let Some(t) = game.meeting() {
-                    game.meeting_camera(t as f32)
-                } else if let Some(t) = game.moving() {
-                    game.house_camera(t as f32)
-                } else if let Some(t) = game.opening() {
-                    game.gate_camera(t as f32)
-                } else if let Some(t) = game.listening() {
-                    game.hill_camera(t as f32)
+                } else if let Some(view) = game.story_camera() {
+                    view
                 } else if let Some(t) = game.owl_scene() {
                     game.owl_camera(t as f32, pos)
                 } else if let Some(view) = game.passing_view() {
                     view
-                } else if game.passage.island && !hug {
+                } else if game.passage.island() && !hug {
                     let center = crate::portal::CENTER;
                     let focus = center
                         + vec3(
@@ -244,10 +236,8 @@ fn present(
                         focus.lerp(near.0, close),
                         crate::portal::ISLAND_VIEW.lerp(near.1, close),
                     )
-                } else if game.passage.glade && !hug {
+                } else if game.passage.glade() && !hug {
                     game.glade_view(pos)
-                } else if let Some(t) = game.scene() {
-                    crate::heart::camera(t as f32 * 0.01)
                 } else if let Some(view) = game.round_view(pos) {
                     view
                 } else if crawl {
@@ -279,18 +269,18 @@ fn present(
                     };
                     (
                         focus.lerp(pos + vec3(0., 0.42, 0.35), sand),
-                        Vec3::new(0., 5.05, 9.62).lerp(vec3(0., 3.7, 4.9), sand),
+                        game.content.camera.lerp(playground::SAND_VIEW, sand),
                     )
                 } else if game.in_home() && !hug {
                     let tight = pos.x >= crate::home::EAST || pos.z >= crate::home::KITCHEN;
                     let far = if tight {
-                        vec3(0., 5.4, 4.1)
+                        crate::home::TIGHT_VIEW
                     } else {
-                        vec3(0., 6.6, 6.4)
+                        crate::home::HOME_VIEW
                     };
                     // Closer to the nose that looks out of the foam, to wet hands and
                     // to the shower
-                    let ahead = fixed.overstep_fraction();
+                    let ahead = frame.fraction();
                     let close = game.soak(0.).max(0.8 * game.settled(ahead));
                     let close = close.max(0.45 * game.enjoys(ahead));
                     (
@@ -315,7 +305,7 @@ fn present(
                 let k = if overview || change_room || scene.is_some() && s > 0.9 {
                     1.
                 } else {
-                    1. - (-7.8 * time.delta_secs()).exp()
+                    1. - (-7.8 * frame.delta_secs()).exp()
                 };
                 let dest = Transform::from_translation(focus + offset).looking_at(focus, Vec3::Y);
                 t.translation = t.translation.lerp(dest.translation, k);
@@ -372,9 +362,10 @@ fn present(
             Part::Player => {
                 let (offset, turn) = flight.body(facing);
                 let pose = game.play_pose();
-                t.translation =
-                    pos + offset + Vec3::Y * (0.006 + if game.grounded { spring } else { 0. });
-                t.translation.y -= game.foam_depth(fixed.overstep_fraction());
+                t.translation = pos
+                    + offset
+                    + Vec3::Y * (0.006 + if game.player.grounded { spring } else { 0. });
+                t.translation.y -= game.foam_depth(frame.fraction());
                 let impact = game.magic.impact.map_or(0., |(start, _)| {
                     let u = ((game.tick - start) as f32 / 26.).min(1.);
                     0.17 * (u * std::f32::consts::PI).sin()
@@ -409,11 +400,12 @@ fn present(
             }
             Part::Wave(index) => {
                 *visible = Visibility::Hidden;
-                if let Some((age, origin)) = pulse
-                    && (0.0..1.55).contains(&age)
+                if let Some(wave) = game.heart.pulse
+                    && wave.progress(game.tick) < 1.
                 {
-                    let radius = if game.magic.big { 5.5 } else { 3. };
-                    let u = age / 1.55;
+                    let origin = wave.origin;
+                    let radius = wave.mode.radius;
+                    let u = wave.progress(game.tick);
                     let a = index as f32 * std::f32::consts::TAU / 18. + u;
                     *visible = Visibility::Inherited;
                     t.translation = origin
@@ -428,13 +420,13 @@ fn present(
             Part::Friend(Toy::Ina, _) if game.awake() => {
                 if let Some((_, yaw)) = game.ina_meets() {
                     let bob = 0.014 * (now * 3.).sin();
-                    let k = 1. - (-8. * time.delta_secs()).exp();
+                    let k = 1. - (-8. * frame.delta_secs()).exp();
                     *t = Transform::from_translation(game.heart.companion + Vec3::Y * bob)
                         .with_rotation(t.rotation.slerp(Quat::from_rotation_y(yaw), k));
                     continue;
                 }
                 if game.in_round() {
-                    *t = game.ina_plays_round(fixed.overstep_fraction());
+                    *t = game.ina_plays_round(frame.fraction());
                     if !game.drawn(game.heart.companion.xz()) {
                         t.scale = Vec3::ZERO; // Her room is not in the picture.
                     }
@@ -462,7 +454,7 @@ fn present(
                 let yaw = if let Some((_, Some(away))) = waits {
                     away
                 } else if walk > 0.1 {
-                    game.yaw
+                    game.player.yaw
                 } else {
                     let base = game.look.bearing();
                     let side = Quat::from_rotation_y(-base) * (pos - game.heart.companion);
@@ -565,7 +557,7 @@ fn present(
                     {
                         // Follow the actual arc, including an early landing or a glide.
                         let arc = ((pos.y - surface - 0.01) / (1. + 0.25 * level)).clamp(0., 1.);
-                        let distance = t.translation.xz().distance(game.bounce.origin.xz());
+                        let distance = t.translation.xz().distance(game.player.bounce.origin.xz());
                         t.translation.y += arc * (0.39 + 0.20 * level) * (1. - 0.08 * distance);
                         t.rotation = Quat::from_rotation_z(
                             arc * (age * 7. + id as usize as f32).sin() * 0.22,
@@ -578,10 +570,7 @@ fn present(
                 }
             }
             Part::WoodCat => {
-                let p = game
-                    .cat
-                    .previous
-                    .lerp(game.cat.position, fixed.overstep_fraction());
+                let p = game.cat.previous.lerp(game.cat.position, frame.fraction());
                 t.translation = Vec3::new(p.x, 0.048, p.y);
                 t.rotation =
                     Quat::from_rotation_z(-0.14 * nudge.x) * Quat::from_rotation_x(0.14 * nudge.y);
@@ -616,9 +605,9 @@ fn present(
             }
             Part::BounceHeart(i) => {
                 let t_arc = (age - f32::from(i / 2) * 0.065) / 0.82;
-                *visible = if !game.grounded
+                *visible = if !game.player.grounded
                     && level >= 3.
-                    && i < game.bounce.level * 2
+                    && i < game.player.bounce.level * 2
                     && (0.0..1.0).contains(&t_arc)
                 {
                     Visibility::Inherited
@@ -630,7 +619,7 @@ fn present(
                 }
                 let side = if i % 2 == 0 { -1. } else { 1. };
                 let spread = f32::from(i / 2);
-                t.translation = game.bounce.origin
+                t.translation = game.player.bounce.origin
                     + Vec3::new(
                         side * (0.24 + t_arc * (1.9 - 0.28 * spread)),
                         0.18 + 4. * t_arc * (1. - t_arc) * (0.72 + spread * 0.29),
@@ -711,7 +700,7 @@ fn present(
                     if snap {
                         1.
                     } else {
-                        1. - (-4. * time.delta_secs()).exp()
+                        1. - (-4. * frame.delta_secs()).exp()
                     },
                 );
                 t.scale.x = 0.38 + (now * 12.).cos().abs() * 0.72;
@@ -747,16 +736,15 @@ mod tests {
         use std::time::Duration;
         let mut app = App::new();
         app.add_plugins(TimePlugin)
-            .insert_resource(Time::<Fixed>::from_hz(100.))
             .init_resource::<Menu>()
             .init_resource::<Flight>()
-            .add_systems(PreUpdate, crate::controls::pause_clock)
+            .add_plugins(crate::clock::Clocks)
             .add_systems(Update, present);
         let mut game = Journey::checkpoint(true);
         game.leap(Vec3::Y * 4.);
         assert!(game.airborne());
-        game.previous.y = 0.6;
-        game.feet.y = 0.65;
+        game.player.previous.y = 0.6;
+        game.player.feet.y = 0.65;
         app.insert_resource(game);
         let parts = [
             Part::Player,
@@ -809,7 +797,7 @@ mod tests {
     fn only_friends_on_the_same_cushion_bounce_and_return_to_their_places() {
         let mut app = App::new();
         app.init_resource::<Time>()
-            .init_resource::<Time<Fixed>>()
+            .init_resource::<crate::clock::Frame>()
             .init_resource::<Journey>()
             .init_resource::<Menu>()
             .add_plugins(Presentation);
@@ -826,11 +814,11 @@ mod tests {
         let mut sample = |height: f32, level: u8| {
             let mut j = app.world_mut().resource_mut::<Journey>();
             j.tick += 25;
-            j.grounded = height == 0.;
-            j.feet = Vec3::new(-3.85, BED + 0.01 + height, -2.8);
-            j.previous = j.feet;
-            j.bounce.level = level;
-            j.bounce.origin = j.feet;
+            j.player.grounded = height == 0.;
+            j.player.feet = Vec3::new(-3.85, BED + 0.01 + height, -2.8);
+            j.player.previous = j.player.feet;
+            j.player.bounce.level = level;
+            j.player.bounce.origin = j.player.feet;
             for (id, x) in toys.into_iter().zip([-5.25, -2.45, -3.85]) {
                 j.friends.placed[id as usize] = Some(Vec3::new(
                     x,
@@ -854,9 +842,9 @@ mod tests {
         let sofa = crate::home::SOFA;
         let seat = vec3(sofa.x, crate::home::SEAT + 0.02, sofa.y);
         j.friends.placed[Toy::Bird as usize] = Some(seat);
-        j.bounce.origin = seat;
-        j.feet = seat + Vec3::Y * 2.;
-        j.previous = j.feet;
+        j.player.bounce.origin = seat;
+        j.player.feet = seat + Vec3::Y * 2.;
+        j.player.previous = j.player.feet;
         app.update();
         let now = ids.map(|id| app.world().get::<Transform>(id).unwrap().translation);
         assert_eq!(now[..2], rest[..2]);
@@ -885,7 +873,7 @@ mod tests {
     fn every_friend_sits_firmly_on_her_back_while_she_crawls() {
         let mut app = App::new();
         app.init_resource::<Time>()
-            .init_resource::<Time<Fixed>>()
+            .init_resource::<crate::clock::Frame>()
             .init_resource::<Journey>()
             .init_resource::<Menu>()
             .add_plugins(Presentation);
@@ -900,12 +888,12 @@ mod tests {
                 .id();
             for (step, yaw) in [(0., 0.), (1.5, 0.), (4.6, 2.), (0.7, -2.6)] {
                 let mut j = app.world_mut().resource_mut::<Journey>();
-                j.feet = Vec3::new(crate::movement::DEN, 0.01, -3.1);
-                j.previous = j.feet;
+                j.player.feet = Vec3::new(crate::movement::DEN, 0.01, -3.1);
+                j.player.previous = j.player.feet;
                 j.friends.held = Some(toy);
-                (j.step, j.yaw, j.speed) = (step, yaw, 2.);
+                (j.player.step, j.player.yaw, j.player.speed) = (step, yaw, 2.);
                 assert!(j.crawling());
-                let feet = j.feet;
+                let feet = j.player.feet;
                 app.update();
                 let t = app.world().get::<Transform>(id).unwrap();
                 let seat = Quat::from_rotation_y(-yaw) * (t.translation - feet);
@@ -922,7 +910,7 @@ mod tests {
     fn changing_selection_restarts_the_hop_and_resets_the_previous_toy() {
         let mut app = App::new();
         app.init_resource::<Time>()
-            .init_resource::<Time<Fixed>>()
+            .init_resource::<crate::clock::Frame>()
             .init_resource::<Journey>()
             .init_resource::<Menu>()
             .add_plugins(Presentation);
@@ -941,7 +929,7 @@ mod tests {
                 Visibility::Inherited,
             ))
             .id();
-        world.resource_mut::<Journey>().feet = TENT;
+        world.resource_mut::<Journey>().player.feet = TENT;
         let mut at = |tick, cycle| {
             let mut game = app.world_mut().resource_mut::<Journey>();
             game.tick = tick;

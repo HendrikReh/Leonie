@@ -115,7 +115,7 @@ fn source(who: Lumie) -> Vec3 {
 // small bob of her steps and shrinks with her in the shed doorway.
 pub(crate) fn animate(
     game: Res<Journey>,
-    fixed: Res<Time<Fixed>>,
+    frame: Res<crate::clock::Frame>,
     actors: Query<(&Part, &Transform), Without<Effect>>,
     mut items: Query<(&Effect, &mut Transform, &mut Visibility)>,
 ) {
@@ -125,7 +125,7 @@ pub(crate) fn animate(
     else {
         return;
     };
-    let ahead = fixed.overstep_fraction();
+    let ahead = frame.fraction();
     let now = (game.tick as f32 + ahead) * 0.01;
     let rescued = &game.lumies;
     let age = |who| {
@@ -187,7 +187,7 @@ pub(crate) fn animate(
                 if let Some(elapsed) = rescued.celebration(game.tick) {
                     let u = elapsed as f32 / 255.;
                     let a = (3 * i + who as usize) as f32 * TAU / 36. + u * 2.7;
-                    t.translation = game.feet
+                    t.translation = game.player.feet
                         + vec3(
                             2.04 * a.cos(),
                             0.45 + u * 1.93 + 0.29 * (3. * a).sin(),
@@ -243,8 +243,8 @@ pub(crate) fn animate(
                             } else {
                                 (0., 62., 0.62)
                             };
-                            let hop = game.heart.pulse.map_or(0., |(start, _)| {
-                                let t = (game.tick - start) as f32 + ahead - late;
+                            let hop = game.heart.pulse.map_or(0., |wave| {
+                                let t = (game.tick - wave.start) as f32 + ahead - late;
                                 (PI * (t / long).clamp(0., 1.)).sin()
                             });
                             size = ease(age(who), delay, delay + 0.33) * (0.81 + 0.33 * arc);
