@@ -19,6 +19,7 @@ use crate::{
     play::Toy,
     playground::{self, Fun, Pendulum, Play},
     voice::Line,
+    wash::BASINS,
 };
 use bevy::{audio::Volume, prelude::*};
 
@@ -295,7 +296,7 @@ struct Seen {
     /// Where she sits or washes, whether she is there already, and her clean hands
     stay: Option<crate::wash::Stay>,
     settled: bool,
-    taps: [bool; 2],
+    taps: [bool; BASINS.len()],
     clean: bool,
     rain: Option<u64>,
 }
@@ -359,8 +360,8 @@ impl Seen {
             pulled: game.wash.pulled,
             stay: game.staying(),
             settled: game.settled(0.) == 1.,
-            taps: [0, 1].map(|i| game.jet(i, 0.) > 0.),
-            clean: (0..2).any(|i| game.shaken(i, 0.).is_some()),
+            taps: std::array::from_fn(|i| game.jet(i, 0.) > 0.),
+            clean: (0..BASINS.len()).any(|i| game.shaken(i, 0.).is_some()),
             rain: game.wash.rain,
         }
     }
@@ -715,7 +716,7 @@ impl Ear {
         if now.taps != was.taps {
             self.play(Cue::new(Clip::Faucet));
         }
-        let rubs = (0..2).any(|i| game.lather(i, 0.) > 0.5);
+        let rubs = (0..BASINS.len()).any(|i| game.lather(i, 0.) > 0.5);
         if rubs && game.tick.is_multiple_of(42) {
             self.play(Cue::new(Clip::Foam).gain(0.55));
         }
@@ -1059,7 +1060,9 @@ fn air(clip: Clip, game: &Journey) -> f32 {
             near(game, gate::WIND.xz(), 1.9).powi(2) * (1. - high(game))
         }
         (Clip::GlideAir, _) if floating(game) => 1.,
-        (Clip::TapAir, Place::Home) => game.jet(0, 0.).max(game.jet(1, 0.)),
+        (Clip::TapAir, Place::Home) => (0..BASINS.len())
+            .map(|i| game.jet(i, 0.))
+            .fold(0., f32::max),
         (Clip::ShowerAir, Place::Home) => game.raining(0.) * near(game, crate::wash::TRAY, 3.),
         _ => 0.,
     }

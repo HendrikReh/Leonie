@@ -76,9 +76,9 @@ Hinter der Küche findest du die Abstellkammer und den Eingangsflur. Stell dich 
 
 Am Ende des Flurs liegt hinter der türkisen Tür das Badezimmer. Die Wanne ist bis zum Rand voll mit trockenem Zauberschaum. Stell dich davor, klettere mit derselben Taste hinein und warte einen Moment: Leonie setzt sich in den Schaum, und Seifenblasen steigen auf. Heraus kommst du mit der Taste, mit einem Sprung oder indem du dich gegen den Wannenrand lehnst.
 
-Auch alles andere im Bad könnt ihr benutzen, immer mit derselben Taste:
+Auch alles andere im Bad könnt ihr benutzen, immer mit derselben Taste. Händewaschen geht außerdem in der Küche:
 
-- **Waschbecken:** Steig im Bad auf den kleinen Tritt oder stell dich im Gäste-WC vor das rosa Becken. Leonie wäscht sich mit viel Schaum die Hände und schüttelt sie trocken. Setz ein Kuscheltier vorher ab.
+- **Waschbecken:** Stell dich im Bad oder an der Küchenspüle vor den kleinen Tritt, im Gäste-WC vor das rosa Becken. Leonie wäscht sich mit viel Schaum die Hände und schüttelt sie trocken. Setz ein Kuscheltier vorher ab.
 - **Dusche:** Stell dich in die Duschwanne und dreh die Sonnenblume auf. Der Zauberregen macht nicht nass. Bleib einen Moment stehen und schau, was über dem Regen erscheint. Wenn du hinausgehst, hört er von selbst auf.
 - **Toiletten:** Eine steht im Bad neben der Tür, eine im Gäste-WC neben der Wohnungstür. Leonie setzt sich, und Ina schaut höflich weg. Mit der Taste steht sie auf und spült. Du kannst auch links daneben einfach an der goldenen Kette ziehen.
 

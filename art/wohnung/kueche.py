@@ -287,9 +287,9 @@ def kitchen_wall():
                 pompom(d, (FRONT_X - 0.045, y0 + 0.13 + 0.268 * j, z), 0.024, BRASS, "lack")
         else:
             front(d, z, wide, (y0 + work - 0.05) / 2, work - 0.06 - y0, tones[k], 1 if k % 2 else -1)
-    # Worktop with a sink
+    # Worktop with a sink. It lies so far in front that Leonie reaches it.
     brick(d, (mid - 0.02, work - 0.025, (base0 + base1) / 2), (BACK - FRONT_X + 0.05, 0.055, base1 - base0), HONEY, "quer", 0.018, fine=True)
-    sx, sz = -8.24, 10.0
+    sx, sz = -8.29, 10.0
     f = lambda p: cut(box(p, (sx - 0.02, work - 0.05, sz), (0.32, 0.14, 0.40), 0.06), box(p, (sx, work + 0.03, sz), (0.25, 0.17, 0.33), 0.06), 0.02)
     d.sculpt(f, (vec(sx - 0.40, work - 0.22, sz - 0.46), vec(sx + 0.36, work + 0.14, sz + 0.46)), 0.022, 4200, mat("glasur"), srgb("fffaf0"), reach=0.08)
     v, u = grid(12, 16)
@@ -297,11 +297,12 @@ def kitchen_wall():
     for k in range(26):
         a, far = k * 2.4, 0.22 * np.sqrt(k / 26)
         pompom(d, (sx + 0.03 + far * np.cos(a) * 0.9, work + 0.040 + 0.012 * rng.random(), sz - 0.12 + far * np.sin(a)), rng.uniform(0.022, 0.045), srgb("fdfdff"), "wolke")
-    tap = vec(sx + 0.29, work, sz)
-    d.put(tube(spline([tap, tap + vec(0, 0.24, 0), tap + vec(-0.05, 0.33, 0), tap + vec(-0.16, 0.32, 0), tap + vec(-0.19, 0.25, 0)], 24), 0.018, 10), mat("lack"), BRASS)
+    # The water falls from the same point as JETS[2] in src/wash.rs.
+    tap, out = vec(sx + 0.31, work, sz), vec(-8.47, 1.095, sz)
+    d.put(tube(spline([tap, tap + vec(0, 0.24, 0), tap + vec(-0.08, 0.37, 0), out + vec(0.20, 0.23, 0), out + vec(0.05, 0.15, 0), out], 30), 0.018, 10), mat("lack"), BRASS)
     for s in SIDES:
         lathe(d, tap + vec(0, 0, s * 0.11), [(0.001, 0), (0.024, 0), (0.018, 0.04), (0.030, 0.055), (0.030, 0.07), (0.001, 0.075)], [srgb("66b0e4"), ROSE][s > 0], "lack", 16)
-    duck = vec(sx - 0.10, work + 0.055, sz + 0.18)
+    duck = vec(sx + 0.05, work + 0.055, sz + 0.22)
     d.put(egg_mesh(duck, (0.055, 0.040, 0.045), 14, 9), mat("lack"), srgb("ffd84f"))
     d.put(egg_mesh(duck + vec(-0.035, 0.055, 0), (0.034, 0.034, 0.032), 14, 9), mat("lack"), srgb("ffd84f"))
     d.put(egg_mesh(duck + vec(-0.070, 0.050, 0), (0.016, 0.007, 0.014), 9, 6), mat("lack"), srgb("ff8a3c"))
@@ -712,10 +713,27 @@ def entrance():
     return d.done()
 
 
+def stool():
+    """For small feet in front of the sink, a little higher than the one in the bathroom"""
+    d = Ding("Kuechentritt")
+    x, z, h = -8.80, 10.0, 0.30
+    brick(d, (x, h - 0.02, z), (0.33, 0.04, 0.49), HONEY * 1.05, "quer", 0.016, fine=True)
+    for s in SIDES:
+        brick(d, (x, (h - 0.04) / 2, z + s * 0.205), (0.28, h - 0.04, 0.04), srgb("bfe0cf"), "anstrich", 0.012)
+    brick(d, (x + 0.02, 0.16, z), (0.03, 0.13, 0.38), srgb("9fd0b8"), "anstrich", 0.010)
+    # Two little footprints show where to stand.
+    for s in SIDES:
+        patch(d, (x + 0.02, h + 0.001, z + s * 0.075), ellipse(0.0, 0, 0.075, 0.036, 20), 0.008, CORAL, "filz", UP)
+        for k in range(4):
+            patch(d, (x + 0.112 - 0.006 * abs(k - 1.5), h + 0.001, z + s * 0.075 + (k - 1.5) * 0.020), ellipse(0, 0, 0.012, 0.009, 10), 0.008, CORAL, "filz", UP)
+    d.done()
+
+
 def all_pieces():
     dining()
     lamps()
     kitchen_wall()
+    stool()
     peninsula()
     herbs()
     corridors()

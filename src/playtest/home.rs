@@ -248,7 +248,32 @@ pub(super) fn run(stage: Stage) {
             r.step = 313;
         }
         314 if z > 9.2 => walk(KeyW, DPadUp),
-        315 => shoot("kueche"),
+        315 => {
+            shoot("kueche");
+            // Around the worktop to the sink
+            r.step = 429;
+        }
+        430 if z > 7. => walk(KeyW, DPadUp),
+        431 if x < -9.4 => walk(KeyD, DPadRight),
+        432 if z < 9.92 => walk(KeyS, DPadDown),
+        433 => {
+            assert_eq!(game.interaction(), Some(Interaction::Hands(2)), "{feet}");
+            shoot("kueche-spuele");
+            r.wait = 12;
+        }
+        434 => {
+            input.press(KeyE, North);
+            r.wait = 105;
+        }
+        435 => {
+            assert!(game.jet(2, 0.) == 1. && game.lather(2, 0.) == 1.);
+            shoot("kueche-haende");
+            r.wait = 220;
+        }
+        436 => {
+            assert!(!game.occupied() && feet.y < 0.05, "{feet}");
+            r.step = 315;
+        }
         316 if z > 2.65 => walk(KeyW, DPadUp),
         317 if x < -9.55 => walk(KeyD, DPadRight),
         318 => {
@@ -299,7 +324,8 @@ pub(super) fn run(stage: Stage) {
         }
         301 | 303 | 305 | 307 | 309 | 310 | 312 | 314 | 316 | 317 | 320 | 321 | 324 | 326 | 331
         | 332 | 340 | 343 | 345 | 347 | 348 | 349 | 351 | 353 | 354 | 360 | 363 | 370 | 380
-        | 381 | 384 | 388 | 390 | 391 | 395 | 396 | 401 | 402 | 403 | 404 | 409 | 424 | 425 => {}
+        | 381 | 384 | 388 | 390 | 391 | 395 | 396 | 401 | 402 | 403 | 404 | 409 | 424 | 425
+        | 430 | 431 | 432 => {}
         _ => unreachable!(),
     }
     if next {

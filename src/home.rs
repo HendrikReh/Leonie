@@ -355,7 +355,7 @@ mod tests {
     fn tub_toilets_and_step_stand_where_they_are_used() {
         use crate::{
             bath::{FOAM, TUB, TUB_HALF},
-            wash::{BASINS, LOOS, STEP},
+            wash::{BASINS, LOOS, STEP, STOOL},
         };
         let half = vec2(0.25, 0.43);
         for (at, half, height) in [
@@ -363,6 +363,7 @@ mod tests {
             (LOOS[0], half, 0.5),
             (LOOS[1], half, 0.5),
             (vec2(5.32, BASINS[1].z), vec2(0.17, 0.25), STEP),
+            (vec2(-8.8, BASINS[2].z), vec2(0.17, 0.25), STOOL),
         ] {
             let fits = |p: &&Piece| {
                 p.at.distance(at) < 0.001

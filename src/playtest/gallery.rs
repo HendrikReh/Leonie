@@ -302,11 +302,13 @@ pub(crate) fn gallery(
                 .any(|b| bath.starts_with(b)) =>
             {
                 // So many ticks in the foam, after a pull at the chain, on the seat, at
-                // the basin or below the shower. The guest toilet is 0, the bathroom 1.
+                // the basin or below the shower. The guest toilet is 0, the
+                // bathroom 1, the kitchen 2.
                 use crate::wash::{LOOS, Stay, TRAY};
                 let (what, ticks) = bath.split_once('-').unwrap();
                 let ticks = ticks.parse::<u64>().unwrap();
-                let i = usize::from(what.ends_with('1'));
+                let i = what.chars().last().and_then(|c| c.to_digit(10));
+                let i = i.unwrap_or(0) as usize;
                 match &what[..4] {
                     "wann" => {
                         game.stage_bath();

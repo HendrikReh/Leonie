@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.9.1 · 01.01.2027
+
+- **Küchenspüle:** Leonie kann sich jetzt auch in der Küche die Hände waschen. Davor steht ein kleiner Tritthocker.
+- **Waschen vor Spielen:** An Waschbecken, Dusche, Wanne und Toilette kommen diese zuerst dran. Vorher bot die Taste dort manchmal noch das Spiel mit Ina an, das ihr zuletzt ausgesucht hattet. Fragt Ina gerade nach einer weiteren Runde, könnt ihr ihr weiterhin zuerst antworten.
+
+**Noch offen:** wie bei 0.9.0.
+
 ## 0.9.0 · 31.12.2026
 
 Die erste öffentliche Version, zugleich die erste als fertige App.

@@ -1,4 +1,4 @@
-//! Both toilets, both basins and the shower can be used. The water is as magic as the
+//! Both toilets, all basins and the shower can be used. The water is as magic as the
 //! foam in the tub: Leonie keeps her clothes on and stays dry. Everything runs on the
 //! fixed clock.
 use crate::{Journey, heart::ease, movement::Interaction};
@@ -8,12 +8,27 @@ use std::f32::consts::{FRAC_PI_2, PI};
 /// The middle of each toilet, which looks to the camera: in the guest toilet and in the
 /// bathroom. The chain hangs to its left.
 pub const LOOS: [Vec2; 2] = [vec2(-10.35, 16.2), vec2(1.4, 5.)];
-/// Where Leonie's feet stand while she washes her hands. In the bathroom she needs the
-/// little step.
-pub const BASINS: [Vec3; 2] = [vec3(-9.93, 0.01, 17.15), vec3(5.35, STEP + 0.01, 6.75)];
+/// Where Leonie's feet stand while she washes her hands: in the guest toilet, in the
+/// bathroom and in the kitchen. The last two are too high without a little step.
+pub const BASINS: [Vec3; 3] = [
+    vec3(-9.93, 0.01, 17.15),
+    vec3(5.35, STEP + 0.01, 6.75),
+    vec3(-8.83, STOOL + 0.01, 10.),
+];
 pub const STEP: f32 = 0.24;
+pub const STOOL: f32 = 0.3;
+/// Who stands so near in front of a basin can use it.
+const REACH: [(Vec2, f32); BASINS.len()] = [
+    (vec2(-10.02, 17.17), 0.42),
+    (vec2(4.98, 6.75), 0.56),
+    (vec2(-9.14, 10.), 0.56),
+];
 /// Here the water of each tap falls into its basin.
-pub const JETS: [Vec3; 2] = [vec3(-9.59, 0.745, 17.15), vec3(5.69, 1.035, 6.75)];
+pub const JETS: [Vec3; BASINS.len()] = [
+    vec3(-9.59, 0.745, 17.15),
+    vec3(5.69, 1.035, 6.75),
+    vec3(-8.47, 1.095, 10.),
+];
 /// The tray below the sunflower
 pub const TRAY: Vec2 = vec2(5.66, 5.18);
 const TRAY_HALF: Vec2 = vec2(0.5, 0.42);
@@ -101,7 +116,7 @@ impl Journey {
 
     /// Everything in reach that can be used, the nearest thing first
     pub(crate) fn washing(&self) -> Option<Interaction> {
-        if self.outside() || self.player.feet.y > STEP + 0.1 || self.bricks.carried.is_some() {
+        if self.outside() || self.player.feet.y > STOOL + 0.05 || self.bricks.carried.is_some() {
             return None;
         }
         let here = self.player.feet.xz();
@@ -123,8 +138,9 @@ impl Journey {
             }
         }
         if calm && self.friends.held.is_none() {
-            offer(vec2(-10.02, 17.17), 0.42, Interaction::Hands(0));
-            offer(vec2(4.98, 6.75), 0.56, Interaction::Hands(1));
+            for (i, (at, reach)) in REACH.into_iter().enumerate() {
+                offer(at, reach, Interaction::Hands(i));
+            }
         }
         if let Some((_, action)) = near {
             return Some(action);
@@ -340,7 +356,8 @@ impl Journey {
                 (LOOS[i] + way, Some(way.x.atan2(way.y)))
             }
             Stay::Basin(0) => (vec2(-10.8, 17.35), None),
-            Stay::Basin(_) => (vec2(4.42, 6.92), None),
+            Stay::Basin(1) => (vec2(4.42, 6.92), None),
+            Stay::Basin(_) => (vec2(-9.72, 10.18), None),
         })
     }
 
@@ -349,7 +366,7 @@ impl Journey {
     pub fn stage_stay(&mut self, stay: Stay) {
         let front = match stay {
             Stay::Loo(i) => LOOS[i] + vec2(0., 0.8),
-            Stay::Basin(i) => BASINS[i].xz() - vec2([0.1, 0.45][i], 0.),
+            Stay::Basin(i) => BASINS[i].xz() - vec2([0.1, 0.45, 0.42][i], 0.),
         };
         self.player.feet = vec3(front.x, 0.01, front.y);
         self.settle(stay);
@@ -412,6 +429,7 @@ mod tests {
             (1.4, 6.4, I::Door(Door::Bath)),
             (2.6, 6.1, I::Tub),
             (4.80, 6.75, I::Hands(1)),
+            (-9.3, 10., I::Hands(2)),
             (5.5, 5.2, I::Shower),
         ] {
             let p = vec2(x, z);
@@ -468,7 +486,7 @@ mod tests {
 
     #[test]
     fn hands_get_clean_by_themselves() {
-        for (i, x, z) in [(0, -10.02, 17.2), (1, 4.8, 6.75)] {
+        for (i, x, z) in [(0, -10.02, 17.2), (1, 4.8, 6.75), (2, -9.3, 10.)] {
             let mut g = at(x, z);
             press(&mut g);
             let (mut water, mut foam, mut drops) = (0, 0, 0);
@@ -477,7 +495,7 @@ mod tests {
                 water += u32::from(g.jet(i, 0.) > 0.9);
                 foam += u32::from(g.lather(i, 0.) > 0.9);
                 drops += u32::from(g.shaken(i, 0.).is_some());
-                assert!(g.jet(1 - i, 0.) == 0.);
+                assert!((0..BASINS.len()).all(|k| k == i || g.jet(k, 0.) == 0.));
             }
             assert!(g.staying().is_none() && g.player.feet == vec3(x, 0.01, z));
             assert!(water > 200 && foam > 100 && drops > 40);
@@ -523,7 +541,10 @@ mod tests {
 
     #[test]
     fn ina_waits_where_there_is_room() {
-        for stay in [Stay::Loo(0), Stay::Loo(1), Stay::Basin(0), Stay::Basin(1)] {
+        for stay in (0..LOOS.len())
+            .map(Stay::Loo)
+            .chain((0..BASINS.len()).map(Stay::Basin))
+        {
             let mut g = at(0., 0.);
             g.stage_stay(stay);
             let p = g.ina_waits().unwrap().0;

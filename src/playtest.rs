@@ -313,7 +313,7 @@ pub(crate) fn drive(
     };
     match step {
         500.. => building::run(stage),
-        300..=428 => home::run(stage),
+        300..=436 => home::run(stage),
         180..=218 => flight::run(stage),
         150..=172 => rescues::run(stage),
         120..=149 => magic::run(stage),

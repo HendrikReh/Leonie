@@ -818,3 +818,38 @@ fn a_chase_is_neither_over_at_once_nor_endless() {
         assert!(all[2] > 500 && *all.last().unwrap() < most, "{all:?}");
     }
 }
+
+/// A game that was chosen on the way must not take the button away at a basin.
+#[test]
+fn clean_hands_come_before_a_chosen_game() {
+    for (i, feet) in [
+        vec3(-10.05, 0.01, 17.17),
+        vec3(4.85, 0.01, 6.75),
+        vec3(-9.3, 0.01, 10.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut g = start(Room::Bath);
+        g.player.feet = feet;
+        beside(&mut g);
+        let wash = Some(Interaction::Hands(i));
+        assert_eq!(g.interaction(), wash);
+        g.games.choice = Some(Sport::Hide);
+        g.games.browsed = Some(g.tick);
+        assert_eq!(g.interaction(), wash);
+        assert!(g.picks().is_none());
+        // Right after a round Ina asks for another one. Leonie can answer until she
+        // takes a step.
+        g.games.again = Some(g.tick);
+        g.tick += 200;
+        g.games.still = 200;
+        assert_eq!(g.interaction(), Some(Interaction::Invite(Sport::Hide)));
+        g.games.still = 0;
+        assert_eq!(g.interaction(), wash);
+        // A few steps farther away the game gets its turn again.
+        g.player.feet.x -= 1.1;
+        beside(&mut g);
+        assert_eq!(g.interaction(), Some(Interaction::Invite(Sport::Hide)));
+    }
+}

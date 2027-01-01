@@ -8,7 +8,7 @@ use crate::{
         BACK, BATH, BATH_END, BIG_BED, CLOSET, CLOSET_EAST, CLOSET_SOUTH, Door, EAST, FRONT, HALL,
         KITCHEN, PARENTS, PIECES, PORCH, SIDE, Spring, WALLS, WEST, bathroom, closet, parents,
     },
-    wash::{FLUSH, LOOS},
+    wash::{BASINS, FLUSH, LOOS},
 };
 use bevy::shape::{Aabb3d, RayCast3d};
 
@@ -388,7 +388,7 @@ fn section(id: &str) -> Option<Section> {
         "WCboden" => Matting,
         "Wanne" | "Schaum" | "Ente" | "Dusche" | "Waschtisch" | "Handtuchregal" | "Badematte"
         | "BadWC" | "BadKasten" | "BadWasser" | "BadKette" | "Tritt" => Low(TUB),
-        "Strahl" => Low([LOOS[0], TUB][number?]),
+        "Strahl" => Low([LOOS[0], TUB, BASINS[2].xz()][number?]),
         "Duschvorhang" => Stored(vec2(5.72, 5.78), vec2(0.84, 0.1)),
         "Wal" => wall(18),
         "Badspiegel" => wall(19),
@@ -471,6 +471,7 @@ fn act(id: &str) -> Option<Act> {
         "BadWasser" => Act::Swirl(1),
         "Strahl.0" => Act::Jet(0),
         "Strahl.1" => Act::Jet(1),
+        "Strahl.2" => Act::Jet(2),
         "Film.Sonne" => Act::Sun,
         "Film.Wolke.0" => Act::Cloud(0.),
         "Film.Wolke.1" => Act::Cloud(2.6),
@@ -916,6 +917,7 @@ mod tests {
             ("Rollenhocker", 31, 0.06),
             ("BadWC", 32, 0.08),
             ("Tritt", 33, 0.04),
+            ("Kuechentritt", 34, 0.04),
         ] {
             let p = &PIECES[piece];
             let (lo, hi) = bounds(id);
@@ -965,12 +967,19 @@ mod tests {
             "BadKette",
             "Strahl.0",
             "Strahl.1",
+            "Strahl.2",
         ] {
             bounds(id);
             assert!(
                 section(&format!("wohnung.{id}")).is_some()
                     || act(&format!("wohnung.{id}")).is_some()
             );
+        }
+        // The water falls out of the taps.
+        for (i, jet) in crate::wash::JETS.into_iter().enumerate() {
+            let (lo, hi) = bounds(&format!("Strahl.{i}"));
+            let top = vec3(lo.x.midpoint(hi.x), hi.y, lo.z.midpoint(hi.z));
+            assert!(top.distance(jet) < 0.01, "{i}: {top}");
         }
         for d in ["Bedroom", "Pantry", "Entry", "Parents", "Bath", "Guest"] {
             let door = leaf(&format!("wohnung.Tuer.{d}")).unwrap();

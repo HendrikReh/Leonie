@@ -343,14 +343,15 @@ impl Journey {
         if self.passage.island() && low && self.nearby(crate::portal::BACK, 1.14) {
             return (!self.access.garden_blocked).then_some(Interaction::BackGarden);
         }
-        if self.wants_to_play() {
+        // Right at a basin, a toilet, the shower or the tub they come before a game that
+        // was chosen on the way, and the door is farther away than they are.
+        let washing = self.washing();
+        if self.wants_to_play() && (washing.is_none() || self.asked_again()) {
             return Some(self.invitation());
         }
         if self.in_the_wind() {
             return Some(Interaction::Wind);
         }
-        // Right beside the tub or a toilet the door is farther away than they are.
-        let washing = self.washing();
         if washing.is_none()
             && !self.by_rushing_water()
             && let Some(d) = self.home_door()

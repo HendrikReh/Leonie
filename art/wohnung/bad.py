@@ -562,8 +562,9 @@ def steps():
 
 
 def jets():
-    """The water of both taps hangs from its own node, so the game lets it run."""
-    for i, (x, y, z, deep) in enumerate([(-9.59, 0.745, 17.15, 0.145), (5.69, 1.035, 6.75, 0.145)]):
+    """The water of every tap hangs from its own node, so the game lets it run. The
+    last one belongs to the kitchen."""
+    for i, (x, y, z, deep) in enumerate([(-9.59, 0.745, 17.15, 0.145), (5.69, 1.035, 6.75, 0.145), (-8.47, 1.095, 10.0, 0.125)]):
         d = Ding(f"Strahl.{i}", (x, y, z))
         v, u = grid(26, 25)
         g = u * 2 * np.pi

@@ -211,6 +211,12 @@ impl Journey {
             && self.pastimes().len() > 1
             && self.pastimes().contains(&self.games.choice)
     }
+    /// Ina has just asked for one more round and Leonie still stands there. Her answer
+    /// comes first, even beside a basin.
+    pub(crate) fn asked_again(&self) -> bool {
+        let asked = self.games.again.filter(|t| *t > 0);
+        asked.is_some_and(|t| u64::from(self.games.still) >= self.tick - t)
+    }
     fn beside_ina(&self) -> bool {
         self.awake()
             && self.friends.held.is_none()
